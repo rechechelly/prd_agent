@@ -268,10 +268,20 @@ export function sessionStore(session) {
   return transcriptPath(session.storeDoc ?? session.sourceId, session.storeChat ?? session.id);
 }
 
+export function lastSubmittedConversation(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return db.prepare(`SELECT s.conversation_id FROM submissions s JOIN conversations c ON c.id=s.conversation_id
+      WHERE s.request_id IS NOT NULL AND json_extract(s.record,'$.type') IN ('input','continue')
+        AND c.owner_task_id IS NULL AND c.owner_conversation_id IS NULL
+      ORDER BY s.id DESC LIMIT 1`).get()?.conversation_id;
+  } finally { db.close(); }
+}
+
 // The admission's entry remains the original user node across host continuations.
 export function submittedUserEntry(path, requestId) {
   const db = new DatabaseSync(path, {readOnly:true});
   try {
-    return db.prepare("SELECT json_extract(record,'$.entry') AS entry FROM submissions WHERE request_id=? ORDER BY id LIMIT 1").get(requestId)?.entry;
+    return db.prepare("SELECT json_extract(record,'$.entry') AS entry FROM submissions WHERE request_id=? ORDER BY id LIMIT 1").get(JSON.stringify(requestId))?.entry;
   } finally { db.close(); }
 }

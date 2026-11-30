@@ -1,13 +1,17 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { CompactionEntry } from "@earendil-works/pi-durable";
 import { fault } from "../storage.mjs";
+import { lastSubmittedConversation, sessionStore } from "./history.mjs";
+
 export async function conversationFor(h, session, rewind) {
+  if (!session) return h.root(ctx);
   const ownership = { ownership: { kind: "ownerless" } };
-  const root = session?.conversationId
-    ? await h.conversation(session.conversationId, ctx)
-    : await h.root(ctx);
+  // The browser's message list can lag Pi or omit paused and failed turns.
+  // Ordinary follow-ups continue the last admitted conversation in this chat's store.
+  const latest = rewind === undefined ? lastSubmittedConversation(sessionStore(session)) : undefined;
+  const id = latest ?? session.conversationId;
+  const root = id ? await h.conversation(id, ctx) : await h.root(ctx);
   if (!root) fault("找不到会话记录，请重新打开工作区", 409);
-  if (!session) return root;
+  if (rewind === undefined && (id || !session.messages.length)) return root;
   const prefix = session.messages.slice(0, rewind ?? session.messages.length);
   const previous = prefix.at(-1);
   if (!previous) return h.createConversation(ownership, ctx);
@@ -51,17 +55,5 @@ export async function conversationFor(h, session, rewind) {
       return recovered;
     }
   }
-  if (rewind === undefined) {
-    // A background summary can land after the visible answer. Continue from
-    // that head unless a different turn has since been written.
-    let cursor;
-    do {
-      const page = await root.entries({ minEntryId: checkpoint }, 8, cursor, ctx);
-      const latest = page.items.find(entry => !CompactionEntry.is(entry));
-      if (latest?.id === checkpoint) return root;
-      if (latest) break;
-      cursor = page.next;
-    } while (cursor !== undefined);
-  }
-  return root.fork(checkpoint, ownership, ctx);
+  return rewind === undefined ? root : root.fork(checkpoint, ownership, ctx);
 }
