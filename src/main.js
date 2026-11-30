@@ -25,6 +25,7 @@ import { planEdits, wireEdits } from "./editor/edit-comparison";
 import { fileKey, maxAttachmentBytes, resolveFile } from "../shared/assistant-context.mjs";
 import {
   directoryIndex,
+  prependDirectoryFiles,
   renderDirectory,
 } from "./workspace/directory";
 import { DOMSerializer, DOMParser as SchemaParser } from "@tiptap/pm/model";
@@ -708,23 +709,10 @@ function create(parent = "") {
         type: kind,
       };
       reveal(parent);
-      if (kind === "文件夹") {
-        folders.push(item);
-        openDoc(item);
-      } else {
-        docs.push(
-          Object.assign(item, {
-            type: kind,
-            html:
-              kind === "交互 HTML"
-                ? emptyHtml(item.title)
-                : boardType(kind)
-                  ? ""
-                  : "<p></p>",
-          }),
-        );
-        openDoc(item);
-      }
+      if (kind !== "文件夹")
+        item.html = kind === "交互 HTML" ? emptyHtml(item.title) : boardType(kind) ? "" : "<p></p>";
+      prependDirectoryFiles(folders, docs, [item]);
+      openDoc(item);
       changed();
     },
     "创建",

@@ -3,6 +3,22 @@ import { $, icon } from "../shared";
 
 let previousClick;
 const itemTransfer = "application/x-xuye-directory";
+export function prependDirectoryFiles(folders, docs, files) {
+  if (!files.length) return;
+  const firstPosition = new Map();
+  for (const item of [...folders, ...docs]) {
+    const parent = item.parent || "";
+    if (item.position < (firstPosition.get(parent) ?? 0)) firstPosition.set(parent, item.position);
+  }
+  // Assign from the end so a batch keeps its own order at the front of each parent.
+  for (let i = files.length - 1; i >= 0; i--) {
+    const file = files[i], parent = file.parent || "";
+    file.position = (firstPosition.get(parent) ?? 0) - 1;
+    firstPosition.set(parent, file.position);
+  }
+  for (const file of files) (file.type === "文件夹" ? folders : docs).push(file);
+}
+
 export function directoryIndex(folders, docs) {
   const entries = new Map(),
     groups = new Map();

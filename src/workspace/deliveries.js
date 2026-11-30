@@ -3,6 +3,7 @@ import { sceneVersion } from "../../shared/canvas-model.mjs";
 import { emptyHtml } from "./html-source";
 import { proposedScene } from "./board";
 import { lastVersion } from "../../shared/migrate-directory.mjs";
+import { prependDirectoryFiles } from "./directory";
 
 const editsBody = c => c.html !== undefined && c.html !== c.base.html;
 
@@ -60,10 +61,6 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
       parent = projected.get(parent).parent;
     }
   }
-  for (const f of added) {
-    (f.type === "文件夹" ? folders : docs).push(f);
-    all.set(f.id, f);
-  }
   for (const c of changes) {
     const f = all.get(c.id);
     if (c.title !== undefined) f.title = c.title;
@@ -78,6 +75,8 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
     }
     f.workspaceChangeRun = output.runId;
   }
+  prependDirectoryFiles(folders, docs, added);
+  for (const f of added) all.set(f.id, f);
   return [
     ...output.files.map((f) => f.id),
     ...output.changes.map((c) => c.id),
@@ -110,7 +109,7 @@ export function applyDelivery(docs, folders, d, output, title, documentBody) {
     children.find((c) => c.type === "文档").html = documentBody(output.prd);
   if (output.runId)
     for (const child of children) child.origin.runId = output.runId;
-  docs.push(...children);
+  prependDirectoryFiles(folders, docs, children);
   d.lastOutputVersion = version;
   return children;
 }
