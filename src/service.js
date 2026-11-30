@@ -69,6 +69,7 @@ export async function streamChat(body, controller, onProgress) {
         if (packet.type === "result") return packet.data;
         if (packet.type === "error") throw Object.assign(Error(packet.data.error), {
           selectionExpired: !!packet.data.selectionExpired,
+          tokenUsage: packet.data.tokenUsage,
         });
         if (packet.type === "progress") onProgress(packet.data);
       }

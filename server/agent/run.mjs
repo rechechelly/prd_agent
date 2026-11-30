@@ -14,6 +14,7 @@ import {
 } from "./prompts.mjs";
 import { agentHistory, pausedRequest, pauseKind, transcriptPath, sessionStore, submittedUserEntry } from "./history.mjs";
 import { diagnostic, toolProgress } from "./stream.mjs";
+import { requestTokenMeter } from "./token-usage.mjs";
 import { onlineWorkspace } from "../workspace/online-files.mjs";
 import { toolReply } from "./text-tool.mjs";
 import { discoverSkills, skillRuntime } from "../skills.mjs";
@@ -91,7 +92,8 @@ export async function runAgent(
     savePause,
     admitted = false,
     keepStage = false,
-    didPause = false;
+    didPause = false,
+    meter;
   try {
     const folder = path.join(directory, "agent");
     await fs.mkdir(folder, { recursive: true });
@@ -112,7 +114,7 @@ export async function runAgent(
     if (continuing && stagedOwner !== ownerId) fault("继续请求时需要使用原文件", 409);
     if (bookmark && stagedOwner === ownerId) {
       keepStage = true;
-      stage = path.join(directory, "agent-work", bookmark.stage);
+      stage = path.join(await fs.realpath(path.join(directory, "agent-work")), bookmark.stage);
       saved = await readWorkspaceCheckpoint(stage, identity, bookmark);
       doc = {
         ...doc,
@@ -157,7 +159,9 @@ export async function runAgent(
       if (catalog.skills.has(name)) skillSet.active.add(name);
     const earlierRefs = saved?.earlierRefs || [];
     if (saved && !continuing) earlierRefs.push(...saved.refs);
-    const { models, deepseek } = runtimeModels(p, session.contextWindow);
+    const priorTurn = continuing && agentHistory(storeDoc, storeChat).turns.findLast(turn => turn.requestId === requestId);
+    meter = requestTokenMeter(progress, priorTurn?.tokenUsage);
+    const { models, deepseek } = runtimeModels(p, session.contextWindow, meter);
     const references = await prepareReferences(
       docs,
       [
@@ -200,7 +204,7 @@ export async function runAgent(
     if (saved) await writeSnapshot("current.html", files["current.html"]);
     network = await openTaskNetwork(stage, req.externalApi);
     const toolCalls = continuing
-      ? agentHistory(storeDoc, storeChat).turns.findLast(t => t.requestId === requestId)?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
+      ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
       : [];
     const canvas = boardType(doc.type),
       drawing = { patch: saved?.drawing };
@@ -434,13 +438,8 @@ export async function runAgent(
                 ?.filter((c) => c.type === "text")
                 .map((c) => c.text)
                 .join("") || "";
-            const label = state.retry
-              ? "模型请求失败，正在重试：" + diagnostic(state.retry.error)
-              : text
-                ? "正在生成回复"
-                : state.message?.content?.length
-                  ? "模型正在生成"
-                  : "正在等待模型响应";
+            if (!state.retry && !text) return;
+            const label = state.retry ? "模型请求失败，正在重试：" + diagnostic(state.retry.error) : "模型正在输出";
             const partial = text.slice(-480);
             if (
               previous === label + partial ||
@@ -549,6 +548,7 @@ export async function runAgent(
         await tx.appendEntry(root.id, {
           kind: pauseKind, data: {
             status: "paused", requestId, attemptId, fileId: ownerId, stage: associated.stage,
+            tokenUsage: meter.snapshot() ?? null,
             snapshot: associated.snapshot, admission: associated.admission,
             ...(req.editIndex !== undefined && { editIndex: req.editIndex }), refs: req.refs || [],
           },
@@ -730,6 +730,7 @@ export async function runAgent(
       }),
       conversationId: root.id,
       answerEntry: settled.answer,
+      tokenUsage: meter.snapshot(),
       contextTokens: estimateContextTokens(await root.context(ctx)).tokens,
       compactions,
       skillsUsed: [...skillSet.active],
@@ -752,6 +753,7 @@ export async function runAgent(
     return out;
   } catch (error) {
     if (error !== paused) {
+      error.tokenUsage = meter?.snapshot();
       if (admitted) {
         const current = (await h.snapshot(WorkspaceRun, ctx))?.current;
         const sub = current && await h.submission(current.submissionId, ctx);

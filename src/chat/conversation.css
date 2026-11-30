@@ -78,5 +78,7 @@
 #composerGrip::after { content: ""; width: 34px; height: 3px; background: #d6d3df; border-radius: 4px; }
 #composerGrip:is(:hover, :focus-visible)::after { background: var(--purple); }
 .userTurn .questionBody { white-space: normal; padding: 0; margin: 0; color: inherit; }
+.userTurn .turnTokenUsage { font-size: 10px; font-variant-numeric: tabular-nums; }
+.userTurn .turnTokenUsage[hidden] { display: none; }
 .questionBody > :first-child { margin-top: 0; }
 .questionBody > :last-child { margin-bottom: 0; }

@@ -2,7 +2,7 @@ import { createModels, createProvider } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { fault } from "../storage.mjs";
 import { DEFAULT_CONTEXT_WINDOW } from "../../shared/chat-sessions.mjs";
-export function runtimeModels(p, contextWindow = DEFAULT_CONTEXT_WINDOW) {
+export function runtimeModels(p, contextWindow = DEFAULT_CONTEXT_WINDOW, meter) {
   const deepseek = new URL(p.base).hostname === "api.deepseek.com";
   const maxTokens = Number(process.env.XUYE_MAX_OUTPUT_TOKENS ?? 32768);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens >= 128000)
@@ -27,7 +27,7 @@ export function runtimeModels(p, contextWindow = DEFAULT_CONTEXT_WINDOW) {
       name: p.name,
       baseUrl: p.base,
       models: [model],
-      api: openAICompletionsApi(),
+      api: meter.wrap(openAICompletionsApi()),
       auth: {
         apiKey: {
           name: p.name,

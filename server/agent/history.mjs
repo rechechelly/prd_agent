@@ -4,7 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { directory, fault } from "../storage.mjs";
 import { generatedId } from "../../shared/workspace-files.mjs";
-import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { addTokenUsage, reportedTokenUsage } from "./token-usage.mjs";
 
 // Historically a generated PRD kept its conversations under the delivery version.
 // Only that original workspace file owns the old store. A copy has its own file ID.
@@ -151,15 +151,15 @@ export function agentHistory(docId, sessionId, tool) {
     }
     const turns = [],
       active = new Map(),
+      missingUsage = new Set(),
       byEntry = new Map(),
       calls = new Map();
     // Select metadata only. Tool arguments, output and image bytes are loaded on expansion.
     const rows =
       db.prepare(`SELECT id, conversation_id AS conv, json_extract(record,'$.kind') AS kind,
       json_extract(record,'$.model[0].timestamp') AS stamp,
-      CASE WHEN json_extract(record,'$.kind')='pi.assistant'
-        AND json_extract(record,'$.model[0].stopReason') NOT IN ('error','aborted','deferred')
-        THEN json_extract(record,'$.model[0].usage') END AS usage,
+      CASE WHEN json_extract(record,'$.kind')='pi.assistant' THEN json_extract(record,'$.model[0].usage') END AS usage,
+      json_extract(record,'$.model[0].stopReason') AS stop,
       CASE WHEN json_extract(record,'$.kind')='pi.user' THEN json_extract(record,'$.model[0].content[0].text') END AS prompt,
       CASE WHEN json_extract(record,'$.kind')='pi.assistant' THEN
         (SELECT json_group_array(json_object('idx',j.key,'id',json_extract(j.value,'$.id'),'name',json_extract(j.value,'$.name')))
@@ -188,8 +188,11 @@ export function agentHistory(docId, sessionId, tool) {
       if (!turn) continue;
       if (r.kind === "pi.assistant") {
         turn.lastAssistant = r.id;
-        const tokens = r.usage && calculateContextTokens(JSON.parse(r.usage));
-        if (tokens > 0) turn.contextTokens = tokens;
+        const usage = reportedTokenUsage(r.usage && JSON.parse(r.usage));
+        if (usage) {
+          turn.tokenUsage = addTokenUsage(turn.tokenUsage, usage);
+          if (!["error", "aborted", "deferred"].includes(r.stop)) turn.contextTokens = usage.total;
+        } else missingUsage.add(turn);
         for (const t of JSON.parse(r.tools || "[]")) {
           const call = {
             name: t.name,
@@ -237,6 +240,7 @@ export function agentHistory(docId, sessionId, tool) {
           if (call.status === "running") call.status = "interrupted";
     }
     const byRequest = new Map(turns.map((t) => [t.requestId, t]));
+    const pausedUsage = new Map();
     for (const row of db
       .prepare(
         "SELECT json_extract(record,'$.data') AS data FROM entries WHERE json_extract(record,'$.kind')=? ORDER BY id",
@@ -249,8 +253,11 @@ export function agentHistory(docId, sessionId, tool) {
       else turn.control = data.status;
       if (data.editIndex !== undefined) turn.editIndex = data.editIndex;
       if (data.refs) turn.refsUsed = data.refs;
+      if (data.status === "paused" && data.tokenUsage) pausedUsage.set(turn, data.tokenUsage);
       if (data.fileId) turn.fileId = data.fileId;
     }
+    for (const turn of missingUsage) if (turn.tokenUsage) turn.tokenUsage.estimated = true;
+    for (const [turn, usage] of pausedUsage) if (turn.control) turn.tokenUsage = usage;
     return { turns };
   } finally {
     db.close();

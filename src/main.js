@@ -884,9 +884,25 @@ function branchButton(file, session, message, role) {
   button.onclick = () => branchAt(file, session, message, role);
   return button;
 }
+const tokenCount = new Intl.NumberFormat("zh-CN");
+function renderTurnUsage(label, usage) {
+  if (!usage) {
+    label.hidden = true;
+    return;
+  }
+  const mark = usage.estimated ? "≈" : "";
+  const value = mark + tokenCount.format(usage.total) + " tokens · 输出 " + mark + tokenCount.format(usage.output);
+  if (label.textContent !== value) {
+    label.textContent = value;
+    label.title = "本次提问的累计用量，含各次调用的输入、缓存和输出。" +
+      (usage.estimated ? "≈ 表示估算值。" : "数据来自模型服务。");
+  }
+  label.hidden = false;
+}
 function updateChatProgress(pending) {
   const panel = pending.panel;
   if (!panel?.isConnected) return;
+  renderTurnUsage(pending.usageLabel, pending.tokenUsage);
   const seconds = Math.max(
     0,
     Math.floor((Date.now() - pending.createdAt) / 1000),
@@ -1055,6 +1071,14 @@ function chat(focusIndex) {
         sources.append(imageThumbnail(ref));
       question.append(sources);
     }
+    const turn = findTurn(turns, m);
+    if (m === pending || m.tokenUsage || (!m.userOnly && turn?.tokenUsage)) {
+      const usageLabel = document.createElement("small");
+      usageLabel.className = "turnTokenUsage";
+      question.append(usageLabel);
+      if (m === pending) pending.usageLabel = usageLabel;
+      renderTurnUsage(usageLabel, m.tokenUsage ?? turn?.tokenUsage);
+    }
     if (m === pending) {
       const panel = document.createElement("div");
       panel.className = "working agentProgress";
@@ -1085,7 +1109,6 @@ function chat(focusIndex) {
       pending.panel = panel;
       block.append(panel, tracePanel(file, session, undefined, [], pending));
     } else {
-      const turn = findTurn(turns, m);
       if (m.compactions) {
         const label = document.createElement("small");
         label.textContent = "上下文压缩 " + m.compactions + " 次";
@@ -1336,6 +1359,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
     const pending = {
       ...msg,
       editIndex,
+      tokenUsage: resume?.tokenUsage,
       attemptId: crypto.randomUUID(),
       resumeFrom: pausedTurn?.requestId,
       controller: new AbortController(),
@@ -1382,8 +1406,12 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
             admit();
             if (pending.pausing) pending.sendPause();
           }
-          pending.label = event.label;
-          pending.partial = event.partial || "";
+          if (event.tokenUsage) pending.tokenUsage = event.tokenUsage;
+          if (event.label && event.label !== pending.label) {
+            pending.label = event.label;
+            pending.partial = "";
+          }
+          if (event.partial !== undefined) pending.partial = event.partial;
           updateChatProgress(pending);
         },
       );
@@ -1401,6 +1429,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
         toolCalls: r.toolCalls,
         written: r.written,
         compactions: r.compactions,
+        tokenUsage: r.tokenUsage,
         contextTokens: r.contextTokens,
         skillsUsed: r.skillsUsed,
         elapsedMs: Date.now() - msg.createdAt,
@@ -1432,7 +1461,8 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
     } catch (e) {
       const error = pending.controller.signal.reason?.message || e.message;
       queueState(session).stopped = !e.selectionExpired;
-      if (!queued || pending.canPause || e.selectionExpired) (session.failedAttempts ||= []).push({ ...msg, failure: error });
+      if (!queued || pending.canPause || e.selectionExpired)
+        (session.failedAttempts ||= []).push({ ...msg, tokenUsage: e.tokenUsage ?? pending.tokenUsage, failure: error });
       else session.lastAgentFailure = error;
       session.updatedAt = Date.now();
       changed();

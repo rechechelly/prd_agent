@@ -117,6 +117,7 @@ export async function agentRoute(url, req, res, files, chats, input) {
     if (!live) throw error;
     live.end("error", {
       error: error.status ? error.message : "服务执行失败，请检查服务状态后重试",
+      ...(error.tokenUsage && { tokenUsage: error.tokenUsage }),
       ...(error.selectionExpired && { selectionExpired: true }),
     });
   }
