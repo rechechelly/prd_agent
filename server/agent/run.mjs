@@ -2,7 +2,7 @@ import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { selectionScope } from "./selection.mjs";
 import { maskImages, prepareReferences } from "./context.mjs";
 import { conversationFor } from "./conversation.mjs";
-import { createAgentTools } from "./tools.mjs";
+import { createAgentTools, screenshotNote } from "./tools.mjs";
 import { runtimeModels } from "./model.mjs";
 import { loopPolicy, CompactionBoundary, compactionSettings } from "./policy.mjs";
 import {
@@ -266,6 +266,12 @@ export async function runAgent(
     });
     const taskTools = createAgentTools({
       workspace,
+      currentMessages: async () => {
+        const { entries, contributions } = await root.context(ctx);
+        const userEntry = submittedUserEntry(identity, requestId);
+        const start = entries.findIndex(entry => entry.id === userEntry);
+        return start < 0 ? [] : contributions.slice(start + 1).flat();
+      },
       restoreImages,
       scope,
       skillSet,
@@ -367,8 +373,7 @@ export async function runAgent(
         settings: loopPolicy.settings,
       },
     );
-    const ownership = { ownership: { kind: "ownerless" } };
-    let root = bookmark
+    const root = bookmark
       ? await h.conversation(bookmark.conversationId, ctx)
       : await conversationFor(h, session, req.editIndex);
     if (bookmark?.status === "submitted" && !recovering) {
@@ -401,7 +406,7 @@ export async function runAgent(
       await mountSkills();
     }
     await root.configure(config, ctx);
-    const { prompt, content } = agentInput({
+    const content = agentInput({
       canvas,
       doc,
       docs,
@@ -411,12 +416,9 @@ export async function runAgent(
       skillContext,
       images,
     });
-    const checkpoint = recovering ? bookmark.checkpoint :
-      (await root.entries({}, 1, undefined, ctx)).items[0]?.id;
     async function observeSubmission(submission) {
-      const conversation = root;
       const abort = () => {
-        void conversation.abort(ctx).catch(() => {});
+        void root.abort(ctx).catch(() => {});
       };
       signal?.addEventListener("abort", abort, { once: true });
       pause.signal.addEventListener("abort", abort, { once: true });
@@ -450,7 +452,7 @@ export async function runAgent(
             if (partial) lastPartial = Date.now();
             progress({ label, partial });
           };
-          watch = await conversation.watch(ctx, { min: 1, max: 1 });
+          watch = await root.watch(ctx, { min: 1, max: 1 });
           update(watch.value);
           watch.start(async (call) => {
             if (call.kind === "value") update(call.value);
@@ -458,7 +460,7 @@ export async function runAgent(
         }
         const result = await submission.wait(ctx);
         if ((pause.signal.aborted || signal?.aborted) && result.reason === "aborted") {
-          await conversation.waitForIdle(ctx);
+          await root.waitForIdle(ctx);
           throw paused;
         }
         return result;
@@ -515,7 +517,7 @@ export async function runAgent(
       return result;
     }
     let associated = recovering ? bookmark : undefined;
-    async function admit(draft, initial = false) {
+    async function admit(draft, { initial = false, omitAnswer } = {}) {
       const admission = randomUUID();
       const snapshot = await work.snapshot();
       work.bind(admission);
@@ -525,11 +527,12 @@ export async function runAgent(
         ...(p.modelId && { modelId: p.modelId }),
         refs: req.refs || [],
         ...(req.editIndex !== undefined && { editIndex: req.editIndex }),
-        ...(checkpoint !== undefined && { checkpoint }),
       };
       const id = await root.commit(async (tx) => {
         if (initial && req.queued) await consumeQueued(tx, requestId);
         const id = await root.submit(tx, draft);
+        if (omitAnswer !== undefined)
+          await tx.appendEntry(root.id, { kind: "xuye.retry", edits: [{ target: omitAnswer, action: "omit" }] });
         (await tx.doc(WorkspaceRun)).current = { ...next, submissionId: id };
         if (initial && bookmark) await tx.appendEntry(root.id, {
           kind: pauseKind, data: {
@@ -567,7 +570,7 @@ export async function runAgent(
     } else {
       sub = await admit(continuing
         ? { type: "continue", requestId: attemptId === requestId ? randomUUID() : attemptId }
-        : { type: "input", content, requestId }, true);
+        : { type: "input", content, requestId }, { initial: true });
     }
     progress?.({ label: "请求已提交", canPause: true });
     let settled = await waitSubmission(sub);
@@ -580,8 +583,10 @@ export async function runAgent(
             )
           )?.model?.[0]
         : undefined;
+    const finishingCall = model => model?.stopReason === "toolUse" &&
+      model.content.findLast(v => v.type === "toolCall" && v.name === "embed_view_screenshots" && screenshotNote(v.arguments));
     const answerText = (model) =>
-      model?.content
+      screenshotNote(finishingCall(model)?.arguments) || model?.content
         ?.filter((v) => v.type === "text")
         .map((v) => v.text)
         .join("")
@@ -592,11 +597,11 @@ export async function runAgent(
       modelReply?.content?.some(
         (v) => v.type === "toolCall" && v.name === "draw_online_canvas",
       );
-    // A length-stopped tool batch was never executed by Pi. Retry from a clean
-    // transcript and the accepted workspace drafts, not the incomplete arguments.
+    // A length-stopped tool batch was never executed. Omit only that answer
+    // from the next model request, keeping the original image and tool receipts.
     let lastState,
       stalls = 0;
-    for (let attempt = 1; ; attempt++) {
+    for (;;) {
       const cut = modelReply?.stopReason === "length";
       if (settled.status !== "done") break;
       const emptyResult =
@@ -648,13 +653,11 @@ export async function runAgent(
           },
         ];
       } else {
-        root = checkpoint
-          ? await root.fork(checkpoint, ownership, ctx)
-          : await h.createConversation(ownership, ctx);
-        await root.configure(config, ctx);
-        resume = continuationInput(cut, prompt, content, !!scope);
+        resume = continuationInput(cut, !!scope);
       }
-      const retry = await admit({ type: "input", requestId: randomUUID(), content: resume });
+      const retry = await admit({ type: "input", requestId: randomUUID(), content: resume }, {
+        omitAnswer: cut && !prose ? settled.answer : undefined,
+      });
       settled = await waitSubmission(retry);
       modelReply = await answerModel();
     }
@@ -680,13 +683,7 @@ export async function runAgent(
       fault("模型在自动续写后仍达到单次输出上限，本轮未能交付完整结果。", 502);
     const text =
       answerFragments.length && answerText(modelReply)
-        ? (
-            answerFragments.join("") +
-            modelReply.content
-              .filter((v) => v.type === "text")
-              .map((v) => v.text)
-              .join("")
-          ).trim()
+        ? (answerFragments.join("") + answerText(modelReply)).trim()
         : answerText(modelReply);
     if (
       canvas &&
@@ -712,6 +709,10 @@ export async function runAgent(
       fault("模型输出中断，本轮未写入文档，也没有完整答复。请重新发送。", 502);
     if (missingWrite(modelReply))
       fault("Agent 未提交请求的文件改动，请检查当前会话的要求后重试。", 502);
+    const finalContext = await root.context(ctx);
+    const lastCall = finishingCall(modelReply);
+    const receipt = lastCall && finalContext.entries.findLast(e => e.id > settled.answer && e.kind === "pi.tool-result" &&
+        e.model?.[0]?.toolCallId === lastCall.id && !e.model[0].isError);
     const answer =
       text ||
       (drawing.patch
@@ -729,9 +730,10 @@ export async function runAgent(
         ),
       }),
       conversationId: root.id,
-      answerEntry: settled.answer,
+      answerEntry: receipt?.id ?? settled.answer,
+      ...(receipt && { finishedDelivery: true }),
       tokenUsage: meter.snapshot(),
-      contextTokens: estimateContextTokens(await root.context(ctx)).tokens,
+      contextTokens: estimateContextTokens(finalContext).tokens,
       compactions,
       skillsUsed: [...skillSet.active],
       ...(drawing.patch && {

@@ -6,6 +6,7 @@ import { directory, fault, db, setting, set } from "./storage.mjs";
 import { parse } from "yaml";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
+const bundledWritingSkill = path.join(project, "skills", "prd-writing");
 export const managedSkillDirectory = path.join(fs.realpathSync(directory), "skills");
 const validName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const escape = (s) =>
@@ -132,6 +133,11 @@ export function skillRuntime(catalog, prior = []) {
       ? "本技能使用旧版在线工具名，请按本轮工具清单调用：" + renames.join("，") +
         "。读取、修改和绘图传 id，列目录传 parent_id，创建传 parent_id、title 和 type，根节点的 parent_id 为 null。\n"
       : "";
+    // This short rule is required for every new PRD. Serve it with the bundled
+    // entry so one model round can load both. Imported skills own their references.
+    const writingRules = skill.dir === bundledWritingSkill
+      ? "\n\n包内 generation-prompt.txt 全文已附在此处：\n" + fs.readFileSync(path.join(skill.dir, "generation-prompt.txt"), "utf8").trim()
+      : "";
     return (
       '<skill name="' +
       name +
@@ -140,7 +146,7 @@ export function skillRuntime(catalog, prior = []) {
       '">\n包内引用相对于 ' +
       path.posix.dirname(skill.file) +
       "/。个人可编辑的技能存放在 .agents/skills/。\n\n" +
-      toolNote + body +
+      toolNote + body + writingRules +
       "\n</skill>"
     );
   }
@@ -155,7 +161,7 @@ export function skillRuntime(catalog, prior = []) {
   }
   const advertised = [...catalog.skills.values()].filter((s) => !s.manual);
   const instructions =
-    "以下目录只列技能元数据。任务匹配某项描述时，调用 skill_load({name}) 获取并遵循技能正文。读完 SKILL.md 后，按其中的相对路径用 read 读取已加载包的参考文件或脚本，用 bash 执行脚本和处理 Excel 等二进制资源。显式 /skill:name 指定的技能会随任务展开。\n<available_skills>\n" +
+    "以下目录只列技能元数据。任务匹配某项描述时，调用 skill_load({name}) 获取并遵循技能正文。直接使用加载结果中已附的规则。需要额外细节时，用 read 按包内相对路径读取相应资源。显式 /skill:name 指定的技能会随任务展开。\n<available_skills>\n" +
     advertised
       .map(
         (s) =>
@@ -232,7 +238,7 @@ export function migrateWritingRule() {
   const skill = discoverSkills().skills.get(name);
   if (
     rule?.trim() &&
-    skill?.dir === path.join(project, "skills", name) &&
+    skill?.dir === bundledWritingSkill &&
     rule.trim() !==
       fs
         .readFileSync(path.join(skill.dir, "generation-prompt.txt"), "utf8")

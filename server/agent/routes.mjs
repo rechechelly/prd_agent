@@ -35,12 +35,12 @@ function queueCommand(path, input) {
 
 function archiveResponse(file, out, input) {
   if (!out.workspaceFiles) return out;
-  const { workspaceFiles, workspaceChanges, ...chat } = out;
+  const { workspaceFiles, workspaceChanges, finishedDelivery, ...chat } = out;
   chat.written = [...new Set([...workspaceFiles, ...(workspaceChanges || [])].map(f => f.id))];
   const delivery = recordWorkspaceFiles(file.id, workspaceFiles, workspaceChanges, input.question,
     input.chatId, out.conversationId, out.answerEntry ?? input.requestId);
   // An acknowledged delivery is already present in the saved workspace.
-  if (!delivery) return chat;
+  if (!delivery || finishedDelivery) return { ...chat, ...(delivery && { delivery }) };
   const summary = [];
   if (delivery.files.length) summary.push("已创建 " + delivery.files.map(f => f.title).join("、"));
   if (delivery.changes.length) summary.push("已处理 " + delivery.changes.length + " 个文件的修改，正文和画布修改可在对应文件中预览");

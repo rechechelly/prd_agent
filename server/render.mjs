@@ -116,7 +116,7 @@ export async function renderDelivery(raw, trace) {
         screenshots: { captured: ++captured, total: views.size },
       });
     }
-    return { html, prd: await prd.content() };
+    return { html, prd: await prd.content(), views: [...views] };
   } finally {
     await browser.close();
   }

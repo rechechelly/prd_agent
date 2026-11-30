@@ -94,7 +94,8 @@ function toolDetail(db, entry, index) {
       "SELECT conversation_id, record FROM entries WHERE id=? AND json_extract(record,'$.kind')='pi.assistant'",
     )
     .get(entry);
-  const block = row && JSON.parse(row.record).model[0].content[index];
+  const assistant = row && JSON.parse(row.record).model[0];
+  const block = assistant?.content[index];
   if (block?.type !== "toolCall") fault("工具调用不存在", 404);
   const nextAssistant = db
     .prepare(
@@ -108,7 +109,7 @@ function toolDetail(db, entry, index) {
     .get(row.conversation_id, entry, nextAssistant.id, block.id);
   const entryRecord = record && JSON.parse(record.record);
   const m = entryRecord?.model[0];
-  const interrupted = entryRecord?.data?.diagnostics?.some(
+  const interrupted = assistant.stopReason === "length" || entryRecord?.data?.diagnostics?.some(
     ({ code }) => ["aborted", "abandoned", "interrupted"].includes(code),
   );
   const result = m?.content.map((part) =>
@@ -197,7 +198,7 @@ export function agentHistory(docId, sessionId, tool) {
           const call = {
             name: t.name,
             key: r.id + ":" + t.idx,
-            status: "running",
+            status: r.stop === "length" ? "interrupted" : "running",
           };
           calls.set(r.conv + ":" + t.id, call);
           turn.toolCalls.push(call);

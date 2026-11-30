@@ -41,7 +41,7 @@ export async function prepareReferences(docs, refs, files, scope, model) {
       list.push({
         title: image.title,
         file,
-        ...(ref.historyOnly && { historyOnly: true }),
+        ...(ref.historyOnly ? { historyOnly: true } : { message_image: pictures.length + 1 }),
       });
       if (ref.historyOnly) {
         files[file] = () => imageAttachment(ref.id).bytes;

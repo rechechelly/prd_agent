@@ -3,7 +3,7 @@ import { defineOnlineTool, onlineBatchTool } from "../workspace/batch-tool.mjs";
 import { onlineFileTools } from "../workspace/file-tools.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import { obj, str } from "@earendil-works/pi-schema";
+import { obj, opt, str } from "@earendil-works/pi-schema";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { drawCanvasTool } from "../workspace/canvas-tools.mjs";
@@ -11,6 +11,12 @@ import { renderDelivery } from "../render.mjs";
 import { discoverSkills } from "../skills.mjs";
 import { taskFileTools } from "../runtime/file-tools.mjs";
 import { taskBash } from "../runtime/task-environment.mjs";
+
+export function screenshotNote(args) {
+  const item = Array.isArray(args?.list) ? args.list.at(-1) : args;
+  return typeof item?.final_answer === "string" ? item.final_answer.trim() : "";
+}
+
 export function agentCatalog() {
   const { skills, warnings } = discoverSkills();
   return {
@@ -29,6 +35,7 @@ export function agentCatalog() {
 
 export function createAgentTools({
   workspace,
+  currentMessages,
   restoreImages,
   scope,
   skillSet,
@@ -39,13 +46,17 @@ export function createAgentTools({
   env,
 }) {
   const availableTools = [
-    ...onlineFileTools(workspace),
+    ...onlineFileTools(workspace, currentMessages),
     ...taskFileTools(env.cwd, inputs),
     onlineBatchTool(workspace, {
       name: "embed_view_screenshots",
       description: toolDescriptions.embed_view_screenshots,
       addressHint: "传入 document_id 和 html_id，分别指定目标文档和 HTML 原型的文件 ID。",
-      parameters: obj({ document_id: str(), html_id: str() }),
+      parameters: obj({
+        document_id: str(), html_id: str(),
+        final_answer: opt(str({ minLength: 1, maxLength: 2400, description: "此调用完成用户最后一项要求时填写交付说明。全部截图成功后直接回复用户；还有其他步骤时省略。批量调用只需在最后一项填写。" })),
+      }),
+      resultControl: args => screenshotNote(args) ? { terminate: true } : undefined,
       async execute(draft, { document_id, html_id }) {
         const document = draft.target(document_id),
           page = draft.target(html_id);
@@ -57,7 +68,8 @@ export function createAgentTools({
           prd: document.html,
           html: restoreImages(page.html),
         });
-        return draft.edit({ id: document.id, replace_all: true, base_version: contentVersion(document.html), content: result.prd });
+        const status = await draft.edit({ id: document.id, replace_all: true, base_version: contentVersion(document.html), content: result.prd });
+        return { document_id, html_id, captured_views: result.views, status };
       },
     }),
     defineTextTool({
