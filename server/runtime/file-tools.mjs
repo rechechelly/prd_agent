@@ -7,6 +7,8 @@ import { promisify } from "node:util";
 import { ok, getOrThrow } from "@earendil-works/pi-durable/env";
 import { createReadTool, createWriteTool, createEditTool } from "@earendil-works/pi-durable/tools";
 import { managedSkillDirectory } from "../skills.mjs";
+import { modelImages } from "../attachments/model-images.mjs";
+import { maxAttachmentBytes } from "../../shared/assistant-context.mjs";
 
 const exec = promisify(execFile);
 const helper = fileURLToPath(new URL("./task-files.py", import.meta.url));
@@ -16,8 +18,8 @@ export function taskFileTools(work, inputs) {
   // The native tools work on private snapshots. Only the descriptor-relative transfer
   // touches shell-writable paths, including when scripts run concurrently with Pi.
   const stage = path.dirname(work);
-  async function transfer(action, root, name, temp, signal, digest) {
-    const args = ["-I", helper, action, root, name, temp];
+  async function transfer(action, root, name, temp, signal, byteLimit, digest) {
+    const args = ["-I", helper, action, root, name, temp, String(byteLimit)];
     if (digest !== undefined) args.push(digest);
     try {
       const { stdout } = await exec("python3", args, { signal });
@@ -47,7 +49,7 @@ export function taskFileTools(work, inputs) {
       if (!snapshots.has(file)) {
         const [root, name] = location(file, writing);
         const temp = path.join(tempDir, String(snapshots.size));
-        const digest = await transfer("snapshot", root, name, temp, signal);
+        const digest = await transfer("snapshot", root, name, temp, signal, writing ? maxFileBytes : maxAttachmentBytes);
         snapshots.set(file, { root, name, temp, digest });
       }
       return snapshots.get(file);
@@ -70,12 +72,12 @@ export function taskFileTools(work, inputs) {
         if (Buffer.byteLength(content) > maxFileBytes) throw Error("文件过大");
         const { root, name, temp, digest } = await snapshot(file);
         const result = await host.writeFile(temp, content, context);
-        if (result.ok) await transfer("commit", root, name, temp, signal, digest);
+        if (result.ok) await transfer("commit", root, name, temp, signal, maxFileBytes, digest);
         return result;
       },
     };
   }
-  return [createReadTool(), createWriteTool(), createEditTool()].map(native => ({
+  return [createReadTool({ images: modelImages }), createWriteTool(), createEditTool()].map(native => ({
     ...native,
     async execute(args, api, context) {
       const writing = native.name !== "read";

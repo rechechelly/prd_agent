@@ -1,6 +1,7 @@
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { db, fault } from "../storage.mjs";
+import { maxAttachmentBytes } from "../../shared/assistant-context.mjs";
 
 db.exec(
   "CREATE TABLE IF NOT EXISTS chat_attachments(id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL)",
@@ -86,11 +87,12 @@ export async function uploadAttachment(req, title) {
     (!image && !/\.(pdf|docx?|xlsx?)$/i.test(title))
   )
     fault("支持 PNG、JPEG、WebP、GIF 图片及 PDF、Word、Excel 文件", 415);
+  if (Number(req.headers["content-length"]) > maxAttachmentBytes) fault("每个附件最多 50 MB", 413);
   const parts = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 20 * 1024 * 1024) fault("每个附件最多 20 MB", 413);
+    if (size > maxAttachmentBytes) fault("每个附件最多 50 MB", 413);
     parts.push(chunk);
   }
   if (!size) fault("文件为空");

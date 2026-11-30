@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { fileKey, resolveFile } from "../../shared/assistant-context.mjs";
+import { fileKey, maxAttachmentBytes, resolveFile } from "../../shared/assistant-context.mjs";
 import { attachment, attachmentBytes, imageAttachment } from "../attachments/attachments.mjs";
+import { attachmentForModel } from "../attachments/model-images.mjs";
 import { fault } from "../storage.mjs";
 export function maskImages(html, images = []) {
   return {
@@ -11,7 +12,7 @@ export function maskImages(html, images = []) {
     images,
   };
 }
-export function prepareReferences(docs, refs, files, scope) {
+export async function prepareReferences(docs, refs, files, scope, model) {
   if (!Array.isArray(refs)) fault("引用格式有误");
   const list = [],
     pictures = [],
@@ -47,14 +48,10 @@ export function prepareReferences(docs, refs, files, scope) {
         continue;
       }
       pictureBytes += image.bytes.length;
-      if (pictureBytes > 20 * 1024 * 1024)
-        fault("本次提问的图片合计超过 20 MB，请分次发送。", 413);
-      files[file] = Buffer.from(image.bytes);
-      pictures.push({
-        type: "image",
-        mimeType: image.mime,
-        data: files[file].toString("base64"),
-      });
+      if (pictureBytes > maxAttachmentBytes)
+        fault("本次提问的图片合计超过 50 MB，请分次发送。", 413);
+      files[file] = image.bytes;
+      pictures.push(await attachmentForModel(image, model));
       continue;
     }
     if (ref.kind === "upload") {

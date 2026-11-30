@@ -22,7 +22,7 @@ import { documentRange, rangeReference } from "./editor/selection-reference";
 import { installWorkspaceSettings } from "./workspace/settings";
 import { exampleWorkspace } from "./workspace/example";
 import { planEdits, wireEdits } from "./editor/edit-comparison";
-import { fileKey, resolveFile } from "../shared/assistant-context.mjs";
+import { fileKey, maxAttachmentBytes, resolveFile } from "../shared/assistant-context.mjs";
 import {
   directoryIndex,
   renderDirectory,
@@ -149,7 +149,7 @@ async function uploadFiles(files) {
   try {
     for (const file of files) {
       try {
-        if (file.size > 20 * 1024 * 1024) throw Error("每个附件最多 20 MB");
+        if (file.size > maxAttachmentBytes) throw Error("每个附件最多 50 MB");
         const res = await fetch(
           "./api/attachments?name=" + encodeURIComponent(file.name),
           { method: "POST", body: file },

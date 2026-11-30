@@ -6,31 +6,33 @@ import shutil
 import stat
 import sys
 
-LIMIT = 32 * 1024 * 1024
 DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
-def copy_checked(directory, name, dest=None):
+def copy_checked(directory, name, limit, dest=None):
     try:
         file = os.open(name, READ, dir_fd=directory)
     except FileNotFoundError:
         return "missing"
     with os.fdopen(file, "rb") as source:
         info = os.fstat(file)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > LIMIT:
-            raise ValueError("需要 32 MB 以内的普通任务文件")
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("需要普通任务文件")
+        if info.st_size > limit:
+            raise ValueError("文件过大")
         digest = hashlib.sha256()
         size = 0
         while chunk := source.read(65536):
             size += len(chunk)
-            if size > LIMIT:
+            if size > limit:
                 raise ValueError("文件过大")
             digest.update(chunk)
             if dest:
                 dest.write(chunk)
         return digest.hexdigest()
 
-def transfer(action, root, relative, stage, expected=None):
+def transfer(action, root, relative, stage, byte_limit, expected=None):
+    limit = int(byte_limit)
     parts = relative.split("/")
     if any(p in ("", ".", "..") for p in parts):
         raise ValueError("需要任务内的相对路径")
@@ -53,11 +55,11 @@ def transfer(action, root, relative, stage, expected=None):
         name = parts[-1]
         if action == "snapshot":
             with open(stage, "wb") as dest:
-                result = copy_checked(directory, name, dest)
+                result = copy_checked(directory, name, limit, dest)
             if result == "missing":
                 os.unlink(stage)
             return result
-        if expected != copy_checked(directory, name):
+        if expected != copy_checked(directory, name, limit):
             raise ValueError("文件已被其他操作修改，请重新读取")
         tmp = ".pi-" + secrets.token_hex(12)
         out = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)

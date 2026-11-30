@@ -160,7 +160,7 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 | POST `api/agent/queue` | 按 `doc`、`chatId` 获取队列（`list`）、追加消息（`add`）或将指定 `requestId` 移至队首（`prioritize`）。队列保存在 Pi Durable 会话文档中，出队与提交用户输入共用一次事务。 |
 | POST `api/agent/pause`、GET `api/agent/history` | 以 `doc` 和 `chatId` 定位会话，暂停携带对应 `attemptId`，历史支持通过 `tool` 查询工具明细 |
 | GET `api/agent-catalog`、POST `api/skills/import`、POST `api/skills/delete`、GET `api/skills/export` | 工具与技能目录、技能包导入导出 |
-| POST `api/attachments?name=…` | 上传附件字节，单文件上限 20 MB |
+| POST `api/attachments?name=…` | 上传图片、PDF、Word 或 Excel 原件，每个文件最多 50 MB。每次提问所附图片合计最多 50 MB |
 | POST `api/share`、GET `s/{token}` | 发送 `{doc,lookup:true}` 查询状态，`{doc,enabled:true/false}` 开关链接。可指定 `file` 和 `version`。公开评审数据位于 `api/public/{token}` |
 
 ## 版本与许可证

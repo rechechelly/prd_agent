@@ -157,7 +157,8 @@ export async function runAgent(
       if (catalog.skills.has(name)) skillSet.active.add(name);
     const earlierRefs = saved?.earlierRefs || [];
     if (saved && !continuing) earlierRefs.push(...saved.refs);
-    const references = prepareReferences(
+    const { models, deepseek } = runtimeModels(p, session.contextWindow);
+    const references = await prepareReferences(
       docs,
       [
         ...earlierRefs.map((ref) => {
@@ -175,7 +176,7 @@ export async function runAgent(
               .map((r) => ({ ...r, historyOnly: true })),
           ),
       ],
-      files, scope,
+      files, scope, models.getModel("workspace", p.model),
     );
     function restoreImages(s) {
       return s
@@ -198,7 +199,6 @@ export async function runAgent(
     );
     if (saved) await writeSnapshot("current.html", files["current.html"]);
     network = await openTaskNetwork(stage, req.externalApi);
-    const { models, deepseek } = runtimeModels(p, session.contextWindow);
     const toolCalls = continuing
       ? agentHistory(storeDoc, storeChat).turns.findLast(t => t.requestId === requestId)?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
       : [];
