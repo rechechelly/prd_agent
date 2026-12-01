@@ -6,7 +6,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import { $ } from "../shared";
-import { DocumentImage, insertDocumentImage } from "./document-image";
+import { DocumentImage, insertDocumentImage, pasteDocumentImages } from "./document-image";
 import { installBlockTools } from "./block-tools";
 import { installDocumentOutline } from "./document-outline";
 
@@ -48,15 +48,17 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
     ],
     editorProps: {
       attributes: { "aria-label": "文档正文" },
-      handlePaste: (_, e) => {
-        const file = [...e.clipboardData.files].find((f) =>
-          f.type.startsWith("image/"),
-        );
-        if (file) {
-          addImage(file);
-          return true;
+      handlePaste: (_, event, slice) => {
+        const data = event.clipboardData;
+        if (!data) return false;
+        const files = Array.from(data.files).filter(file => file.type.startsWith("image/"));
+        if (data.getData("text/html") && slice.size) {
+          const owner = getFile();
+          return pasteDocumentImages(editor, slice, files, () => getFile() === owner);
         }
-        return false;
+        if (!files.length) return false;
+        addImage(files[0]);
+        return true;
       },
       handleKeyDown: (view, e) => {
         if (

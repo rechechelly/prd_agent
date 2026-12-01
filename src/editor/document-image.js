@@ -1,5 +1,7 @@
 import { toast } from "../shared";
 import Image from "@tiptap/extension-image";
+import { Fragment, Slice } from "@tiptap/pm/model";
+import { isFeishuClipboardImage } from "../../shared/feishu-image.mjs";
 import { NodeSelection } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
 import { resizeImageColumn } from "./block-tools";
@@ -97,20 +99,33 @@ function readDocumentImage(file) {
   });
 }
 
-export async function insertDocumentImage(editor, file, isCurrent) {
-  const view = editor.view;
+async function atPasteSelection(editor, isCurrent, prepare, insert) {
   let bookmark = editor.state.selection.getBookmark();
+  let active = true;
   const track = ({ transaction }) => {
+    active &&= isCurrent();
     bookmark = bookmark.map(transaction.mapping);
   };
   editor.on("transaction", track);
   try {
+    const result = await prepare();
+    if (active && isCurrent()) insert(result, bookmark.resolve(editor.state.doc));
+  } catch (error) {
+    if (active && isCurrent()) toast(error.message);
+  } finally {
+    editor.off("transaction", track);
+  }
+}
+
+export function insertDocumentImage(editor, file, isCurrent) {
+  return atPasteSelection(editor, isCurrent, async () => {
     const src = await readDocumentImage(file);
     const image = new window.Image();
     image.src = src;
     await image.decode();
-    if (!isCurrent()) return;
-    const selection = bookmark.resolve(editor.state.doc);
+    return { src, image };
+  }, ({ src, image }, selection) => {
+    const view = editor.view;
     const dom = view.domAtPos(selection.from).node;
     const cell = (dom.nodeType === 1 ? dom : dom.parentElement)?.closest(
       "td,th",
@@ -136,9 +151,71 @@ export async function insertDocumentImage(editor, file, isCurrent) {
       })
       .setImage(attrs)
       .run();
-  } catch (error) {
-    toast(error.message);
-  } finally {
-    editor.off("transaction", track);
+  });
+}
+
+async function fetchPastedImage(src) {
+  let response;
+  try {
+    response = await fetch(src, { credentials: isFeishuClipboardImage(src) ? "include" : "same-origin",
+      signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw Error();
+    return await readDocumentImage(await response.blob());
+  } catch {
+    if (!isFeishuClipboardImage(src) || location.protocol === "file:") throw Error();
+    response = await fetch("./api/document-images/feishu", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src }),
+    });
+    if (!response.ok) throw Error();
+    return readDocumentImage(await response.blob());
   }
+}
+
+export function pasteDocumentImages(editor, slice, files, isCurrent) {
+  const sources = new Set();
+  let images = 0;
+  slice.content.descendants(node => {
+    if (node.type.name !== "image") return;
+    images++;
+    const src = node.attrs.src;
+    if (isFeishuClipboardImage(src) || /^(blob|file|cid):/i.test(src)) sources.add(src);
+  });
+  if (!sources.size) return false;
+  toast("正在保存粘贴的图片…");
+  void atPasteSelection(editor, isCurrent, async () => {
+    const resolved = new Map();
+    await Promise.all(Array.from(sources, async src => {
+      try {
+        const data = images === 1 && files.length === 1
+          ? await readDocumentImage(files[0]) : await fetchPastedImage(src);
+        const preview = new window.Image();
+        preview.src = data;
+        await preview.decode();
+        resolved.set(src, data);
+      } catch {
+        resolved.set(src, null);
+      }
+    }));
+    return resolved;
+  }, (resolved, selection) => {
+    let failures = 0;
+    function replace(node) {
+      if (node.type.name === "image" && resolved.has(node.attrs.src)) {
+        const src = resolved.get(node.attrs.src);
+        if (src) return node.type.create({ ...node.attrs, src }, null, node.marks);
+        failures++;
+        const schema = editor.schema;
+        return schema.nodes.paragraph.create(null, schema.text("［" +
+          (node.attrs.alt || "图片") + "未保存，请从原文重新复制或插入原图］"));
+      }
+      return node.isLeaf ? node : node.copy(Fragment.fromArray(node.content.content.map(replace)));
+    }
+    const content = Fragment.fromArray(slice.content.content.map(replace));
+    const tr = closeHistory(editor.state.tr).setSelection(selection)
+      .replaceSelection(new Slice(content, slice.openStart, slice.openEnd))
+      .setMeta("paste", true).setMeta("uiEvent", "paste");
+    editor.view.dispatch(tr.scrollIntoView());
+    toast(failures ? failures + " 张图片读取失败，已在正文标出位置" : "粘贴的图片已嵌入正文");
+  });
+  return true;
 }

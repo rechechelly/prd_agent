@@ -1,6 +1,7 @@
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { db, fault } from "../storage.mjs";
+import { isFeishuClipboardImage } from "../../shared/feishu-image.mjs";
 import { maxAttachmentBytes } from "../../shared/assistant-context.mjs";
 
 db.exec(
@@ -41,6 +42,42 @@ function imageMime(bytes) {
   )
     return "image/webp";
 }
+// Only relay signed Feishu clipboard downloads and their official CDN redirects.
+export async function importFeishuImage(src) {
+  if (!isFeishuClipboardImage(src)) fault("无效的飞书剪贴板图片");
+  const signal = AbortSignal.timeout(12000);
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await fetch(src, { redirect: "manual", signal });
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      const location = res.headers.get("location");
+      if (!location) break;
+      const next = new URL(location, src);
+      if (!isFeishuClipboardImage(next.href) && !(next.protocol === "https:" &&
+        !next.port && !next.username && !next.password &&
+        /\.(feishucdn\.com|larksuitecdn\.com)$/.test(next.hostname))) break;
+      src = next.href;
+      continue;
+    }
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      break;
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.length;
+      if (size > maxAttachmentBytes) fault("图片超过 50 MB", 413);
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    const mime = imageMime(bytes);
+    if (mime) return { bytes, mime };
+    break;
+  }
+  fault("无法读取飞书图片，请从原文重新复制或插入原图", 422);
+}
+
 export function attachment(id) {
   if (typeof id !== "string") fault("附件引用无效");
   const item = db
