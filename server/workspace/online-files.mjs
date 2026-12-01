@@ -125,7 +125,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     let n;
     if (version !== undefined || file !== undefined) {
       if (typeof id !== "string" || !id.trim() || !Number.isSafeInteger(version) || !file)
-        throw Error("历史交付引用需要 id、version 和 file");
+        throw Error("读取当前版本请只传 id，移除 version 和 file。若需读取历史交付，请按引用同时提供 id、version、file");
       const revision = resolveFile(nodes, { id, version, file });
       if (!revision) throw Error("找不到此版本的交付文件");
       n = { ...revision, id, html: revision.content };

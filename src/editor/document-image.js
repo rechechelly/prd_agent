@@ -154,7 +154,7 @@ export function insertDocumentImage(editor, file, isCurrent) {
   });
 }
 
-async function fetchPastedImage(src) {
+export async function fetchPastedImage(src) {
   let response;
   try {
     response = await fetch(src, { credentials: isFeishuClipboardImage(src) ? "include" : "same-origin",

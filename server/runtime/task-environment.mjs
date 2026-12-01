@@ -68,11 +68,13 @@ export async function taskEnvironment(stage, files, skills, resumed = false) {
       if (!resumed || error.code !== "EEXIST") throw error;
     }
   }
-  if (process.platform === "linux")
+  if (process.platform === "linux") {
+    await fs.mkdir(path.join(stage, "tmp"), { recursive: true, mode: 0o700 });
     await fs.copyFile(
       new URL("./task-net-bridge.py", import.meta.url),
       path.join(inputs, "network.py"),
     );
+  }
   // The stable alias lives in protected inputs; its target is the sole writable
   // directory shared by tasks in this workspace. Other workspaces use their own XUYE_DATA.
   await fs.mkdir(managedSkillDirectory, { recursive: true, mode: 0o700 });

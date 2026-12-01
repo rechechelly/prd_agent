@@ -58,9 +58,9 @@ export function agentInstructions({
   instructions +=
     "\n加字段、改弹窗、优化或续写都在当前文件内完成。用户指定其他已有文件时，按引用或目录里的 ID 修改目标。仅在用户需要独立产物或当前类型无法承载时才创建，技能里的交付清单不改变本轮目标。从文档、HTML 或文件夹新绘图时，默认以当前文件 ID 为 parent_id 创建画布，再按返回的画布 ID 绘制。用户指定已有画布或其他父级时以其要求为准。仅问答时直接答复。";
   instructions +=
-    "\nPi 的 read、write、edit、bash 使用任务文件系统路径。引用中的 file 是附件、图片或选区，originalFile 是可用 bash 解析的附件原件。可复用技能写入持久目录 .agents/skills/<技能名>/ 的 SKILL.md 及 references/、scripts/ 等资源，下次请求会发现。计算和解析使用本次任务工作目录内的相对路径。需主动整理长对话时调用 compact_context。";
+    "\nPi 的 read、write、edit、bash 使用任务文件系统路径。引用中的 file 是附件、图片或选区，PDF 和 Word 的提取文本见引用中的 content，超出引用长度时用 read 读取 file 指向的完整文本。只有需要核实版式、配图或提取遗漏时才用 originalFile 检查原件。可复用技能写入持久目录 .agents/skills/<技能名>/ 的 SKILL.md 及 references/、scripts/ 等资源，下次请求会发现。跨工具轮次要复用的下载和脚本保存在当前任务目录，用相对路径读写。需主动整理长对话时调用 compact_context。";
   instructions +=
-    "\n遇到 Python ModuleNotFoundError，先确认所需包名，用 bash 执行 python3 -m pip install 包名，然后重跑原脚本验证。任务内安装的包和文件在后续工具轮次保留。current.html 中的 xuye-asset-N 是文档原图。查看图片可直接调用 read，path 使用这个资源名。向在线文档汇总表格或图文时，用 edit_online_file 的 append:true 和 content 追加 HTML，已有文档原图可引用其 xuye-asset-N 标记。在线交付物的正文直接在在线写入工具中生成一次。用工具返回结果确认提交，需验收的内容按变动范围核对。";
+    "\n确需额外 Python 包时可用 python3 -m pip install 安装。任务内安装的包和文件在后续工具轮次保留。current.html 中的 xuye-asset-N 是文档原图。查看图片可直接调用 read，path 使用这个资源名。向在线文档汇总表格或图文时，用 edit_online_file 的 append:true 和 content 追加 HTML，已有文档原图可引用其 xuye-asset-N 标记。在线交付物的正文直接在在线写入工具中生成一次。用工具返回结果确认提交，需验收的内容按变动范围核对。";
   if (doc.type === "交互 HTML")
     instructions +=
       "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。current.html 是任务快照，直接编辑这个快照不会更新在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
@@ -72,9 +72,9 @@ export function agentInstructions({
       "\n用户已为本轮提供外部 API，bash 中的 TASK_API_BASE_URL 指向该服务的 Base URL，宿主已处理鉴权。用 curl 或 Python 向该变量拼接接口路径，无需传密钥。检查 HTTP 状态和响应类型；可按需下载响应中的 HTTPS 图片或解码返回的 base64，再嵌入当前文档。";
   else
     instructions +=
-      "\n用户在消息中要求调用外部 API 时，用 bash 中的 curl 或 Python 按用户提供的公网 HTTPS 地址、参数和鉴权方式发起请求，核对 HTTP 状态与返回内容。";
+      "\n需要查阅网页或调用公开 API 时，用 Bash 的 curl 或 Python 请求用户指定的公网 HTTPS 地址。读取并核对实际响应正文，可用 curl -fSL 配合相对文件名保存后提取。代理拒绝连接时说明来源不可达。";
   instructions +=
-    "\n嵌入原型截图用 embed_view_screenshots({document_id,html_id})，宿主使用已安装的浏览器运行原型、切换视图并截图。若截图是最后一步，在这次调用中填写 final_answer，宿主只在成功后交付该回复。";
+    "\n引用已有原型作说明或配图时，保留原型内容，截取已有视图。请求的状态在原型中不存在时说明差异。嵌入原型截图用 embed_view_screenshots({document_id,html_id})，宿主使用已安装的浏览器运行原型、切换视图并截图。若截图是最后一步，在这次调用中填写 final_answer，宿主只在成功后交付该回复。";
   return instructions;
 }
 export function agentInput({

@@ -1,6 +1,6 @@
 export const toolDescriptions = {
   list_online_files: "列出指定节点的后代，含 id、parent_id、名称、类型、层级和 display_path（仅供展示）。必传 parent_id，根节点传 null，其他节点传其 ID。用 offset 和 limit 分页。",
-  read_online_file: "按 id 读取在线文件，用 offset、limit 按字符分页，按 next_offset 续读。多个文件或区段用 list，每项必传 id，总计最多 40000 字符。文档及 HTML 每页均返回完整正文的 content_version，供整篇替换使用。历史交付引用按其 id、version、file 读取。",
+  read_online_file: "读取当前版本只传 {id}（文档、HTML、画布相同），可用 offset、limit 按字符分页，按 next_offset 续读。多个文件或区段用 list，每项必传 id，总计最多 40000 字符。文档及 HTML 每页均返回完整正文的 content_version，供整篇替换使用。仅历史交付引用同时传 id、version、file；file 不是文件类型。",
   write_online_file: "新建独立文件。必传 parent_id（根节点传 null）、title（单个文件名）和 type，正文可传 content。已有本轮同名 HTML 的本地 write 调用时可改传 reuse_html_draft:true，复用该次调用的原始正文。任何在线文件都可作为父级。多个文件可传 list，每项提供独立创建参数，整批成功后按顺序返回 ID。需要新建父级时，先创建父级取得 ID。",
   edit_online_file: "按 id 修改在线文件。支持重命名、移动、用 old_text 和 content 精确替换唯一原文，以及用 append:true 和 content 追加。多处局部修改传 {id,list:[{old_text,new_text},…]}，每项在同一份原文中唯一匹配、互不重叠，整批一次提交。整篇替换以当前文件快照或读取结果的 content_version 作为 base_version，连同 id、replace_all:true 和完整 content 提交。图元用 draw_online_canvas 编辑。",
   draw_online_canvas: "按画布 id 绘制可编辑图元，新画布使用创建工具返回的 ID。用 elements 和 remove 一次提交节点、from/to 绑定箭头及删除。同一图元 ID 表示更新，仅显式 remove 才删除。多个画布可传 list，每项含画布 id 和图元变更。",

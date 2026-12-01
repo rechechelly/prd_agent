@@ -721,6 +721,29 @@ dialog {
 dialog::backdrop {
   background: #221d354f;
 }
+#imageViewer {
+  width: min(94vw, 1600px);
+  height: 90dvh;
+  padding: 0;
+  background: #202127;
+  color: white;
+}
+#imageViewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+#imageViewer::backdrop { background: rgb(14 15 20 / 78%); }
+#imageViewer header {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+}
+#imageViewer button { color: inherit; background: #393b44; }
+.imageViewport { flex: 1; min-height: 0; overflow: auto; }
+.imageViewport img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#imageViewer.originalSize img { width: auto; height: auto; max-width: none; margin: 0 auto; }
+#paper .tiptap img, .imageThumbButton { cursor: zoom-in; }
 dialog h2 {
   margin: 0 0 16px;
   font-size: 20px;

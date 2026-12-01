@@ -5,13 +5,13 @@ const address = /^([A-Z]{1,3})([1-9]\d{0,5})$/;
 const number = /^([¥￥]?)([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%\p{L}/／]*)$/u;
 const invalid = () => { throw new RangeError("表格引用或计算口径不明确"); };
 
-export function calculationGrid(table) {
+export function calculationGrid(table, groupSize = 1) {
   if (!table?.cells || typeof table.cells !== "object") return;
   const cells = Object.create(null);
   let count = 0, size = 0;
   for (const [key, value] of Object.entries(table.cells)) {
     if (!address.test(key) || typeof value !== "string" || value.length > 200) continue;
-    if (++count > tableCellLimit || (size += value.length) > tableTextLimit) break;
+    if (++count > tableCellLimit / groupSize || (size += value.length) > tableTextLimit / groupSize) break;
     cells[key] = value;
   }
   return { height: Number(table.height), width: Number(table.width), cells };
@@ -34,15 +34,21 @@ function indices(key) {
 
 // The model chooses operands. Only cell references, rectangular ranges and numeric constants are interpreted.
 export function calculateCell(plan, grid, target, editExisting = false) {
+  const targetKey = typeof target === "string" ? target :
+    Number.isSafeInteger(target?.row) && Number.isSafeInteger(target?.column) && target.column > 0
+      ? cellAddress(target.row, target.column) : "";
+  const namespace = targetKey.includes(".") ? targetKey.split(".")[0] + "." : "";
+  if (!grid || !address.test(targetKey.slice(namespace.length)) || !Object.hasOwn(grid.cells, targetKey) ||
+      (!editExisting && grid.cells[targetKey] !== "")) invalid();
+  return calculateReferences(plan, grid, namespace, editExisting ? undefined : targetKey);
+}
+
+// Prose totals use the proposed values of the selected cells, after resolving their edits.
+export function calculateReferences(plan, grid, namespace = "", excluded) {
   const { op, refs, unit = "" } = plan || {};
   if (!grid || !Array.isArray(refs) || !refs.length || refs.length > 128 ||
       typeof unit !== "string" || !/^[%\p{L}/／]{0,12}$/u.test(unit)) invalid();
   const used = new Set(), operands = [];
-  const targetKey = typeof target === "string" ? target :
-    Number.isSafeInteger(target?.row) && Number.isSafeInteger(target?.column) && target.column > 0
-      ? cellAddress(target.row, target.column) : "";
-  if (!address.test(targetKey) || !Object.hasOwn(grid.cells, targetKey) ||
-      (!editExisting && grid.cells[targetKey] !== "")) invalid();
   function operand(text) {
     const amount = parseAmount(text);
     if (!amount) invalid();
@@ -50,14 +56,16 @@ export function calculateCell(plan, grid, target, editExisting = false) {
   }
   for (const ref of refs) {
     if (typeof ref === "number" && Number.isFinite(ref)) { operand(ref); continue; }
-    if (typeof ref !== "string" || ref.length > 22) invalid();
+    if (typeof ref !== "string" || ref.length > 32) invalid();
     const parts = ref.split(":");
     if (parts.length > 2) invalid();
-    const [r1,c1] = indices(parts[0]), [r2,c2] = indices(parts.at(-1));
+    const prefix = parts[0].includes(".") ? parts[0].split(".")[0] + "." : namespace;
+    const local = part => indices(prefix && part.startsWith(prefix) ? part.slice(prefix.length) : part);
+    const [r1,c1] = local(parts[0]), [r2,c2] = local(parts.at(-1));
     if (r2 < r1 || c2 < c1 || (r2-r1+1)*(c2-c1+1) > tableCellLimit) invalid();
     for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
-      const key = cellAddress(r,c);
-      if ((!editExisting && key === targetKey) || !Object.hasOwn(grid.cells,key) || (["sum","average"].includes(op) && used.has(key))) invalid();
+      const key = prefix + cellAddress(r,c);
+      if (key === excluded || !Object.hasOwn(grid.cells,key) || (["sum","average"].includes(op) && used.has(key))) invalid();
       if (operands.length >= tableCellLimit) invalid();
       used.add(key);
       operand(grid.cells[key]);

@@ -6,7 +6,8 @@ import { targetEdits } from "../../shared/completion-targets.mjs";
 import { api, online } from "../service";
 import { selectedModel } from "../workspace/providers";
 import { toast } from "../shared";
-import { blockPathAt, completionSuffix, completionTable, forwardTargets } from "./completion-range";
+import { blockPathAt, completionSuffix, documentCompletionRange, forwardTargets } from "./completion-range";
+import { completionImages } from "./completion-images";
 import { showCompletionIndicator } from "./completion-indicator";
 
 const contextLeaf = node => node.type.name === "image" ? "［图片］" : "\n";
@@ -67,14 +68,12 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const offset = $from.parentOffset, block = $from.parent;
     const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
     const ends = offset === block.content.size || (code && block.textBetween(offset, offset + 1) === "\n");
-    const cells = [];
-    const table = code ? undefined : completionTable($from, cells);
-    const targets = table ? cells : forwardTargets($from);
+    const {targets, table, tables, tableSpans, documentLayout} = code ? {targets:forwardTargets($from)} : documentCompletionRange($from);
     const context = {
       before: base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
       after: suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
-      table, targets: targets.map(({key,text,append}) => ({key,text,append})),
+      table, tables, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
       boundary: suffix.boundary,
       editableAfter: suffix.text, blockPath: blockPathAt($from),
       cursorAt: starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
@@ -87,6 +86,8 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const hideIndicator = showCompletionIndicator(view, from, token.signal);
     try {
       status("正在补全…");
+      if (online && !code) context.images = await completionImages(view, from, tableSpans, token.signal);
+      if (!current()) return;
       const { list, changes, reason } = online ? await api("agent", { mode: "complete", format: "list", doc: fileId, title: file.title,
         trigger: manual ? "manual" : "auto", ...context }, token.signal)
         : { list: offlineEdit(context, file.title) };
@@ -151,7 +152,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const tr = closeHistory(view.state.tr);
     editOnlineFileBody(getFile().id, tr.doc, result.edits, (from, to, content) => {
       if (typeof content === "string") tr.insertText(content, from, to);
-      else TextSelection.create(tr.doc, from, to).replace(tr, content);
+      else tr.replaceRange(from, to, content);
     });
     const end = tr.mapping.map(result.edits.at(-1).range.to);
     tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));

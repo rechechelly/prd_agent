@@ -42,6 +42,7 @@ import { openGenerationLog } from "./workspace/generation-log";
 import { $, esc, icon, decorate, dialog, toast } from "./shared";
 import DOMPurify from "dompurify";
 import { installLayout } from "./workspace/layout";
+import { installImageViewer } from "./workspace/image-viewer";
 import {
   api,
   boot,
@@ -61,6 +62,7 @@ import "./workspace/settings.css";
 import "./chat/conversation.css";
 
 const folders = [], docs = [];
+let viewImage;
 const date = new Intl.DateTimeFormat("zh-CN", {
   year: "numeric",
   month: "long",
@@ -174,7 +176,13 @@ function imageThumbnail(ref) {
   image.src = "./api/attachments/" + encodeURIComponent(ref.id);
   image.alt = ref.title || "粘贴的图片";
   image.loading = "lazy";
-  return image;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "imageThumbButton";
+  button.ariaLabel = "查看大图：" + image.alt;
+  button.append(image);
+  button.onclick = () => viewImage(image);
+  return button;
 }
 function renderQuotes() {
   const area = $("references");
@@ -193,14 +201,20 @@ function renderQuotes() {
     b.className = "ref";
     b.title = (ref.kind === "range" ? referenceLabel(ref) : ref.text || referenceLabel(ref)) + " · 点击移除";
     if (ref.kind === "image") {
-      b.append(imageThumbnail(ref), " ×");
+      const group = document.createElement("span");
+      group.className = "ref imageRef";
+      b.textContent = "×";
       b.setAttribute("aria-label", "移除图片 " + ref.title);
-    } else b.textContent = referenceLabel(ref) + " ×";
+      group.append(imageThumbnail(ref), b);
+      area.append(group);
+    } else {
+      b.textContent = referenceLabel(ref) + " ×";
+      area.append(b);
+    }
     b.onclick = () => {
       quoted.splice(i, 1);
       renderQuotes();
     };
-    area.append(b);
   });
 }
 const editPlans = new WeakMap();
@@ -1535,6 +1549,7 @@ function archiveDelivery(owner, output, title = owner.title) {
   return files;
 }
 async function setup() {
+  viewImage = installImageViewer();
   decorate();
   const saved = await boot(snapshot, setModels, configureNavigation);
   const initial = saved || await exampleWorkspace();

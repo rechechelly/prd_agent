@@ -294,6 +294,13 @@
       </div>
       <div id="historyList"></div>
     </section>
+    <dialog id="imageViewer" aria-label="图片预览" closedby="any">
+      <header>
+        <button type="button" id="imageSize">原始尺寸</button>
+        <button type="button" id="closeImage" aria-label="关闭图片预览" autofocus>关闭</button>
+      </header>
+      <div class="imageViewport"><img alt="" /></div>
+    </dialog>
     <dialog id="modal" aria-labelledby="modalTitle" closedby="any">
       <form method="dialog" id="modalForm">
         <h2 id="modalTitle"></h2>

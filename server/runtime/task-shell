@@ -27,7 +27,7 @@ case "$(/usr/bin/uname -s)" in
     if [ ! -x /usr/bin/bwrap ]; then echo 'Bash requires bubblewrap (bwrap) on this server' >&2; exit 126; fi
     exec /usr/bin/bwrap --unshare-all --die-with-parent --new-session --ro-bind /usr /usr \
       --ro-bind /bin /bin --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
-      --dev /dev --proc /proc --bind "$work" "$work" \
+      --dev /dev --proc /proc --bind "${work%/*}/tmp" /tmp --bind "$work" "$work" \
       --ro-bind "${work%/*}/inputs" "${work%/*}/inputs" \
       --bind "$TASK_WORKSPACE_SKILLS" "$TASK_WORKSPACE_SKILLS" --ro-bind-try /etc/ssl /etc/ssl --chdir "$work" /usr/bin/python3 -I "${work%/*}/inputs/network.py" "$TASK_PROXY_SOCKET" "$@"
     ;;

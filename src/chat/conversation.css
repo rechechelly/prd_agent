@@ -1,4 +1,6 @@
 .chatImageThumb { width: 48px; height: 48px; margin: 3px; object-fit: contain; vertical-align: middle; border-radius: 4px; }
+.imageThumbButton { padding: 0; background: transparent; vertical-align: middle; }
+.imageRef { display: inline-flex; align-items: center; }
 
 .agentProgress time { margin-inline-start: .45em; font-variant-numeric: tabular-nums; }
 .agentProgress pre, .agentFailure { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

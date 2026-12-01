@@ -1,27 +1,55 @@
 import { cursorEdits } from "../../shared/online-file-edit.mjs";
 import { fault } from "../storage.mjs";
-import { calculationGrid, calculateCell, columnTotal, monthlyTotals } from "./table-calculation.mjs";
+import { calculationGrid, calculateCell, calculateReferences, columnTotal, monthlyTotals } from "./table-calculation.mjs";
 import { targetEdits, targetCount, targetChars } from "../../shared/completion-targets.mjs";
+import { completionImageLimit, completionImageChars, inlineImage } from "../../shared/completion-images.mjs";
+import { completionTableLimit } from "../../shared/table-cells.mjs";
 import { complete } from "./client.mjs";
+
+function completionTables(input) {
+  if (input.codeLanguage !== undefined || !input.documentLayout || !Array.isArray(input.tables)) return;
+  if (input.tables.length < 2 || input.tables.length > completionTableLimit) fault("补全表格数量无效");
+  return input.tables.map((table,i) => {
+    const grid = calculationGrid(table, input.tables.length);
+    if (!grid || table.id !== "T" + (i+1)) fault("补全表格标识无效");
+    return {...grid, id:table.id, leadIn:String(table.leadIn || "").slice(-1500)};
+  });
+}
 
 function writableTargets(input) {
   if (input.format !== "list" || !Array.isArray(input.targets)) return [];
-  let size = 0;
-  return input.targets.slice(0, targetCount).filter(t => t && typeof t.key === "string" &&
-    /^[A-Z]{1,3}[1-9]\d{0,5}$/.test(t.key) && typeof t.text === "string" && (size += t.text.length) <= targetChars)
-    .map(({key,text,append}) => ({key,text,append:append === true}));
+  const address = input.tables ? /^T[1-3]\.[A-Z]{1,3}[1-9]\d{0,5}$/ : /^[A-Z]{1,3}[1-9]\d{0,5}$/;
+  let remaining = targetChars;
+  return input.targets.slice(0, targetCount).filter(field => {
+    if (!field || typeof field.key !== "string" || typeof field.text !== "string" || field.text.length > remaining) return false;
+    if (!address.test(field.key) && !(input.documentLayout && /^p(?:[1-8]|After)$/.test(field.key))) return false;
+    remaining -= field.text.length;
+    return true;
+  }).map(({key,text,append}) => ({key,text,append:append === true}));
 }
 
-export function completionMessages(title, input, grid = calculationGrid(input.table), targets = writableTargets(input)) {
+export function completionMessages(title, input, grid = calculationGrid(input.table), targets = writableTargets(input), tables = completionTables(input)) {
   const { before, after, editableAfter, codeLanguage, blockPath, cursorAt, atFileEnd, previous } = input;
   const code = typeof codeLanguage === "string";
-  const table = !code && input.table?.target && Array.isArray(input.table.fields) ? input.table : null;
+  const structured = !code && input.documentLayout === true && !!(grid || tables);
+  const table = !code && !tables && (structured || input.table?.target && Array.isArray(input.table.fields)) ? input.table : null;
+  const nearby = !code && Array.isArray(input.images) ? input.images.slice(0, completionImageLimit).filter(Boolean) : [];
+  const images = nearby.filter(img =>
+    typeof img?.url === "string" && img.url.length <= completionImageChars && inlineImage.test(img.url) &&
+    /^[A-Za-z0-9+/]+={0,2}$/.test(img.url.slice(img.url.indexOf(",") + 1)));
+
   const suffix = String(editableAfter || "").slice(0, 1000);
   const canCorrect = /\S/.test(suffix);
-  return [
+  const messages = [
     {
       role: "system",
-      content: [
+      content: structured ? [
+        "根据光标附近的文档、已有数据和用户写下的说明，提出一组有依据的原位修改。保留已有内容和排版。只返回 JSON，没有建议时返回空 changes。",
+        '格式为 {"changes":[{"target":"目标键","insert":"新增内容"}]}。只使用 targets 列出的 key，每处最多一项。p1 是光标所在文本片段（若存在），pAfter 是表后的正文位置，大写坐标是现有单元格。append 为真时 insert 追加在该段或格的末尾。正文支持 Markdown 块。纠错用 replace:{old_text,new_text}，原文必须逐字匹配。',
+        tables ? 'tables 是按文档顺序排列的当前快照，leadIn 是每张表前面的说明。每张表的 cells 使用表内坐标；返回的目标和引用带上对应表的 id，例如 {"target":"T2.D2","calc":{"op":"product","refs":["T2.B2","T2.C2"]}}。pAfter 在最后一张表之后。按每张表适用的规则选取全部运算项，包括规则中的系数。若表后文字包含数值汇总，使用 {"target":"pAfter","insert":"合计 {{value}} 元。","calc":{"op":"sum","refs":["T1.D2","T2.D2"]}}。按实际范围列出引用，程序会用本组修改后的数值填入 {{value}}，单位写在正文中。' : '表后汇总可以用 {"target":"pAfter","insert":"合计 {{value}} 元。","calc":{"op":"sum","refs":["D2:D3"]}}，引用本组修改后的单元格。',
+        '每个单元格修改均基于当前快照。每项在 insert、replace、calc 中选一项，与 target 同级。calc 包含 op、refs 和可选的 unit。支持 sum、difference、product、quotient、average、value，refs 引用快照内的单元格、范围或数字常量。多处修改同时应用。',
+        previous ? "请提供与上次不同的建议。" : "",
+      ].filter(Boolean).join("\n") : [
         targets.length > 1 ? "你是编辑器的多位置补全引擎。一次检查所有 targets，并在一组建议中返回全部有明确依据的修改。只返回 JSON。" : '你是编辑器中的光标补全。光标位于 before 和 after 之间。只返回纯 JSON。续写时返回 {"insert":"要插入的内容"}，只写缺少的部分，由编辑器直接插入光标处。无需建议时返回 {"insert":""}。',
         targets.length > 1 ? '识别光标处以及后续 targets 中重复且明确的待补内容。相同规则可一次补全多处。只补有依据的位置，不强行写满。' : '先把光标两侧拼起来阅读。能用几个字符补齐词语、语句或标签时，只补缺的字符，补完即停。例如段首的“统保存记录”只需 {"insert":"系"}。',
         targets.length > 1 ? "" : canCorrect
@@ -29,7 +57,7 @@ export function completionMessages(title, input, grid = calculationGrid(input.ta
           : "此处仅可插入。保留光标两侧已有的文字和换行。",
         code
           ? 'cursorAt 表示当前代码行内的位置。保留源码缩进和换行。例如 before 以 <title 结尾、下一行已有 <style>，可返回 {"insert":">页面标题</title>"}。'
-          : "cursorAt 表示当前段落内的位置。使用 Markdown，保留原段落的排版。补缺字时只填缺字，段首不自行加序号。新业务规则需要前后文支持，无法推断时返回空建议。另起段落或列表时保留开头的换行。boundary 表示可编辑后文结束处的节点类型。图片是独立节点，只在当前文字处续写，不生成图片或引用图片里的内容。",
+          : "cursorAt 表示当前段落内的位置。使用 Markdown，保留原段落的排版。补缺字时只填缺字，段首不自行加序号。新业务规则需要前后文支持，无法推断时返回空建议。另起段落或列表时保留开头的换行。boundary 表示可编辑后文结束处的节点类型。图片是独立节点，可参考随请求附上的图片；保留原图。按上下文需要可用 Markdown 插入结构化内容。",
         table ? "光标在表格中。table.target 指明单元格及列标题，fields 是当前行的［表头，值］。依照目标列填当前单元格，优先用同一行的数据推导结果。年度合计按合同有效期与目标年度的交集计算，月费已含数量时不再乘数量。完整计费月按月费计算；零星天数且缺少折算口径时不编造金额。只返回该单元格缺少的结果及必要单位。金额列只填金额，不附算式或解释。" : "",
         table && grid ? [
           "table.cells 以 A1 坐标给出表内可用单元格，第一行为 1，第一列为 A；height、width 是完整尺寸。按行标题、列标题、已有示例和表格定义选择取数方向。目标是总结或合计行时纵向取同列明细；合计列横向取同口径各列；按名称查找可引用表内其他行列交点。数量、单价、月费、年费和一次性支出须按目标列区分。",
@@ -53,46 +81,90 @@ export function completionMessages(title, input, grid = calculationGrid(input.ta
         ...(typeof blockPath === "string" && { blockPath: blockPath.slice(0, 240) }),
         ...(typeof cursorAt === "string" && { cursorAt: cursorAt.slice(0, 12), atFileEnd: atFileEnd === true }),
         ...(targets.length && { targets }),
-        ...(table && { table: { target: { row: Number(table.target.row), column: Number(table.target.column), header: String(table.target.header || "").slice(0, 200) },
-          ...grid, fields: table.fields.slice(0, 33).filter(Array.isArray).map(pair => pair.slice(0, 2).map(value => String(value).slice(0, 200))) } }),
+        ...(tables && {tables}),
+        ...(nearby.length && {images:nearby.map(img => ({location:String(img.location || "").slice(0,80),
+          alt:String(img.alt || "").slice(0,160), ...(!images.includes(img) && {unavailable:true})}))}),
+        ...(table && { table: { ...grid, ...(structured && table.leadIn && {leadIn:String(table.leadIn).slice(-1500)}), ...(table.target && {target: { row: Number(table.target.row), column: Number(table.target.column), header: String(table.target.header || "").slice(0, 200) },
+          fields: (table.fields || []).slice(0, 33).filter(Array.isArray).map(pair => pair.slice(0, 2).map(value => String(value).slice(0, 200))) }) } }),
         ...(code && { codeLanguage: codeLanguage.slice(0, 80) }),
         ...(previous && { previousSuggestion: JSON.stringify(previous).slice(0, 4000) }),
       }),
     },
   ];
+  if (images.length) messages[1].content = [{type:"text", text:messages[1].content},
+    ...images.map(img => ({type:"image_url", image_url:{url:img.url}}))];
+  return messages;
+}
+
+// Use the provider's published input modalities when this connection has a catalog match.
+// Custom gateways can expose vision-capable models under their own IDs.
+async function acceptsImages(config) {
+  const {getBuiltinProviders, getBuiltinModels} = await import("@earendil-works/pi-ai/providers/all");
+  const host = new URL(config.base).host;
+  for (const provider of getBuiltinProviders()) {
+    const entry = getBuiltinModels(provider).find(m => m.id === config.model &&
+      m.baseUrl && URL.canParse(m.baseUrl) && new URL(m.baseUrl).host === host);
+    if (entry) return entry.input.includes("image");
+  }
+  return true;
 }
 
 export async function suggestCompletion(config, title, input, signal) {
-  const grid = typeof input.codeLanguage === "string" ? undefined : calculationGrid(input.table);
+  const tables = completionTables(input);
+  const grid = tables ? {cells:Object.fromEntries(tables.flatMap(t =>
+    Object.entries(t.cells).map(([key,value]) => [t.id + "." + key,value])))} :
+    typeof input.codeLanguage === "string" ? undefined : calculationGrid(input.table);
   const targets = writableTargets(input);
-  if (grid && input.cursorAt === "empty" && input.format === "list") {
+  if ((!input.documentLayout || input.table?.standalone) && !input.images?.length && grid && input.cursorAt === "empty" && input.format === "list") {
     const changes = targets.length > 1 && monthlyTotals(input.table, grid, targets);
     if (changes) return { changes };
     const total = columnTotal(input.table, grid);
     if (total === null) return { list: [] };
     if (total !== undefined) return { list: [{ old_text: "", new_text: total }] };
   }
-  const output = await complete(config, completionMessages(title, input, grid, targets), targets.length > 1 ? 2048 : 1024, signal, { json: true });
+  const modelInput = input.images?.length && !(await acceptsImages(config)) ? {...input, images:undefined} : input;
+  const output = await complete(config, completionMessages(title, modelInput, grid, targets, tables), targets.length > 1 ? 2048 : 1024, signal, { json: true });
   const suffix = String(input.editableAfter || "").slice(0, 1000);
   let edits;
   try {
     const response = JSON.parse(output);
     const keys = Object.keys(response ?? {});
+    if (tables && (keys.length !== 1 || keys[0] !== "changes")) throw RangeError("多表建议须通过 changes 指定完整的目标标识");
     if (keys.length === 1 && keys[0] === "changes" && targets.length && Array.isArray(response.changes)) {
       if (response.changes.length > targetCount) throw RangeError("补全位置过多");
       const changes = response.changes.map(change => {
         if (typeof change?.insert === "string") return {target:change.target, old_text:"", new_text:change.insert};
-        if (!change?.calc) {
+        const calculation = change?.calc ?? change?.insert?.calc;
+        if (!calculation) {
           const {old_text, new_text} = change?.replace || change || {};
           if (typeof old_text !== "string" || typeof new_text !== "string" ||
               (/[\p{L}\p{N}]/u.test(old_text) && new_text.trim() && !/[\p{L}\p{N}]/u.test(new_text)))
             throw RangeError("补全未能保留原有文字或代码");
           return {target:change.target, old_text, new_text};
         }
-        if (!grid || !targets.some(t => t.key === change.target && t.text === "")) throw RangeError("无效的表格计算位置");
-        return {target:change.target, old_text:"", new_text:calculateCell(change.calc,grid,change.target)};
+        const field = targets.find(t => t.key === change.target);
+        if (!field || !grid || grid.cells[field.key] !== field.text || (field.text && !input.documentLayout))
+          throw RangeError("无效的表格计算位置");
+        return {target:field.key, old_text:field.text, new_text:calculateCell(calculation,grid,field.key,!!field.text)};
       });
-      targetEdits(targets, changes);
+      const resolved = targetEdits(targets, changes);
+      const summary = input.documentLayout && grid && response.changes.find(c => c.target === "pAfter" && c.calc);
+      if (summary) {
+        if (typeof summary.insert !== "string" || !summary.insert.includes("{{value}}"))
+          throw RangeError("汇总说明缺少数值插入位置");
+        const cells = {...grid.cells};
+        for (const edit of resolved) {
+          if (!Object.hasOwn(cells,edit.target)) continue;
+          const original = cells[edit.target];
+          const field = targets.find(t => t.key === edit.target);
+          if (!original.endsWith(field.text)) throw RangeError("单元格原文与可编辑位置不一致");
+          const offset = original.length - field.text.length;
+          cells[edit.target] = original.slice(0,offset+edit.from) + edit.content + original.slice(offset+edit.to);
+        }
+        const value = calculateReferences(summary.calc,{cells});
+        const numeric = /^[+-]?\d+(?:\.\d+)?/.exec(value)[0];
+        changes.find(c => c.target === "pAfter").new_text = summary.insert.replaceAll("{{value}}",numeric);
+      }
       return { changes };
     }
     if (keys.length === 1 && keys[0] === "calc" && grid && input.cursorAt === "empty") {

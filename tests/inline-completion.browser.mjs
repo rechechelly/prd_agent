@@ -30,8 +30,9 @@ async function fixture(t) {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
-    const input = JSON.parse(body.messages.at(-1).content);
-    calls.push({ input, tools: body.tools });
+    const content = body.messages.at(-1).content;
+    const input = JSON.parse(Array.isArray(content) ? content[0].text : content);
+    calls.push({ input, images:Array.isArray(content) ? content.slice(1).map(part => part.image_url.url) : [], tools: body.tools });
     const expected = reply;
     reply = undefined;
     if (!expected || req.url !== "/v1/chat/completions") {
@@ -179,6 +180,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     assert.ok(input.before.endsWith(first + "。"));
     assert.equal(input.after, "");
     assert.equal(input.boundary, "image");
+    assert.deepEqual(calls.at(-1).images, [image]);
     assert.ok(!JSON.stringify(input).includes(image));
     await accept(prose);
     await checkDocument([...beforeImage, ["p", last]]);
@@ -196,12 +198,13 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     assert.equal(await saved(doc.id), before);
   });
 
-  await t.test("auto completion after the image; keep image data out of model input", async () => {
+  await t.test("auto completion after the image; send image as a separate model input", async () => {
     await toggle.click();
     await caret(prose, last, last.length);
     const { input, trigger } = await complete({ insert: "每月核对。" }, () => page.keyboard.insertText("另："));
     assert.equal(trigger, "auto");
     assert.ok(input.before.includes("［图片］"));
+    assert.deepEqual(calls.at(-1).images, [image]);
     assert.ok(!JSON.stringify(input).includes(image));
     await accept(prose);
     await checkDocument([...beforeImage, ["p", last + "另：每月核对。"]]);

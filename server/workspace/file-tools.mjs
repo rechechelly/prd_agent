@@ -63,7 +63,7 @@ export function onlineFileTools(workspace, currentMessages) {
     defineOnlineTool({
       name: "edit_online_file",
       description: toolDescriptions.edit_online_file,
-      addressHint: "请传目标文件 id；移动时 parent_id 为父节点 ID，移到根目录用 null。",
+      addressHint: "单处替换用 {id,old_text,content}，多处用 {id,list:[{old_text,new_text}]}。移动传 id 和 parent_id，根目录用 null。",
       parameters: obj({
         id,
         title: opt(str()),
