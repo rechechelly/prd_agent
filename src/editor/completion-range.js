@@ -1,3 +1,4 @@
+import { TableMap } from "@tiptap/pm/tables";
 import { DOMSerializer, Slice } from "@tiptap/pm/model";
 
 // Editable text stops at embedded objects and container boundaries. Each offset
@@ -27,6 +28,25 @@ export function completionSuffix($from) {
     offset = 0;
   }
   return { text, positions, boundary };
+}
+
+export function completionTable($from) {
+  for (let depth = $from.depth; depth >= 1; depth--) {
+    if (!["cell", "header_cell"].includes($from.node(depth).type.spec.tableRole)) continue;
+    const table = $from.node(depth - 2);
+    const map = TableMap.get(table);
+    const rect = map.findCell($from.before(depth) - $from.start(depth - 2));
+    const value = (row, col) => {
+      const cell = table.nodeAt(map.map[row * map.width + col]);
+      return cell?.textBetween(0, cell.content.size, " ").slice(0, 200) || "";
+    };
+    const columns = Array.from({ length: Math.min(map.width, 32) }, (_, i) => i);
+    if (!columns.includes(rect.left)) columns.push(rect.left);
+    return {
+      target: { row: rect.top + 1, column: rect.left + 1, header: value(0, rect.left) },
+      fields: columns.map(col => [value(0, col), value(rect.top, col)]),
+    };
+  }
 }
 
 export function blockPathAt($from) {

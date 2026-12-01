@@ -171,6 +171,37 @@ async function fetchPastedImage(src) {
   }
 }
 
+async function embeddedImage(src, file) {
+  const data = file ? await readDocumentImage(file) : await fetchPastedImage(src);
+  const preview = new window.Image();
+  preview.src = data;
+  await preview.decode();
+  return data;
+}
+
+// Repair links already present in a saved document, including pastes from older tabs.
+export async function embedStoredFeishuImages(editor, isCurrent) {
+  const sources = new Set();
+  editor.state.doc.descendants(node => {
+    if (node.type.name === "image" && isFeishuClipboardImage(node.attrs.src)) sources.add(node.attrs.src);
+  });
+  if (!sources.size) return;
+  const embedded = new Map();
+  for (const src of sources) {
+    if (!isCurrent()) return;
+    try { embedded.set(src, await embeddedImage(src)); }
+    catch { /* Keep the original link available for a later attempt. */ }
+  }
+  if (!isCurrent()) return;
+  const tr = editor.state.tr;
+  editor.state.doc.descendants((node, pos) => {
+    const src = node.type.name === "image" && embedded.get(node.attrs.src);
+    if (src) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src });
+  });
+  if (tr.docChanged) editor.view.dispatch(tr.setMeta("addToHistory", false));
+  if (embedded.size < sources.size) toast("部分飞书图片无法转存，请从飞书重新复制这些原图");
+}
+
 export function pasteDocumentImages(editor, slice, files, isCurrent) {
   const sources = new Set();
   let images = 0;
@@ -178,7 +209,7 @@ export function pasteDocumentImages(editor, slice, files, isCurrent) {
     if (node.type.name !== "image") return;
     images++;
     const src = node.attrs.src;
-    if (isFeishuClipboardImage(src) || /^(blob|file|cid):/i.test(src)) sources.add(src);
+    if (/^(https?:|\/\/|blob:|file:|cid:)/i.test(src)) sources.add(src);
   });
   if (!sources.size) return false;
   toast("正在保存粘贴的图片…");
@@ -186,11 +217,7 @@ export function pasteDocumentImages(editor, slice, files, isCurrent) {
     const resolved = new Map();
     await Promise.all(Array.from(sources, async src => {
       try {
-        const data = images === 1 && files.length === 1
-          ? await readDocumentImage(files[0]) : await fetchPastedImage(src);
-        const preview = new window.Image();
-        preview.src = data;
-        await preview.decode();
+        const data = await embeddedImage(src, images === 1 && files.length === 1 ? files[0] : null);
         resolved.set(src, data);
       } catch {
         resolved.set(src, null);

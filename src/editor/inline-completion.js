@@ -5,7 +5,7 @@ import { cursorEdits, editOnlineFileBody } from "../../shared/online-file-edit.m
 import { api, online } from "../service";
 import { selectedModel } from "../workspace/providers";
 import { toast } from "../shared";
-import { blockPathAt, completionSuffix } from "./completion-range";
+import { blockPathAt, completionSuffix, completionTable } from "./completion-range";
 import { showCompletionIndicator } from "./completion-indicator";
 
 const contextLeaf = node => node.type.name === "image" ? "［图片］" : "\n";
@@ -70,6 +70,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       before: base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
       after: suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
+      table: code ? undefined : completionTable($from),
       boundary: suffix.boundary,
       editableAfter: suffix.text, blockPath: blockPathAt($from),
       cursorAt: starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
