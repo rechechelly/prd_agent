@@ -1,3 +1,4 @@
+import { cellSelectionScope } from "./cell-selection.mjs";
 import { createHash } from "node:crypto";
 import { fault } from "../storage.mjs";
 import { maskImages } from "./context.mjs";
@@ -10,6 +11,12 @@ export function selectionScope(refs, ownerId, doc) {
   if (!ranges.length) return;
   const [{ id, start, end, digest }] = ranges;
   const source = doc.html || "";
+  if (ranges[0].cells) {
+    if (ranges.length !== 1 || id !== ownerId || doc.type !== "文档" || typeof ranges[0].text !== "string" ||
+        digest !== createHash("sha256").update(source).digest("hex"))
+      fault("表格或正文已变化，请重新选择单元格后发送。", 409);
+    return cellSelectionScope(ranges[0], maskImages(source).html);
+  }
   if (ranges.length !== 1 || typeof ranges[0].text !== "string" || id !== ownerId || !Number.isSafeInteger(start) ||
       !Number.isSafeInteger(end) || start < 0 || end <= start || end > source.length ||
       digest !== createHash("sha256").update(source).digest("hex"))

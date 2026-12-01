@@ -101,9 +101,8 @@ async function quoteSelection(selection, rawSelection) {
   if (!online) return toast("请在登录版工作台使用划词提问");
   const file = doc, session = composerSession, source = file.html;
   try {
-    const range = file.type === "交互 HTML"
-      ? rawSelection || sourceEditor.selection()
-      : documentRange(editor, source, selection);
+    const range = rawSelection || (file.type === "交互 HTML"
+      ? sourceEditor.selection() : documentRange(editor, source, selection));
     if (!range) return;
     const ref = await rangeReference(file, range, source);
     if (session !== composerSession || file !== doc || source !== file.html) return;

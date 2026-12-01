@@ -2,10 +2,11 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { cursorEdits, editOnlineFileBody } from "../../shared/online-file-edit.mjs";
+import { targetEdits } from "../../shared/completion-targets.mjs";
 import { api, online } from "../service";
 import { selectedModel } from "../workspace/providers";
 import { toast } from "../shared";
-import { blockPathAt, completionSuffix, completionTable } from "./completion-range";
+import { blockPathAt, completionSuffix, completionTable, forwardTargets } from "./completion-range";
 import { showCompletionIndicator } from "./completion-indicator";
 
 const contextLeaf = node => node.type.name === "image" ? "［图片］" : "\n";
@@ -66,11 +67,14 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const offset = $from.parentOffset, block = $from.parent;
     const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
     const ends = offset === block.content.size || (code && block.textBetween(offset, offset + 1) === "\n");
+    const cells = [];
+    const table = code ? undefined : completionTable($from, cells);
+    const targets = table ? cells : forwardTargets($from);
     const context = {
       before: base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
       after: suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
-      table: code ? undefined : completionTable($from),
+      table, targets: targets.map(({key,text,append}) => ({key,text,append})),
       boundary: suffix.boundary,
       editableAfter: suffix.text, blockPath: blockPathAt($from),
       cursorAt: starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
@@ -83,21 +87,26 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const hideIndicator = showCompletionIndicator(view, from, token.signal);
     try {
       status("正在补全…");
-      const { list, reason } = online ? await api("agent", { mode: "complete", format: "list", doc: fileId, title: file.title,
+      const { list, changes, reason } = online ? await api("agent", { mode: "complete", format: "list", doc: fileId, title: file.title,
         trigger: manual ? "manual" : "auto", ...context }, token.signal)
         : { list: offlineEdit(context, file.title) };
       if (!current()) {
         if (controller === token) clear();
         return;
       }
-      const matches = cursorEdits(suffix.text, list);
+      const matches = changes ? targetEdits(targets, changes).map(edit => {
+        const {start} = targets.find(t => t.key === edit.target);
+        return { start: start + edit.from, end: start + edit.to, content: edit.content };
+      }) : cursorEdits(suffix.text, list).map(edit => ({
+        start: suffix.positions[edit.from], end: suffix.positions[edit.to], content: edit.content,
+        from: edit.from, to: edit.to,
+      }));
       if (!matches.length) {
         status(reason ? "补全定位失败" : "暂无补全建议", reason);
         return;
       }
       const decorations = [];
-      const edits = matches.map(({ from, to, content: value }) => {
-        const start = suffix.positions[from], end = suffix.positions[to];
+      const edits = matches.sort((a,b) => a.start - b.start).map(({ start, end, from, to, content: value }) => {
         if (start < end) {
           decorations.push(Decoration.inline(start, end, { "data-inline-delta": "remove" }));
           // A paragraph boundary has no text node to strike through.
@@ -121,9 +130,9 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         }
         return { range: { fileId, base, from: start, to: end }, content };
       });
-      candidate = { list, edits, current };
+      candidate = { list: changes ?? list, edits, current };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
-      status("Tab 采纳");
+      status(edits.length > 1 ? "Tab 采纳 " + edits.length + " 处" : "Tab 采纳");
     } catch (e) {
       if (current()) {
         status("补全失败", e.message);

@@ -92,7 +92,7 @@ export function createAgentTools({
   );
   scopedTools.push(defineOnlineTool({
     name: "edit_online_file",
-    description: "仅替换本次划词选区。content 是完整的新选区片段，无需提供全文或目标 ID。保留文档片段中的原有标签。HTML 源码选区按原样替换。",
+    description: scope.cells ? "修改所选单元格。content 传 JSON 数组字符串，每项为 {cell,text?,align?,calc?}，仅提交要改的格。计算可传 calc:{op,refs,unit?}，支持 sum、difference、product、quotient、average、value。refs 引用所选坐标、范围或数字常量。每项均读取提交前原值。text 为新文本，align 为 left、center 或 right。" : "仅替换本次划词选区。content 是完整的新选区片段，无需提供全文或目标 ID。保留文档片段中的原有标签。HTML 源码选区按原样替换。",
     parameters: obj({ content: str() }),
     addressHint: "划词模式只传 content，目标由本次选择的文字绑定。",
     execute({ content }) {

@@ -28,7 +28,7 @@ export async function prepareReferences(docs, refs, files, scope, model) {
       if (ref.historyOnly || !scope) continue;
       file = "selection-target.html";
       files[file] = scope.fragment;
-      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: "UTF-16，原始源码，左闭右开",
+      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "表格选区。fragment 是所选单元格的 JSON，cell 为坐标，header 为列名。要修改时，将 [{cell,text?,align?,calc?}] 序列化为 edit_online_file 的 content。计算可传 calc，例如 {cell:\"B3\",calc:{op:\"product\",refs:[\"B3\",2]}}。text 是新纯文本，align 可选 left/center/right。可只提交有变化的格。" : "UTF-16，原始源码，左闭右开",
         file, text: ref.text.slice(0, 2000), fragment: scope.fragment.slice(0, 4000) });
       continue;
     }

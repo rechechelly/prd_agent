@@ -3,6 +3,7 @@ import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
+import { CellAlignment } from "./cell-toolbar";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import { $ } from "../shared";
@@ -32,6 +33,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
       colorMark("backgroundColor", "background-color"),
       TaskList,
       TaskItem.configure({ nested: true }),
+      CellAlignment,
       TableKit.configure({ table: { resizable: true } }),
       DocumentImage.configure({
         allowBase64: true,

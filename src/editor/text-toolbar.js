@@ -7,7 +7,7 @@ function selectionRect(root) {
     return selection.getRangeAt(0).getBoundingClientRect();
 }
 
-function floatingToolbar(label) {
+export function floatingToolbar(label) {
   const bar = document.createElement("div");
   bar.className = "textSelectionBar";
   bar.setAttribute("role", "toolbar");
@@ -17,7 +17,7 @@ function floatingToolbar(label) {
   return bar;
 }
 
-function placeToolbar(bar, rect, bounds, pinAtTop = false) {
+export function placeToolbar(bar, rect, bounds, pinAtTop = false) {
   if (!rect?.height || rect.bottom <= bounds.top || rect.top >= bounds.bottom) {
     bar.hidden = true;
     return;
@@ -31,7 +31,7 @@ function placeToolbar(bar, rect, bounds, pinAtTop = false) {
     : Math.min(rect.bottom + 6, bounds.bottom - bar.offsetHeight - 3)) + "px";
 }
 
-function watchToolbar(refresh) {
+export function watchToolbar(refresh) {
   let frame;
   function schedule() {
     cancelAnimationFrame(frame);

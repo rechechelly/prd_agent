@@ -11,6 +11,7 @@ import { NodeRange } from "@tiptap/pm/model";
 import { liftTarget } from "@tiptap/pm/transform";
 import { dialog, icon } from "../shared";
 import { installBlockSelection } from "./block-selection";
+import { installCellToolbar } from "./cell-toolbar";
 import { installTextToolbar } from "./text-toolbar";
 
 function cellInfo(editor, cell) {
@@ -82,6 +83,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
     return b;
   };
   installTextToolbar(editor, button, installBlockSelection(editor), quoteSelection);
+  installCellToolbar(editor, button, quoteSelection);
   const handle = button("段落工具", "+ ", () => showMenu());
   handle.className = "blockHandle";
   handle.onmouseenter = () => showMenu();
