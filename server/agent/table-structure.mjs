@@ -1,5 +1,5 @@
 import { defaultTreeAdapter as dom, html } from "parse5";
-import { buildTableGrid } from "../../shared/table-grid.mjs";
+import { buildTableGrid, maxTableSlots } from "../../shared/table-grid.mjs";
 
 export const isTableCell = node => node.tagName === "td" || node.tagName === "th";
 const element = (name, attrs = []) => dom.createElement(name, html.NS.HTML, attrs);
@@ -187,7 +187,7 @@ export function applyTableStructure(table, selected, op) {
     const start = rows ? row : column, size = rows ? height : width;
     if (adding) {
       if (!["before","after"].includes(op.side)) throw Error("插入位置 side 须为 before 或 after");
-      if ((size + count) * (rows ? width : height) > maxSlots || count > 10000)
+      if ((size + count) * (rows ? width : height) > maxTableSlots || count > 10000)
         throw Error("此次插入后表格过大，请减少 count");
       const at = op.side === "before" ? start : start + (rows ? rowspan : colspan);
       const sample = op.side === "before" ? at : at - 1;

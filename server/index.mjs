@@ -18,7 +18,7 @@ import {
   shareTokens,
   updateFileShares,
 } from "./sharing/files.mjs";
-import { imageAttachment, importFeishuImage, uploadAttachment } from "./attachments/attachments.mjs";
+import { imageAttachment, uploadAttachment } from "./attachments/attachments.mjs";
 import http from "node:http";
 import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
@@ -233,11 +233,6 @@ const server = http.createServer(async (req, res) => {
       fault("无此页面", 404);
     }
     if (!auth) fault("请登录后再继续", 401);
-    if (p === "/api/document-images/feishu" && method === "POST") {
-      const { bytes, mime } = await importFeishuImage((await body(req)).src);
-      res.writeHead(200, { "Content-Type": mime });
-      return res.end(bytes);
-    }
     const imageRoute = /^\/api\/attachments\/([a-f0-9]{64})$/.exec(p);
     if (imageRoute && method === "GET") {
       const image = imageAttachment(imageRoute[1]);

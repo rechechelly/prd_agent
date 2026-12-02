@@ -1,6 +1,7 @@
 import { fileKey, maxAttachmentBytes, resolveFile } from "../../shared/assistant-context.mjs";
-import { attachment, attachmentBytes, imageAttachment } from "../attachments/attachments.mjs";
+import { attachment, attachmentBytes, imageAttachment, referenceImage } from "../attachments/attachments.mjs";
 import { attachmentForModel } from "../attachments/model-images.mjs";
+import { imageDataUrl } from "../attachments/image-source.mjs";
 import { fault } from "../storage.mjs";
 export async function prepareReferences(docs, refs, files, scope, model, images) {
   if (!Array.isArray(refs)) fault("引用格式有误");
@@ -17,7 +18,7 @@ export async function prepareReferences(docs, refs, files, scope, model, images)
       if (ref.historyOnly || !scope) continue;
       const fragment = scope.fragment.slice(0, 4000);
       const truncated = fragment.length < scope.fragment.length;
-      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "表格选区。fragment 是所选格的 JSON，cell 为坐标，header 为列名。修改这张表用 edit_online_file({id,table_ops})。例如将 C 列拆成两列，先传 {op:'insert_columns',cell:'C1',side:'after'}，再传 {op:'set_cells',cells:[{cell:'C1',text:'开始时间'},{cell:'D1',text:'结束时间'}]}，同批写入其余已选行。仅拆开原本合并的格用 split_cell。插删行列作用于整行或整列，后续坐标随之更新。" : "UTF-16，原始源码，左闭右开",
+      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "表格选区。fragment 中 cell 为坐标，header 为列名。修改选区使用 edit_online_file({id,table_ops})，同批后续坐标以每步修改后的表格为准。" : "UTF-16，原始源码，左闭右开",
         ...(scope.canAppend && { append_blocks: "新开段落或独立列表用 append:true、format:markdown、content" }),
         ...(scope.imageIds?.length && {image_ids: scope.imageIds}),
         ...(scope.wholeBlocks && { whole_blocks:true }),
@@ -29,10 +30,12 @@ export async function prepareReferences(docs, refs, files, scope, model, images)
       const key = "upload-" + ref.id;
       if (seen.has(key)) continue;
       seen.add(key);
-      const image = imageAttachment(ref.id, ref.historyOnly);
+      const image = referenceImage(ref.id, ref.historyOnly);
+      images.registerAttachment(image.source_id, () => imageDataUrl(image.bytes ? image : imageAttachment(ref.id)));
       file = key + "." + image.mime.split("/")[1];
       list.push({
         title: image.title,
+        image_id: image.source_id,
         file,
         ...(ref.historyOnly ? { historyOnly: true } : { message_image: pictures.length + 1 }),
       });

@@ -1,13 +1,8 @@
 import { parseFragment, serializeOuter } from "parse5";
-import { calculateCell } from "../models/table-calculation.mjs";
 import { fault } from "../storage.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
-
-function cellText(node) {
-  if (node.nodeName === "#text") return node.value;
-  if (node.tagName === "br") return "\n";
-  return (node.childNodes || []).map(cellText).join(isTableCell(node) ? "\n" : "");
-}
+import { selectionImageIds } from "./cell-images.mjs";
+import { cellText, describeCells, isCellEdit, updateCells } from "./cell-content.mjs";
 
 function tableAt(html, index) {
   const nodes = parseFragment(html, { sourceCodeLocationInfo:true }).childNodes.slice().reverse();
@@ -21,44 +16,6 @@ function tableAt(html, index) {
 
 function mismatch() {
   fault("表格选区或正文已变化，请重新选择", 409);
-}
-
-function cellAlignment(node) {
-  return node.attrs.find(a => a.name === "style")?.value.match(/(?:^|;)\s*text-align\s*:\s*(left|center|right)\s*(?:;|$)/i)?.[1] ||
-    node.attrs.find(a => a.name === "align")?.value;
-}
-
-function mergedAttributes(node) {
-  const spans = {};
-  for (const {name,value} of node.attrs) {
-    if ((name !== "rowspan" && name !== "colspan") || !/^\d+$/.test(value.trim())) continue;
-    const n = Number(value);
-    if (Number.isSafeInteger(n) && (n > 1 || (name === "rowspan" && n === 0))) spans[name] = n;
-  }
-  return spans;
-}
-
-function cellImages(node) {
-  if (node.tagName === "img") {
-    const src = node.attrs.find(a => a.name === "src")?.value;
-    return /^xuye-image:[a-f0-9]{64}$/.test(src) ? [src] : [];
-  }
-  return (node.childNodes || []).flatMap(cellImages);
-}
-
-function describe(entries) {
-  const headerValues = new Map(entries.filter(e => /^[A-Z]+1$/.test(e.address))
-    .map(e => [e.address,cellText(e.node).slice(0,160)]));
-  return JSON.stringify(entries.map(({address,node,header,headerCell}) => {
-    const imageIds = cellImages(node);
-    return {
-    cell:address, header:headerValues.get(headerCell || address.replace(/\d+$/, "1")) ?? header,
-    text:cellText(node),
-    ...(imageIds.length && { image_ids: imageIds }),
-    align:cellAlignment(node) || "left",
-    ...mergedAttributes(node),
-    };
-  }));
 }
 
 // Rebind to physical HTML coordinates after a structural edit. Plain value edits
@@ -87,40 +44,6 @@ function selectionParts(html, entries) {
   return [...gaps, html.slice(end)];
 }
 
-function updateCells(entries, changes) {
-  if (!Array.isArray(changes) || !changes.length) fault("请提供要修改的单元格");
-  const selected = new Map(entries.map(e => [e.address, e.node]));
-  const grid = {cells:Object.fromEntries(entries.map(e => [e.address, cellText(e.node)]))};
-  const seen = new Set(), changed = new Set();
-  for (const change of changes) {
-    const node = selected.get(change?.cell);
-    if (!node || seen.has(node)) fault("目标单元格未选中或重复");
-    seen.add(node);
-    const {cell, text, align, calc} = change;
-    if (calc !== undefined && text !== undefined) fault("text 与 calc 请只传一项");
-    if (text !== undefined && typeof text !== "string") fault("text 须为字符串");
-    const value = calc === undefined ? text : calculateCell(calc, grid, cell, true);
-    if (value === undefined && align === undefined) fault("请提供 text、calc 或 align");
-    if (typeof value === "string" && value !== grid.cells[cell]) {
-      if (/<(?:table|img)\b/i.test(serializeOuter(node))) fault("请保留单元格内的图片和嵌套表格");
-      const escaped = value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll("\n","<br>");
-      node.childNodes = parseFragment("<p>" + escaped + "</p>").childNodes;
-      node.childNodes.forEach(child => { child.parentNode = node; });
-      changed.add(node);
-    }
-    if (align !== undefined) {
-      if (!["left","center","right"].includes(align)) fault("align 须为 left、center 或 right");
-      if (cellAlignment(node) === align) continue;
-      changed.add(node);
-      let style = node.attrs.find(a => a.name === "style");
-      if (!style) node.attrs.push(style = {name:"style",value:""});
-      style.value = style.value.split(";").filter(rule => rule.trim() && !/^\s*text-align\s*:/i.test(rule))
-        .concat("text-align:" + align).join(";");
-    }
-  }
-  return changed;
-}
-
 export function cellSelectionScope(ref, source) {
   if (!Number.isInteger(ref.tableIndex) || ref.tableIndex < 0 || !Array.isArray(ref.cells) ||
       !ref.cells.length || ref.cells.length > 2000) fault("请选择 1 至 2000 个单元格");
@@ -144,16 +67,21 @@ export function cellSelectionScope(ref, source) {
   if (base.entries.some(({node,address}) => cellText(node).replace(/\s/g,"").slice(0,160) !== samples.get(address))) mismatch();
   const outside = base.table.sourceCodeLocation;
   const prefix = source.slice(0,outside.startOffset), suffix = source.slice(outside.endOffset);
-  let gaps = base.gaps, structural = false, pending;
+  let gaps = base.gaps, structural = false, deleted = false, pending;
   function current(html) {
     if (pending?.html === html) return pending.state;
+    if (deleted) {
+      if (html !== prefix + suffix) mismatch();
+      return {entries:[]};
+    }
     const state = locate(html);
     if (state.gaps.some((s,i) => s !== gaps[i])) mismatch();
     return state;
   }
-  function replaceCells(html,changes) {
+  function replaceCells(html,operations) {
     const {entries,gaps} = current(html);
-    const changed = updateCells(entries,changes);
+    const changed = new Set();
+    for (const op of operations) for (const node of updateCells(entries,op)) changed.add(node);
     if (!changed.size) return html;
     return entries.map(({node},i) => {
       const loc = node.sourceCodeLocation;
@@ -161,17 +89,21 @@ export function cellSelectionScope(ref, source) {
     }).join("") + gaps.at(-1);
   }
   return {
-    fileId:ref.id, fragment:describe(base.entries), cells:true,
-    imageIds: base.entries.flatMap(({node}) => cellImages(node)),
+    fileId:ref.id, fragment:JSON.stringify(describeCells(base.entries)), cells:true,
+    imageIds: base.entries.flatMap(({node}) => selectionImageIds(node)),
     read(html) {
       const state = current(html);
-      return describe(state.entries);
+      return JSON.stringify(describeCells(state.entries));
     },
     verifyWrite(html) {
       current(html);
     },
-    checkpoint() { return structural ? places.map(p => p.address) : undefined; },
+    checkpoint() { return deleted ? "deleted" : structural ? places.map(p => p.address) : undefined; },
     restore(html, keys) {
+      if (keys === "deleted" && html === prefix + suffix) {
+        deleted = true;
+        return;
+      }
       if (!Array.isArray(keys) || new Set(keys).size !== keys.length) mismatch();
       const table = tableAt(html,ref.tableIndex), grid = tableGrid(table), loc = table.sourceCodeLocation;
       const selected = new Set(keys.map(k => grid.cells.get(k)?.node));
@@ -184,16 +116,27 @@ export function cellSelectionScope(ref, source) {
     replace(html, content) {
       let changes;
       try { changes = JSON.parse(content); } catch { fault("content 须为单元格修改数组的 JSON 字符串"); }
-      return replaceCells(html,changes);
+      return replaceCells(html,[{op:"set_cells", cells:changes}]);
     },
     async structure(html, operations, save) {
       if (!Array.isArray(operations) || !operations.length) fault("table_ops 须为非空操作数组");
       if (pending) fault("前一次表格修改仍在保存，请稍后重试", 409);
-      if (operations.every(op => op?.op === "set_cells")) {
-        let next = html;
-        for (const op of operations) next = replaceCells(next,op.cells);
-        return save(next);
+      if (operations.some(op => op?.op === "delete_table")) {
+        if (operations.length !== 1) fault("删除整张表时仅传一个 delete_table 操作");
+        const {table, entries} = current(html);
+        if (deleted) return "选中的表格已删除";
+        const count = tableRows(table).reduce((total, row) => total + row.childNodes.filter(isTableCell).length, 0);
+        if (new Set(entries.map(e => e.node)).size !== count) fault("请选中整张表后再删除表格");
+        const output = prefix + suffix;
+        pending = {html:output, state:{entries:[]}};
+        try {
+          const result = await save(output);
+          deleted = true;
+          return result + "。已删除选中的表格";
+        } finally { pending = undefined; }
       }
+      if (deleted) fault("选中的表格已删除，请重新选择要编辑的表格");
+      if (operations.every(isCellEdit)) return save(replaceCells(html,operations));
       const {table,entries} = current(html);
       const grid = tableGrid(table);
       if (entries.some(e => grid.cells.get(e.address)?.node !== e.node)) mismatch();
@@ -202,7 +145,7 @@ export function cellSelectionScope(ref, source) {
         return Array.from(grid.cells, ([address,cell]) => selected.has(cell.node) ? {address,...cell} : null).filter(Boolean);
       }
       for (const op of operations) {
-        if (op?.op === "set_cells") updateCells(writable(tableGrid(table)),op.cells);
+        if (isCellEdit(op)) updateCells(writable(tableGrid(table)),op);
         else applyTableStructure(table,selected,op);
       }
       const coordinates = gridPlaces(tableGrid(table),selected);

@@ -209,20 +209,51 @@ export function blockPathAt($from) {
   return names.join(" / ");
 }
 
-// Build the accepted slice and its preview from the same Markdown parse.
-export function markdownInsertion(editor, source, $from, preview) {
-  const separator = /^[ \t]*\r?\n(?:[ \t]*\r?\n)?/.exec(source);
+const leadingBreak = /^[ \t]*\r?\n([ \t]*\r?\n)?/;
+
+// A list insertion can finish the current sentence before adding items or starting a new block.
+function listInsertion(editor, $from, blocks, markdown, separator) {
+  if ($from.depth < 3 || $from.parentOffset !== $from.parent.content.size) return;
+  const item = $from.node(-1), list = $from.node(-2);
+  if (!["listItem", "taskItem"].includes(item.type.name) || $from.index(-1) + 1 !== item.childCount) return;
+  let prefix;
+  if (!separator && blocks.firstChild.type.name === "paragraph" && blocks.childCount > 1) {
+    const [first] = editor.markdown.instance.lexer(markdown);
+    const remaining = markdown.slice(first.raw.trimEnd().length);
+    separator = leadingBreak.exec(remaining);
+    if (!separator) return;
+    markdown = remaining.slice(separator[0].length);
+    prefix = blocks.firstChild.content;
+    blocks = blocks.cut(blocks.firstChild.nodeSize);
+  }
+  if (/^[ \t]/.test(markdown)) return;
+  const lastItem = $from.index(-2) + 1 === list.childCount;
+  const first = blocks.firstChild, blankLine = !!separator?.[1];
+  if (first.type === list.type && blocks.childCount === 1 && !(blankLine && lastItem))
+    return {at:$from.after($from.depth - 1), blocks:first.content, prefix};
+  if (lastItem && (blankLine || !first.isTextblock || first.type.name === "heading"))
+    return {at:$from.after($from.depth - 2), blocks, prefix};
+}
+
+// The same fragment supplies the preview DOM and the accepted edit at each position.
+export function markdownInsertion(editor, source, $from, insertion) {
+  const separator = leadingBreak.exec(source);
   const markdown = separator ? source.slice(separator[0].length) : source;
   const blocks = editor.schema.nodeFromJSON(editor.markdown.parse(markdown)).content;
-  const beginsWithParagraph = blocks.firstChild?.type.name === "paragraph";
-  if ($from.parent.inlineContent && !separator && blocks.childCount === 1 && beginsWithParagraph) {
-    const inline = blocks.firstChild.content;
-    preview.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(inline));
-    if (inline.childCount === 1 && inline.firstChild.isText && !inline.firstChild.marks.length)
-      return inline.firstChild.text;
-    return new Slice(inline, 0, 0);
+  const serializer = DOMSerializer.fromSchema(editor.schema);
+  function fragment(nodes, inline, openStart = 0, at) {
+    const plain = inline && nodes.childCount === 1 && nodes.firstChild.isText && !nodes.firstChild.marks.length;
+    return {at, block:!inline, dom:serializer.serializeFragment(nodes),
+      content:plain ? nodes.firstChild.text : new Slice(nodes, openStart, 0)};
   }
-  preview.classList.add("completionBlocks");
-  preview.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(blocks));
-  return new Slice(blocks, !separator && beginsWithParagraph && $from.parent.inlineContent && $from.parentOffset > 0 ? 1 : 0, 0);
+  const beginsWithParagraph = blocks.firstChild?.type.name === "paragraph";
+  if ($from.parent.inlineContent && !separator && blocks.childCount === 1 && beginsWithParagraph)
+    return [fragment(blocks.firstChild.content, true)];
+  const peer = insertion && blocks.childCount && listInsertion(editor, $from, blocks, markdown, separator);
+  if (peer) {
+    const next = fragment(peer.blocks, false, 0, peer.at);
+    return peer.prefix ? [fragment(peer.prefix, true), next] : [next];
+  }
+  const openStart = !separator && beginsWithParagraph && $from.parent.inlineContent && $from.parentOffset > 0 ? 1 : 0;
+  return [fragment(blocks, false, openStart)];
 }

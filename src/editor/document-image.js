@@ -1,7 +1,6 @@
 import { toast } from "../shared";
 import Image from "@tiptap/extension-image";
 import { Fragment, Slice } from "@tiptap/pm/model";
-import { isFeishuClipboardImage } from "../../shared/feishu-image.mjs";
 import { NodeSelection } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
 import { resizeImageColumn } from "./block-tools";
@@ -155,20 +154,9 @@ export function insertDocumentImage(editor, file, isCurrent) {
 }
 
 export async function fetchPastedImage(src) {
-  let response;
-  try {
-    response = await fetch(src, { credentials: isFeishuClipboardImage(src) ? "include" : "same-origin",
-      signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw Error();
-    return await readDocumentImage(await response.blob());
-  } catch {
-    if (!isFeishuClipboardImage(src) || location.protocol === "file:") throw Error();
-    response = await fetch("./api/document-images/feishu", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src }),
-    });
-    if (!response.ok) throw Error();
-    return readDocumentImage(await response.blob());
-  }
+  const response = await fetch(src, { signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw Error("图片读取失败");
+  return readDocumentImage(await response.blob());
 }
 
 async function embeddedImage(src, file) {

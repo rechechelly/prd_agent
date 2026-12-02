@@ -1,6 +1,6 @@
 import { cellAddress } from "./table-cells.mjs";
 
-const maxSlots = 250000;
+export const maxTableSlots = 250000;
 
 export function buildTableGrid(rows, cellsIn, spans) {
   const height = rows.length, matrix = rows.map(() => []);
@@ -16,7 +16,7 @@ export function buildTableGrid(rows, cellsIn, spans) {
       const { colspan, rowspan } = spans(node, groupEnd - row);
       if (row + rowspan > groupEnd) throw Error("合并单元格跨出了所属表格分区，请先校正 rowspan");
       width = Math.max(width, column + colspan);
-      if (height * width > maxSlots) throw Error("目标表格过大，无法安全展开合并单元格");
+      if (height * width > maxTableSlots) throw Error("目标表格过大，无法安全展开合并单元格");
       const entry = {node, row, column, rowspan, colspan};
       cells.set(cellAddress(row + 1, column + 1), entry);
       byNode.set(node, entry);

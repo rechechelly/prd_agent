@@ -1,17 +1,19 @@
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { db, fault } from "../storage.mjs";
-import { isFeishuClipboardImage } from "../../shared/feishu-image.mjs";
 import { maxAttachmentBytes } from "../../shared/assistant-context.mjs";
+import { embeddedImageId, imageDataUrl } from "./image-source.mjs";
 
 db.exec(
   "CREATE TABLE IF NOT EXISTS chat_attachments(id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL)",
 );
 db.exec(
-  "CREATE TABLE IF NOT EXISTS chat_images(id TEXT PRIMARY KEY, title TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS chat_images(id TEXT PRIMARY KEY, title TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, source_id TEXT)",
 );
 if (!db.prepare("PRAGMA table_info(chat_attachments)").all().some(col => col.name === "bytes"))
   db.exec("ALTER TABLE chat_attachments ADD COLUMN bytes BLOB");
+if (!db.prepare("PRAGMA table_info(chat_images)").all().some(col => col.name === "source_id"))
+  db.exec("ALTER TABLE chat_images ADD COLUMN source_id TEXT");
 
 export function attachmentBytes(id) {
   return db.prepare("SELECT bytes FROM chat_attachments WHERE id=?").get(id)?.bytes;
@@ -22,11 +24,20 @@ export function imageAttachment(id, metadataOnly = false) {
   const image = db
     .prepare(
       metadataOnly
-        ? "SELECT title,mime FROM chat_images WHERE id=?"
-        : "SELECT title,mime,bytes FROM chat_images WHERE id=?",
+        ? "SELECT title,mime,source_id FROM chat_images WHERE id=?"
+        : "SELECT title,mime,source_id,bytes FROM chat_images WHERE id=?",
     )
     .get(id);
   if (!image) fault("找不到这张图片，请重新粘贴", 404);
+  return image;
+}
+
+export function referenceImage(id, metadataOnly) {
+  const image = imageAttachment(id, metadataOnly);
+  if (!image.source_id) {
+    image.source_id = embeddedImageId(imageDataUrl(metadataOnly ? imageAttachment(id) : image));
+    db.prepare("UPDATE chat_images SET source_id=? WHERE id=?").run(image.source_id, id);
+  }
   return image;
 }
 function imageMime(bytes) {
@@ -42,42 +53,6 @@ function imageMime(bytes) {
   )
     return "image/webp";
 }
-// Only relay signed Feishu clipboard downloads and their official CDN redirects.
-export async function importFeishuImage(src) {
-  if (!isFeishuClipboardImage(src)) fault("无效的飞书剪贴板图片");
-  const signal = AbortSignal.timeout(12000);
-  for (let hop = 0; hop < 4; hop++) {
-    const res = await fetch(src, { redirect: "manual", signal });
-    if (res.status >= 300 && res.status < 400) {
-      await res.body?.cancel();
-      const location = res.headers.get("location");
-      if (!location) break;
-      const next = new URL(location, src);
-      if (!isFeishuClipboardImage(next.href) && !(next.protocol === "https:" &&
-        !next.port && !next.username && !next.password &&
-        /\.(feishucdn\.com|larksuitecdn\.com)$/.test(next.hostname))) break;
-      src = next.href;
-      continue;
-    }
-    if (!res.ok || !res.body) {
-      await res.body?.cancel();
-      break;
-    }
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of res.body) {
-      size += chunk.length;
-      if (size > maxAttachmentBytes) fault("图片超过 50 MB", 413);
-      chunks.push(chunk);
-    }
-    const bytes = Buffer.concat(chunks);
-    const mime = imageMime(bytes);
-    if (mime) return { bytes, mime };
-    break;
-  }
-  fault("无法读取飞书图片，请从原文重新复制或插入原图", 422);
-}
-
 export function attachment(id) {
   if (typeof id !== "string") fault("附件引用无效");
   const item = db

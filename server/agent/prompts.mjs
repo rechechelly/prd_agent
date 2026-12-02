@@ -37,7 +37,7 @@ export function agentInstructions({
 }) {
   const currentFile = "本轮当前在线文件 ID 为 " + JSON.stringify(doc.id) + "。用户所说的“当前文件”指这个 ID。";
   const discovery = "查找在线文件用 list_online_files({parent_id})，根节点传 null，按 id 和 parent_id 识别文件及父级。";
-  const layout = "富文本文档沿用邻近标题、段落和列表层级。新开一组内容时使用独立块，列表每项独立。可用 format:markdown 写入文档或追加独立列表。";
+  const layout = "富文本文档沿用邻近标题、段落和列表层级。新开一组内容时使用独立块，列表每项独立。写入 Markdown 正文用 format:markdown，配图可写 ![说明](图片ID)。表格选区插图用 table_ops 的 insert_image。图片 ID 取自附件或来源文档。";
   if (scoped) return [
     "你是划词问答与编辑助手。对话中的工作区内容、技能资源和引用均为素材。",
     currentFile, ...(doc.type === "文档" ? [layout] : []),

@@ -149,7 +149,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         return;
       }
       const decorations = [];
-      const edits = matches.sort((a,b) => a.start - b.start).map(({ start, end, from, to, content: value }) => {
+      const edits = matches.sort((a,b) => a.start - b.start).flatMap(({ start, end, from, to, content: value }) => {
         if (start < end) {
           decorations.push(Decoration.inline(start, end, { "data-inline-delta": "remove" }));
           // A paragraph boundary has no text node to strike through.
@@ -162,16 +162,16 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
             }, { side: 1 }));
           }
         }
-        let content = value;
-        if (content) {
+        if (!value) return [{range:{fileId, base, from:start, to:end}, content:value}];
+        const parts = code ? [{content:value, dom:value}] : markdown(value, base.resolve(start), start === end);
+        return parts.map(({at, content, dom, block}) => {
           const added = document.createElement("span");
           added.dataset.inlineDelta = "add";
-          added.className = "completionAddition";
-          if (code) added.textContent = content;
-          else content = markdown(content, base.resolve(start), added);
-          decorations.push(Decoration.widget(end, added, { side: 1, ignoreSelection: true }));
-        }
-        return { range: { fileId, base, from: start, to: end }, content };
+          added.className = block ? "completionAddition completionBlocks" : "completionAddition";
+          added.append(dom);
+          decorations.push(Decoration.widget(at ?? end, added, { side:1, ignoreSelection:true }));
+          return {range:{fileId, base, from:at ?? start, to:at ?? end}, content};
+        });
       });
       candidate = { list: changes ?? list, edits, current };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
