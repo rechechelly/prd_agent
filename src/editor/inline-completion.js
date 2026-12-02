@@ -54,14 +54,14 @@ function distantMaterial(doc, cursor) {
   return contextSample;
 }
 
-async function requestCompletion(context, file, targets, signal) {
-  if (!online) return fallbackCompletion(context, {targets, title:file.title});
+async function requestCompletion(context, file, signal) {
+  if (!online) return fallbackCompletion(context);
   try {
     return await api("agent", {mode:"complete", format:"list", doc:file.id, title:file.title, ...context}, signal);
   } catch (error) {
     if (signal.aborted || !(error instanceof TypeError || error instanceof SyntaxError ||
         error.status >= 500 || [408, 429].includes(error.status))) throw error;
-    const local = fallbackCompletion(context, {targets, title:file.title});
+    const local = fallbackCompletion(context);
     return {...local, reason:[local.reason, error.message].filter(Boolean).join("。")};
   }
 }
@@ -132,14 +132,9 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       status("正在补全…");
       if (online && !code) context.images = await completionImages(view, from, tableSpans, token.signal);
       if (!current()) return;
-      const {list, changes, advice, source, reason} = await requestCompletion(context, file, targets, token.signal);
+      const {list = [], changes, source, reason} = await requestCompletion(context, file, token.signal);
       if (!current()) {
         if (controller === token) clear();
-        return;
-      }
-      if (advice) {
-        showCompletionIndicator(view, from, token.signal, advice);
-        status(source === "local" ? "本地建议" : "补全建议", reason || advice);
         return;
       }
       const matches = changes ? targetEdits(targets, changes, context.before).map(edit => {
@@ -150,7 +145,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         from: edit.from, to: edit.to,
       }));
       if (!matches.length) {
-        status(reason ? "补全定位失败" : "暂无补全建议", reason);
+        status(manual ? "暂无可采纳的补全" : "");
         return;
       }
       const decorations = [];

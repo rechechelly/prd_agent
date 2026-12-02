@@ -14,6 +14,7 @@ const root = new URL("../", import.meta.url);
 const { chromium } = createRequire(new URL("server/package.json", root))("playwright-core");
 const local = "127.0.0.1";
 const image = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+const review = "当前只能看到「机器与网络」算力表及后续两张表，充值金额 11500000 与其余月份量级差异明显，建议先补充汇总规则，再出具体续写或修正。";
 
 async function listen(server) {
   server.listen(0, local);
@@ -129,7 +130,11 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     html: '<p>' + first + '</p><img src="' + image + '" alt="账单示意" width="20" height="15"><h2>' + second + '</h2><p>' + last + '</p>' };
   const source = { id: randomUUID(), title: "示例.html", type: "交互 HTML",
     html: "<!doctype html>\n<title\n<style>.item { color: greeen; } .item { display: block; }</style>" };
-  await post("workspace", { revision: 0, data: { docs: [doc, source], folders: [], chats: [], completionEnabled: false } });
+  const costs = { id: randomUUID(), title: "金额计算", type: "文档", html: "<p>金额 = 单价 × 数量。保留已填数字。</p>" +
+    "<table><tr><th>单价</th><th>数量</th><th>金额</th></tr>" +
+    "<tr><td>8</td><td>3</td><td></td></tr><tr><td>10</td><td></td><td></td></tr>" +
+    "<tr><td>100</td><td>2</td><td>11500000</td></tr></table>" };
+  await post("workspace", { revision: 0, data: { docs: [doc, source, costs], folders: [], chats: [], completionEnabled: false } });
   const prose = page.getByRole("textbox", { name: "文档正文" });
   const code = page.locator("#htmlInput");
   const toggle = page.locator("#completionToggle");
@@ -151,13 +156,12 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await page.keyboard.press("Tab");
     await added.waitFor({ state: "detached" });
   }
-  async function dismissLocal(editor, result) {
-    assert.equal(result.source, "local");
-    const suggestion = result.advice ? page.locator(".completionAdvice") : editor.locator(".completionAddition").first();
-    await suggestion.waitFor();
-    assert.match(await toggle.textContent(), /本地/);
-    await page.keyboard.press("Escape");
-    await suggestion.waitFor({ state:"detached" });
+  async function noPreview(editor, result) {
+    assert.deepEqual(result.list, []);
+    assert.equal(result.advice, undefined);
+    await page.locator(".completionPending").waitFor({ state:"detached" });
+    assert.equal(await editor.locator("[data-inline-delta]").count(), 0);
+    assert.doesNotMatch(await toggle.textContent(), /Tab 采纳/);
   }
   async function checkDocument(expected) {
     const html = await saved(doc.id);
@@ -194,27 +198,29 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await checkDocument([...beforeImage, ["p", last]]);
   });
 
-  await t.test("preserve the image boundary; offer local help on an invalid or empty model reply", async () => {
+  await t.test("keep the image boundary and leave prose untouched on invalid, empty or advice-only replies", async () => {
     await caret(prose, "支持分期。", "支持分期。".length);
     const before = await saved(doc.id);
     const { result } = await complete({ list: [{ old_text: second, new_text: "另一个标题" }] });
-    assert.match(result.reason, /匹配 0 处/);
-    await dismissLocal(prose, result);
+    await noPreview(prose, result);
     const empty = await complete({ insert: "" });
-    await dismissLocal(prose, empty.result);
+    await noPreview(prose, empty.result);
+    await noPreview(prose, (await complete({ advice:review })).result);
+    await noPreview(prose, (await complete({ insert:review })).result);
+    assert.equal(await page.getByText(review, {exact:true}).count(), 0);
     assert.equal(await saved(doc.id), before);
   });
 
   await t.test("auto completion after the image; send image as a separate model input", async () => {
     await toggle.click();
     await caret(prose, last, last.length);
-    const { input, trigger } = await complete({ insert: "每月核对。" }, () => page.keyboard.insertText("另："));
+    const { input, trigger } = await complete({ insert: "建议在月底核对账单。" }, () => page.keyboard.insertText("另："));
     assert.equal(trigger, "auto");
     assert.ok(input.before.includes("［图片］"));
     assert.deepEqual(calls.at(-1).images, [image]);
     assert.ok(!JSON.stringify(input).includes(image));
     await accept(prose);
-    await checkDocument([...beforeImage, ["p", last + "另：每月核对。"]]);
+    await checkDocument([...beforeImage, ["p", last + "另：建议在月底核对账单。"]]);
     await toggle.click();
     await saved(doc.id);
   });
@@ -245,7 +251,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
       assert.ok(correction.input.before.endsWith("按"));
       assert.ok(correction.input.editableAfter.startsWith("全额还款。"));
       await accept(prose);
-      await checkDocument([["p", "【旧版】现状：仅支持按期还款。"], ...beforeImage.slice(1), ["p", last + "另：每月核对。"]]);
+      await checkDocument([["p", "【旧版】现状：仅支持按期还款。"], ...beforeImage.slice(1), ["p", last + "另：建议在月底核对账单。"]]);
     } finally {
       await ime.detach();
     }
@@ -293,12 +299,13 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
   await t.test("reject a duplicate source anchor, then apply a unique correction after typing", async () => {
     await caret(code, ".item", 0);
     const bad = await complete({ list: [{ old_text: ".item", new_text: ".card" }] });
-    assert.match(bad.result.reason, /匹配 2 处/);
-    await dismissLocal(code, bad.result);
+    await noPreview(code, bad.result);
+    await noPreview(code, (await complete({advice:"请确认选择器的用途。"})).result);
     assert.equal(await saved(source.id), html);
     await toggle.click();
     await caret(code, "greeen", 0);
-    const fix = await complete({ list: [{ old_text: "greeen", new_text: "green" }] }, () => page.keyboard.insertText(" "));
+    const fix = await complete({ advice:"建议检查颜色拼写。", list: [{ old_text: "greeen", new_text: "green" }] },
+      () => page.keyboard.insertText(" "));
     assert.equal(fix.trigger, "auto");
     await accept(code);
     html = html.replace("greeen", " green");
@@ -321,6 +328,50 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     assert.equal(await code.locator(".completionAddition").count(), 0);
     assert.equal(await saved(source.id), html);
   });
-  assert.equal(calls.length, 12, "One provider call per trigger");
+  await t.test("only preview applicable table edits, cancel them with Esc or accept the batch with one Tab", async () => {
+    await page.goto("/qa/" + costs.id);
+    const rows = prose.locator("table tr");
+    const cell = (row, col) => rows.nth(row-1).locator("th,td").nth(col-1);
+    await cell(4,3).waitFor();
+    if (await toggle.getAttribute("aria-pressed") === "true") await toggle.click();
+    await cell(2,3).click();
+    const original = await saved(costs.id);
+    const noteOnly = {advice:review};
+    await complete(noteOnly);
+    const additions = prose.locator(".completionAddition");
+    await additions.first().waitFor();
+    assert.deepEqual(await additions.allTextContents(), ["24", "数据缺失"]);
+    assert.equal(await page.getByText(review, {exact:true}).count(), 0);
+    await page.keyboard.press("Escape");
+    await additions.first().waitFor({state:"detached"});
+    assert.equal(await saved(costs.id), original);
+
+    await complete(noteOnly);
+    await accept(prose);
+    assert.equal(await cell(2,3).textContent(), "24");
+    assert.equal(await cell(3,3).textContent(), "数据缺失");
+    await cell(3,2).click();
+    await page.keyboard.insertText("4");
+    await complete({changes:[{target:"C3", calc:{op:"product",refs:["A3","B3"]}}]});
+    await accept(prose);
+    const html = await saved(costs.id);
+    const amounts = await page.evaluate(html => [...new DOMParser().parseFromString(html, "text/html")
+      .querySelectorAll("tr td:last-child")].map(el => el.textContent), html);
+    assert.deepEqual(amounts, ["24", "40", "11500000"]);
+    await cell(4,3).click();
+    await noPreview(prose, (await complete({changes:[{target:"pAfter",insert:review}]})).result);
+    assert.equal(await saved(costs.id), html);
+    assert.ok(!html.includes(review));
+
+    await toggle.click();
+    const rule = "保留已填数字。";
+    await caret(prose, rule, rule.length);
+    const auto = await complete(noteOnly, () => page.keyboard.insertText(" "));
+    assert.equal(auto.trigger, "auto");
+    await noPreview(prose, auto.result);
+    assert.equal(await toggle.textContent(), "自动补全 · 开");
+    assert.ok(!(await saved(costs.id)).includes(review));
+  });
+  assert.equal(calls.length, 20, "One provider call per trigger");
   assert.ok(calls.every(call => call.tools === undefined));
 });

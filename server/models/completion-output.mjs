@@ -8,6 +8,21 @@ function checkSize(edits) {
     throw RangeError("本次补全超出编辑范围");
 }
 
+// Some models put a first-person account of their context limits inside an edit.
+// Require both the self-description and a reference to generating a completion.
+function isCompletionComment(value) {
+  if (typeof value !== "string") return false;
+  const text = value.trimStart();
+  return /^(?:(?:我(?:目前|当前|现在)?|(?:目前|当前|现在)我?)(?:只能(?:看到|读取)|无法(?:看到|判断)|没有足够的?(?:上下文|信息))|作为(?:一个)?(?:文档|代码)?补全助手)/u.test(text) &&
+    /(?:无法|不能|难以|才能|再)[^。！？\n]{0,28}(?:补全|续写)/u.test(text);
+}
+
+function isEdit(change) {
+  if (!change || typeof change !== "object") return false;
+  return ["insert", "replace", "old_text", "new_text", "calc", "missing"].some(key => Object.hasOwn(change, key)) &&
+    !isCompletionComment(change.insert) && !isCompletionComment((change.replace ?? change).new_text);
+}
+
 // Decode model proposals against the same snapshot that the editor uses to preview them.
 export function proposedChanges(proposals, targets, grid, input) {
   if (proposals.length > maxCompletionChanges) throw RangeError("补全位置过多");
@@ -83,17 +98,18 @@ export function proposedChanges(proposals, targets, grid, input) {
 export function completionReply(output, input, targets, grid, {uncertainTotal, explicit, preserved}) {
   const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(output);
   const response = JSON.parse(fenced?.[1] ?? output);
-  const keys = Object.keys(response ?? {});
-  if (keys.length !== 1) throw RangeError("补全建议须使用一种返回格式");
-  if (keys[0] === "advice" && typeof response.advice === "string") {
-    const advice = response.advice.trim().slice(0, 300);
-    return advice ? {advice} : undefined;
-  }
-  if (keys[0] === "changes" && Array.isArray(response.changes) && targets.length) {
+  const formats = ["changes", "calc", "insert", "list"].filter(key => Object.hasOwn(response ?? {}, key));
+  if (!formats.length) return;
+  if (formats.length > 1) throw RangeError("补全建议须使用一种返回格式");
+  const [format] = formats;
+  if (format === "changes" && Array.isArray(response.changes)) {
     if (!response.changes.length) return;
+    if (!targets.length) throw RangeError("补全缺少对应的可编辑位置");
     if (response.changes.length > maxCompletionChanges) throw RangeError("补全位置过多");
     const verified = new Set(explicit.map(change => change.target));
-    const combined = [...explicit, ...response.changes.filter(change => !verified.has(change?.target) && !preserved.has(change?.target))].slice(0, maxCompletionChanges);
+    const additions = response.changes.filter(change =>
+      isEdit(change) && !verified.has(change.target) && !preserved.has(change.target));
+    const combined = [...explicit, ...additions].slice(0, maxCompletionChanges);
     const proposals = uncertainTotal ? combined.filter(change =>
       change?.target !== uncertainTotal || missingAmountInputs(grid, uncertainTotal, change.missing ?? change.calc?.refs)) : combined;
     return proposedChanges(proposals, targets, grid, input);
@@ -103,20 +119,24 @@ export function completionReply(output, input, targets, grid, {uncertainTotal, e
   if (uncertainTotal) return;
   const suffix = String(input.editableAfter || "").slice(0, 1000);
   let list;
-  if (keys[0] === "calc" && grid && input.cursorAt === "empty") {
+  if (format === "calc" && grid && input.cursorAt === "empty") {
     list = [{old_text:"", new_text:calculateCell(response.calc, grid, input.table.target)}];
-  } else if (keys[0] === "insert" && typeof response.insert === "string") {
+  } else if (format === "insert" && typeof response.insert === "string") {
     let content = response.insert;
     if (!content.trim()) return;
     // A list prefix would split an existing paragraph when inserted at its start.
     if (input.cursorAt === "start" && typeof input.codeLanguage !== "string" && input.blockPath === "paragraph" &&
         /^\S/.test(suffix) && !/[\r\n]/.test(content)) content = content.replace(/^\d{1,9}[.)][ \t]+(?=\S)/, "");
     list = [{old_text:"", new_text:content}];
-  } else if (keys[0] === "list") {
+  } else if (format === "list") {
     list = response.list;
   } else throw RangeError("补全模型返回了未识别的建议格式");
   checkSize(list);
-  const edits = cursorEdits(suffix, list, String(input.before || "").slice(-3500));
+  const operations = list.filter(isEdit).map(item => {
+    if ("target" in item || "range" in item) throw RangeError("指定目标的补全须使用 changes");
+    return {old_text:item.old_text, new_text:item.new_text};
+  });
+  const edits = cursorEdits(suffix, operations, String(input.before || "").slice(-3500));
   if (!edits.length) return;
   if (input.format === "list") return {list:edits.map(({from, to, content}) => ({
     old_text:suffix.slice(from, to), new_text:content,

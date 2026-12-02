@@ -1,10 +1,10 @@
 // Keep the badge outside contenteditable so showing it never moves the caret or wraps the line.
-export function showCompletionIndicator(view, position, signal, advice) {
+export function showCompletionIndicator(view, position, signal) {
   const viewport = view.dom.closest("#paperScroll, #htmlSourceEditor");
   const badge = document.createElement("span");
-  badge.className = advice ? "completionAdvice" : "completionPending";
+  badge.className = "completionPending";
   badge.setAttribute("role", "status");
-  badge.textContent = advice || "补全中…";
+  badge.textContent = "补全中…";
   document.body.append(badge);
 
   function place() {

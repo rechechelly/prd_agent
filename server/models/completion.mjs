@@ -50,9 +50,9 @@ export function completionMessages(title, input, grid = calculationGrid(input.ta
     {
       role: "system",
       content: [
-        "你是编辑器中的补全助手。根据当前快照同时寻找两类建议：在光标处或后续可编辑位置续写缺失内容，纠正已有内容中的具体错误。只返回 JSON。",
+        "你提供按 Tab 即写入编辑器的补全。根据当前快照，在光标处或后续可编辑位置续写缺失内容、直接纠正具体错误。只返回一个 JSON 对象。insert 和 new_text 的内容会原样进入文件，只填写最终正文、单元格值或代码。禁止附带对作者的诊断、追问或修改步骤，也不要把这些话写进正文、表后说明或代码注释。",
         input.trigger === "manual" ? "用户双按 Tab 主动索要建议。结合上下文推断下一步，在可编辑范围中找出最有价值的续写和修正。" : "用户正在输入。优先给出能直接采纳、贴合当前意图的续写或局部修正。",
-        "先读 before 和 after，再逐一检查给出的可编辑目标。即使当前行或单元格完整，后面仍可能需要修改。优先补全未写完的内容、落实注释或已有规律，然后核对前后是否一致。保留正确内容、原有格式和光标前的文字。非空内容都要尝试给出一处具体建议。选择能推进当前任务的最小改动：正文通常续写一句到一个短段落，代码补齐一个局部逻辑，表格可批量处理有相同依据的格子。若所有可写位置都缺乏依据，返回 {\"advice\":\"指出当前位置缺少的具体信息或建议的下一步\"}，不编造内容。",
+        "先读 before 和 after，再逐一检查可编辑目标。即使当前行或单元格完整，后面仍可能需要修改。优先补全未写完的内容、落实注释或已有规律，然后核对前后是否一致。保留正确内容、原有格式和光标前的文字。正文通常续写一句到一个短段落，代码补齐一个局部逻辑，表格可批量处理有相同依据的格子。跳过无法核实的位置，返回其余有依据的改动。若整个范围都没有可直接写入的内容，返回 " + (structured || targets.length > 1 ? '{"changes":[]}' : '{"list":[]}') + "。",
         code
           ? "代码应保留缩进与语言风格。根据已出现的定义、函数签名、用途和注释，续写实现，核对标签与括号闭合、语法错误、拼写、参数名和调用是否一致。检查后续行。只调整有证据的错误，保持已有 API 和行为。"
           : "根据段落、标题、列表和已有业务口径自然续写，或修正错别字、遗漏、歧义与术语不一致。一句涉及多个角色时，用上下文能确定的角色名消除指代歧义，保留原职责。正文可以用 Markdown，另起段落时保留换行。图片可供参考，保留图片及结构。新事实、业务规则和金额需要有依据。",
@@ -141,8 +141,8 @@ export async function suggestCompletion(title, input, signal, config) {
   if (!hasCompletionMaterial(input)) return empty;
   function local(reason) {
     if (input.format !== "list") return empty;
-    const suggestion = fallbackCompletion(input, {targets, proven:fallback, title});
-    return {...suggestion, reason:suggestion.reason ? suggestion.reason + "。" + reason : reason};
+    const suggestion = fallbackCompletion(input, {targets, proven:fallback});
+    return reason ? {...suggestion, reason:[suggestion.reason, reason].filter(Boolean).join("。")} : suggestion;
   }
   try {
     config ??= modelConfig("completion", input.modelId);
@@ -151,8 +151,7 @@ export async function suggestCompletion(title, input, signal, config) {
     const budget = targets.length > 16 ? 4096 : targets.length > 1 ? 2048 : 1024;
     const output = await complete(config, messages, budget, signal, {json:true});
     const result = completionReply(output, input, targets, grid, {uncertainTotal, explicit, preserved});
-    if (result?.advice && fallback) return local("表格已有可验证的计算依据");
-    return result ?? local("模型未给出可应用的修改");
+    return result ?? local();
   } catch (error) {
     signal?.throwIfAborted();
     if (error.status < 500 && error.status !== 409) throw error;
