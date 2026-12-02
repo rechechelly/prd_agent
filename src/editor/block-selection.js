@@ -1,6 +1,7 @@
 import { AllSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { closeHistory } from "@tiptap/pm/history";
+import { toggleSelectionMark } from "./selection-marks";
 
 export function installBlockSelection(editor) {
   const root = editor.view.dom;
@@ -15,19 +16,12 @@ export function installBlockSelection(editor) {
     const range = key.getState(editor.state);
     if (!range) return false;
     const { from, to } = range;
-    const tr = closeHistory(editor.state.tr);
-    if (!markName) tr.delete(from, to).setMeta(key, null);
+    if (markName) toggleSelectionMark(editor, [range], markName);
     else {
-      const mark = editor.schema.marks[markName];
-      let unmarked = false;
-      tr.doc.nodesBetween(from, to, (node) => {
-        if (node.isText && !mark.isInSet(node.marks)) unmarked = true;
-      });
-      if (unmarked) tr.addMark(from, to, mark.create());
-      else tr.removeMark(from, to, mark);
+      const tr = closeHistory(editor.state.tr).delete(from, to).setMeta(key, null);
+      editor.view.dispatch(tr);
+      editor.view.focus();
     }
-    editor.view.dispatch(tr);
-    editor.view.focus();
     return true;
   }
   function setRange(range) {

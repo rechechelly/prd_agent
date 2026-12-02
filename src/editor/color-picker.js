@@ -1,4 +1,4 @@
-import { closeHistory } from "@tiptap/pm/history";
+import { installToolbarPopover, placeToolbarPopover } from "./toolbar-popover";
 
 const fontColors = [
   ["黑色", "#1f2329"], ["灰色", "#8e959e", "#626977"], ["红色", "#d83931", "#b42318"],
@@ -12,16 +12,14 @@ const backgrounds = [
   ["黄色", "#ffe928"], ["绿色", "#62d257"], ["蓝色", "#a3bdfe"], ["紫色", "#c6a9fa"],
 ];
 
-export function installColorPicker(bar, editor, button, blocks) {
+export function installColorPicker(bar, button, applyColors) {
   const trigger = button("字体和背景颜色", "A");
   trigger.className = "colorPickerTrigger";
   const panel = document.createElement("div");
-  panel.popover = "auto";
   panel.className = "colorPalette";
   panel.setAttribute("role", "dialog");
   panel.ariaLabel = trigger.ariaLabel;
   trigger.setAttribute("aria-haspopup", "dialog");
-  trigger.popoverTargetElement = panel;
   bar.append(trigger, panel);
 
   const swatches = [];
@@ -31,16 +29,8 @@ export function installColorPicker(bar, editor, button, blocks) {
     return cssColor.color;
   }
   function apply(colors) {
-    const { from, to } = blocks.range || editor.state.selection;
-    const tr = closeHistory(editor.state.tr);
-    for (const [name, color] of Object.entries(colors)) {
-      const mark = editor.schema.marks[name];
-      if (color) tr.addMark(from, to, mark.create({ color }));
-      else tr.removeMark(from, to, mark);
-    }
     panel.hidePopover();
-    editor.view.dispatch(tr);
-    editor.view.focus();
+    applyColors(colors);
   }
   function group(label, mark, palette) {
     const heading = document.createElement("b"), grid = document.createElement("div");
@@ -64,41 +54,21 @@ export function installColorPicker(bar, editor, button, blocks) {
   reset.className = "resetColors";
   panel.append(reset);
 
-  function place() {
-    const anchor = trigger.getBoundingClientRect(), toolbar = bar.getBoundingClientRect();
-    const x = (anchor.left + anchor.right - panel.offsetWidth) / 2;
-    const below = innerHeight - toolbar.bottom;
-    const y = below >= panel.offsetHeight + 10 || below >= toolbar.top
-      ? toolbar.bottom + 4 : toolbar.top - panel.offsetHeight - 4;
-    panel.style.left = Math.max(6, Math.min(innerWidth - panel.offsetWidth - 6, x)) + "px";
-    panel.style.top = Math.max(6, Math.min(innerHeight - panel.offsetHeight - 6, y)) + "px";
-  }
-  panel.ontoggle = () => {
-    if (panel.matches(":popover-open")) {
-      place();
-      (panel.querySelector('[aria-pressed="true"]') || swatches[0].item).focus({ preventScroll: true });
-    }
-  };
-  return function refresh(range) {
-    if (bar.hidden || !range) {
+  installToolbarPopover(panel, trigger, bar, () => panel.querySelector('[aria-pressed="true"]') || swatches[0].item);
+  return function refresh(values) {
+    if (!values) {
       if (panel.matches(":popover-open")) panel.hidePopover();
       return;
     }
-    const fonts = new Set(), fills = new Set();
-    const { textColor, backgroundColor } = editor.schema.marks;
-    editor.state.doc.nodesBetween(range.from, range.to, node => {
-      if (node.isText) {
-        fonts.add(textColor.isInSet(node.marks)?.attrs.color || "");
-        fills.add(backgroundColor.isInSet(node.marks)?.attrs.color || "");
-      }
-    });
+    const {textColor: fonts, backgroundColor: fills} = values;
+    trigger.disabled = fonts.size === 0 && fills.size === 0;
     const [font] = fonts, [fill] = fills;
-    trigger.style.color = fonts.size === 1 ? font : "";
+    trigger.style.color = fonts.size === 1 && font ? font : "";
     for (const { item, mark, color, legacy } of swatches) {
       const value = mark === "textColor" ? (fonts.size === 1 ? font || swatches[0].color : null)
-        : fills.size === 1 ? fill : null;
+        : fills.size === 1 ? fill || "" : null;
       item.setAttribute("aria-pressed", value === color || (legacy != null && value === legacy));
     }
-    if (panel.matches(":popover-open")) place();
+    if (panel.matches(":popover-open")) placeToolbarPopover(panel, trigger, bar);
   };
 }

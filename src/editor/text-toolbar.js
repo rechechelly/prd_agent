@@ -1,5 +1,6 @@
 import { AllSelection, TextSelection } from "@tiptap/pm/state";
 import { installColorPicker } from "./color-picker";
+import { applySelectionMarks, selectionMarkValues, toggleSelectionMark } from "./selection-marks";
 
 function selectionRect(root) {
   const selection = window.getSelection();
@@ -60,30 +61,43 @@ export function installSourceToolbar(view, bounds, quote) {
   });
 }
 
+export function installMarkControls(bar, editor, button, getRanges) {
+  const marks = [
+    ["bold", "加粗", "B"], ["italic", "斜体", "I"], ["strike", "删除线", "S"],
+    ["underline", "下划线", "U"], ["code", "行内代码", "</>"],
+  ];
+  const controls = marks.map(([name, label, symbol]) => {
+    const control = button(label, symbol, () => toggleSelectionMark(editor, getRanges(), name));
+    control.dataset.mark = name;
+    bar.append(control);
+    return control;
+  });
+  const names = [...marks.map(([name]) => name), "textColor", "backgroundColor"];
+  const refreshColors = installColorPicker(bar, button, colors => applySelectionMarks(editor, getRanges(), colors));
+  let lastState, values;
+  return () => {
+    if (bar.hidden) { refreshColors(); return; }
+    if (lastState !== editor.state) {
+      lastState = editor.state;
+      values = selectionMarkValues(editor.state, getRanges(), names);
+      controls.forEach(control => {
+        const states = values[control.dataset.mark];
+        control.disabled = states.size === 0;
+        control.setAttribute("aria-pressed", states.size > 1 ? "mixed" : states.has(true));
+      });
+    }
+    refreshColors(values);
+  };
+}
+
 export function installTextToolbar(editor, button, blocks, quoteSelection) {
   const root = editor.view.dom;
   const bar = floatingToolbar("选中文字样式");
-  for (const [mark, name, symbol] of [
-    ["bold", "加粗", "B"],
-    ["italic", "斜体", "I"],
-    ["strike", "删除线", "S"],
-    ["underline", "下划线", "U"],
-    ["code", "行内代码", "</>"],
-  ]) {
-    const control = button(name, symbol, () => {
-      const { selection } = editor.state;
-      if (blocks.range) return blocks.apply(mark);
-      if (
-        (selection instanceof TextSelection ||
-          selection instanceof AllSelection) &&
-        !selection.empty
-      )
-        editor.chain().focus().toggleMark(mark).run();
-    });
-    control.dataset.mark = mark;
-    bar.append(control);
-  }
-  const refreshColors = installColorPicker(bar, editor, button, blocks);
+  const refreshMarks = installMarkControls(bar, editor, button, () => {
+    if (blocks.range) return [blocks.range];
+    const selection = editor.state.selection;
+    return (selection instanceof TextSelection || selection instanceof AllSelection) && !selection.empty ? [selection] : [];
+  });
   const remove = button("删除所选内容", "删除", () => blocks.apply(null));
   bar.append(remove, button("针对选区提问", "问 Agent", () => quoteSelection(blocks.range || editor.state.selection)));
   function refresh() {
@@ -95,7 +109,7 @@ export function installTextToolbar(editor, button, blocks, quoteSelection) {
       (!editor.view.hasFocus() && !bar.contains(document.activeElement))
     ) {
       bar.hidden = true;
-      refreshColors();
+      refreshMarks();
       return;
     }
     const range = blocks.range;
@@ -112,24 +126,7 @@ export function installTextToolbar(editor, button, blocks, quoteSelection) {
       rect = selectionRect(root);
     }
     placeToolbar(bar, rect, bounds, selection instanceof AllSelection || range);
-    refreshColors(range || selection);
-    if (bar.hidden) return;
-    for (const b of bar.querySelectorAll("[data-mark]")) {
-      const mark = b.dataset.mark;
-      if (!range) {
-        b.setAttribute("aria-pressed", editor.isActive(mark));
-        continue;
-      }
-      let has = false,
-        missing = false;
-      editor.state.doc.nodesBetween(range.from, range.to, (node) => {
-        if (node.isText) {
-          if (editor.schema.marks[mark].isInSet(node.marks)) has = true;
-          else missing = true;
-        }
-      });
-      b.setAttribute("aria-pressed", has && !missing);
-    }
+    refreshMarks();
   }
   editor.on("transaction", watchToolbar(refresh));
 }

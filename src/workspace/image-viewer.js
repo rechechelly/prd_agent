@@ -21,6 +21,39 @@ export function installImageViewer() {
   const smaller = $("imageZoomOut"), larger = $("imageZoomIn"), size = $("imageSize");
   const rotate = $("imageRotate"), download = $("imageDownload"), status = $("imageDownloadStatus");
   let zoom = null, turns = 0, scale = 1, minimum = 0.1, pending;
+  let drag;
+
+  function updatePan() {
+    const overflow = viewport.scrollWidth > viewport.clientWidth || viewport.scrollHeight > viewport.clientHeight;
+    viewport.classList.toggle("canPan", overflow);
+    if (!overflow) endDrag();
+  }
+
+  function endDrag() {
+    if (!drag) return;
+    const { id } = drag;
+    drag = undefined;
+    viewport.classList.remove("panning");
+    if (viewport.hasPointerCapture(id)) viewport.releasePointerCapture(id);
+  }
+
+  stage.onpointerdown = event => {
+    if (event.pointerType !== "mouse" || event.button !== 0 || !viewport.classList.contains("canPan")) return;
+    event.preventDefault();
+    drag = { id:event.pointerId, x:event.clientX, y:event.clientY, left:viewport.scrollLeft, top:viewport.scrollTop };
+    viewport.setPointerCapture(drag.id);
+    viewport.classList.add("panning");
+  };
+  viewport.onpointermove = event => {
+    if (drag?.id !== event.pointerId) return;
+    if (!(event.buttons & 1)) return endDrag();
+    viewport.scrollLeft = drag.left + drag.x - event.clientX;
+    viewport.scrollTop = drag.top + drag.y - event.clientY;
+  };
+  viewport.onpointerup = viewport.onpointercancel = viewport.onlostpointercapture = event => {
+    if (drag?.id === event.pointerId) endDrag();
+  };
+  window.addEventListener("blur", endDrag);
 
   function render(centerX = 0.5, centerY = 0.5) {
     if (!dialog.open) return;
@@ -38,6 +71,7 @@ export function installImageViewer() {
     preview.style.transform = "translate(-50%, -50%) rotate(" + (-turns * 90) + "deg)";
     viewport.scrollLeft = centerX * w * scale - viewport.clientWidth / 2;
     viewport.scrollTop = centerY * h * scale - viewport.clientHeight / 2;
+    updatePan();
     $("imageScale").value = ready ? Number((scale * 100).toFixed(scale < 0.01 ? 1 : 0)) + "%" : "—";
     smaller.disabled = !ready || scale <= minimum;
     larger.disabled = !ready || scale >= 8;
@@ -61,7 +95,7 @@ export function installImageViewer() {
   size.onclick = () => adjust(zoom === 1 ? null : 1);
   rotate.onclick = () => adjust(zoom, true);
   preview.onload = preview.onerror = () => render();
-  new ResizeObserver(() => { if (zoom === null) render(); }).observe(viewport, { box: "border-box" });
+  new ResizeObserver(() => { if (zoom === null) render(); else updatePan(); }).observe(viewport, { box: "border-box" });
 
   download.onclick = async () => {
     const request = pending = new AbortController();
@@ -93,6 +127,7 @@ export function installImageViewer() {
   $("closeImage").onclick = () => dialog.close();
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
+    endDrag();
     pending?.abort();
     preview.removeAttribute("src");
   });

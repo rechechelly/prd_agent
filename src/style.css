@@ -721,6 +721,8 @@ dialog::backdrop {
 .imageViewport { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .imageStage { position: relative; flex: none; margin: auto; overflow: clip; }
 .imageStage img { position: absolute; top: 50%; left: 50%; max-width: none; }
+.imageViewport.canPan .imageStage { cursor: grab; user-select: none; }
+.imageViewport.panning, .imageViewport.panning .imageStage { cursor: grabbing; }
 #imageViewer button {
   display: inline-grid;
   place-items: center;

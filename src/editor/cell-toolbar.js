@@ -1,46 +1,25 @@
-import { Extension } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { CellSelection, isInTable, selectedRect } from "@tiptap/pm/tables";
 import { cellAddress } from "../../shared/table-cells.mjs";
-import { floatingToolbar, placeToolbar, watchToolbar } from "./text-toolbar";
+import { icon } from "../shared";
+import { installAlignmentMenu } from "./cell-alignment";
+import { downloadSelectedCells } from "./table-csv";
+import { cellMarkRanges } from "./selection-marks";
+import { floatingToolbar, installMarkControls, placeToolbar, watchToolbar } from "./text-toolbar";
 
-export const CellAlignment = Extension.create({
-  name: "cellAlignment",
-  addGlobalAttributes() {
-    return [{ types: ["tableCell", "tableHeader"], attributes: {
-      cellAlign: {
-        default: null,
-        parseHTML: el => {
-          const value = el.style.textAlign || el.getAttribute("align");
-          return ["left", "center", "right"].includes(value) ? value : null;
-        },
-        renderHTML: attrs => attrs.cellAlign ? { style: "text-align:" + attrs.cellAlign } : {},
-      },
-    } }];
-  },
-});
-
-export function installCellToolbar(editor, button, quote) {
+export function installCellToolbar(editor, button, quote, getFile) {
   const bar = floatingToolbar("单元格工具");
+  bar.classList.add("cellToolbar");
   const root = editor.view.dom;
   const merge = button("合并单元格", "合并", () => editor.chain().focus().mergeCells().run());
   const split = button("取消合并单元格", "拆分", () => editor.chain().focus().splitCell().run());
   bar.append(merge, split);
-  const aligns = ["left", "center", "right"].map((align, i) => {
-    const label = ["左对齐", "居中", "右对齐"][i];
-    const control = button(label, label, () => {
-      const { map, tableStart, ...rect } = selectedRect(editor.state);
-      const tr = editor.state.tr;
-      for (const offset of map.cellsInRect(rect)) {
-        const pos = tableStart + offset, node = tr.doc.nodeAt(pos);
-        tr.setNodeMarkup(pos, undefined, { ...node.attrs, cellAlign: align });
-      }
-      editor.view.dispatch(tr);
-      editor.view.focus();
-    });
-    bar.append(control);
-    return control;
-  });
+  const refreshAlign = installAlignmentMenu(bar, editor, button);
+  const refreshMarks = installMarkControls(bar, editor, button, () => cellMarkRanges(editor.state));
+  const csv = button("下载所选单元格为 CSV", "", () => downloadSelectedCells(editor.state, getFile()?.title));
+  csv.className = "cellExport";
+  csv.innerHTML = icon("download");
+  bar.append(csv);
   bar.append(button("针对选中单元格提问", "问 Agent", () => {
     const rect = selectedRect(editor.state), cells = [];
     let table;
@@ -58,20 +37,32 @@ export function installCellToolbar(editor, button, quote) {
   }));
   function refresh() {
     const { selection } = editor.state;
-    bar.hidden = true;
     if ((!editor.view.hasFocus() && !bar.contains(document.activeElement)) || !root.getClientRects().length ||
         !(selection instanceof CellSelection || (selection instanceof TextSelection && selection.empty)) ||
-        !isInTable(editor.state)) return;
+        !isInTable(editor.state)) {
+      bar.hidden = true;
+      refreshAlign();
+      refreshMarks();
+      return;
+    }
     const rect = selectedRect(editor.state);
     const offsets = rect.map.cellsInRect(rect);
+    const cellAt = (row, col) => editor.view.nodeDOM(rect.tableStart + rect.map.map[row * rect.map.width + col]);
+    const first = cellAt(rect.top, rect.left);
+    const corner = cellAt(rect.bottom - 1, rect.right - 1);
+    const a = first.getBoundingClientRect(), b = corner.getBoundingClientRect();
     const bounds = root.closest("#paperScroll").getBoundingClientRect();
-    const first = selection instanceof CellSelection ? selection.$headCell.pos : rect.tableStart + offsets[0];
-    const anchor = editor.view.nodeDOM(first).getBoundingClientRect();
+    const clip = first.closest(".tableWrapper").getBoundingClientRect();
+    const left = Math.max(a.left, clip.left), right = Math.min(b.right, clip.right);
+    // Leave the column selection rail above the table free for the next drag or Shift-click.
+    const top = rect.top === 0 ? a.top - 26 : a.top;
     merge.disabled = !editor.can().mergeCells();
     split.disabled = !editor.can().splitCell();
-    aligns.forEach((control,i) => control.setAttribute("aria-pressed", offsets.every(pos =>
-      (rect.table.nodeAt(pos).attrs.cellAlign || "left") === ["left","center","right"][i])));
-    placeToolbar(bar, anchor, bounds);
+    if (left >= right || b.bottom <= bounds.top || a.top >= bounds.bottom) bar.hidden = true;
+    else placeToolbar(bar, {top, bottom:b.bottom, left, right, height:b.bottom - top}, bounds, true);
+    refreshAlign(rect, offsets);
+    refreshMarks();
   }
   editor.on("transaction", watchToolbar(refresh));
+  return bar;
 }

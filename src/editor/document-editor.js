@@ -3,7 +3,7 @@ import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
-import { CellAlignment } from "./cell-toolbar";
+import { CellAlignment } from "./cell-alignment";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import { $ } from "../shared";
@@ -90,7 +90,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
     },
     onUpdate: ({ editor }) => onChange(editor),
   });
-  installBlockTools(editor, () => $("file").click(), quoteSelection);
+  installBlockTools(editor, () => $("file").click(), quoteSelection, getFile);
   installDocumentOutline(editor.view.dom);
   $("file").onchange = (e) => {
     addImage(e.target.files[0]);

@@ -1,17 +1,13 @@
 // Handles live outside the editable DOM, so copied and saved documents contain only content.
-import {
-  CellSelection,
-  TableMap,
-  removeColumn,
-  removeRow,
-} from "@tiptap/pm/tables";
-
+import { CellSelection, TableMap } from "@tiptap/pm/tables";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeRange } from "@tiptap/pm/model";
+import { Selection } from "@tiptap/pm/state";
 import { liftTarget } from "@tiptap/pm/transform";
 import { dialog, icon } from "../shared";
 import { installBlockSelection } from "./block-selection";
 import { installCellToolbar } from "./cell-toolbar";
+import { axisRange, axisIndexAt } from "./table-axis";
 import { installTextToolbar } from "./text-toolbar";
 
 function cellInfo(editor, cell) {
@@ -68,7 +64,7 @@ export function resizeImageColumn(editor, cell, width, tr) {
   }
 }
 
-export function installBlockTools(editor, chooseImage, quoteSelection) {
+export function installBlockTools(editor, chooseImage, quoteSelection, getFile) {
   const root = editor.view.dom,
     overlay = document.createElement("div");
   overlay.className = "blockTools";
@@ -83,7 +79,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
     return b;
   };
   installTextToolbar(editor, button, installBlockSelection(editor), quoteSelection);
-  installCellToolbar(editor, button, quoteSelection);
+  const cellBar = installCellToolbar(editor, button, quoteSelection, getFile);
   const handle = button("段落工具", "+ ", () => showMenu());
   handle.className = "blockHandle";
   handle.onmouseenter = () => showMenu();
@@ -117,12 +113,16 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
     for (let i = 0; i < cells.length; i++) {
       let control = rail.children[i];
       if (!control) {
-        control = button("选中第 " + (i + 1) + " " + name, "", () =>
-          selectAxis(horizontal, i),
-        );
+        const label = "选中第 " + (i + 1) + " " + name;
+        control = button(label, "", e => {
+          if (!e.detail) selectAxis(horizontal, i, e.shiftKey);
+        });
+        control.title = label + "（拖动或 Shift 点击可连续选择）";
+        control.onpointerdown = e => startAxisDrag(e, horizontal, i);
         control.className = "axisHandle";
         rail.append(control);
       }
+      control.setAttribute("aria-pressed", axis?.table === railTable && axis.horizontal === horizontal && i >= axis.from && i <= axis.to);
       const rect = cells[i].getBoundingClientRect();
       const first = Math.max(start, horizontal ? rect.top : rect.left);
       const last = Math.min(end, horizontal ? rect.bottom : rect.right);
@@ -161,7 +161,6 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
     }
     place(removeTable, left - railSize - 4, table.top - railSize - 2);
     removeTable.hidden = colRail.hidden;
-    positionDelete();
   }
   function setRailTable(table) {
     if (table === railTable) return;
@@ -183,7 +182,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
   trash.innerHTML = icon("trash");
   trash.className = "axisDelete";
   trash.hidden = true;
-  document.body.append(trash);
+  cellBar.append(trash);
   overlay.append(
     highlight,
     guide,
@@ -195,91 +194,83 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
     col,
     row,
   );
-  let axis;
+  let axis, drag, dragFrame;
   function dismissAxis() {
+    if (!axis) return;
     axis = null;
     trash.hidden = true;
+    for (const selected of overlay.querySelectorAll('.axisHandle[aria-pressed="true"]'))
+      selected.setAttribute("aria-pressed", "false");
   }
-  function selectAxis(horizontal, index) {
-    const info = cellInfo(editor, railTable?.rows[0]?.cells[0]);
+  function selectAxis(horizontal, index, extend) {
+    const table = railTable;
+    const info = cellInfo(editor, table?.rows[0]?.cells[0]);
     if (!info) return;
     const { map, start } = info;
-    const first = horizontal ? index * map.width : index;
-    const last = horizontal
-      ? first + map.width - 1
-      : first + (map.height - 1) * map.width;
-    const selection = CellSelection.create(
-      editor.state.doc,
-      start + map.map[first],
-      start + map.map[last],
-    );
-    const anchorCell = editor.view.nodeDOM(selection.$anchorCell.pos);
+    const anchor = extend && axis?.table === table && axis.horizontal === horizontal ? axis.anchor : index;
+    const { from, to, first, last } = axisRange(map, horizontal, anchor, index);
+    const selection = CellSelection.create(editor.state.doc, start + first, start + last);
+    dismissAxis();
+    axis = {table, horizontal, anchor, head:index, from, to, selection};
+    const rail = horizontal ? rowRail : colRail;
+    for (let i = from; i <= to; i++) rail.children[i]?.setAttribute("aria-pressed", "true");
+    trash.title = trash.ariaLabel = horizontal ? "删除选中行" : "删除选中列";
+    trash.hidden = false;
     editor.view.dispatch(editor.state.tr.setSelection(selection));
     editor.view.focus();
-    axis = { cell: anchorCell, horizontal, selection, index };
-    trash.title = trash.ariaLabel = horizontal ? "删除选中行" : "删除选中列";
-    positionDelete();
   }
-  function positionDelete() {
-    if (!axis) return;
-    const scroller = root.closest("#paperScroll").getBoundingClientRect();
-    const box = axis.cell.getBoundingClientRect();
-    const table = axis.cell.closest("table")?.getBoundingClientRect();
-    if (
-      !table ||
-      !root.getClientRects().length ||
-      table.bottom < scroller.top ||
-      table.top > scroller.bottom
-    )
-      return dismissAxis();
-    trash.hidden = false;
-    place(
-      trash,
-      Math.min(
-        scroller.right - 40,
-        Math.max(
-          scroller.left + 2,
-          axis.horizontal ? table.left : box.right - 34,
-        ),
-      ),
-      Math.min(
-        scroller.bottom - 36,
-        Math.max(
-          scroller.top + 2,
-          (axis.horizontal ? box.top : table.top) - 47,
-        ),
-      ),
-    );
+  function startAxisDrag(e, horizontal, index) {
+    if (!e.isPrimary || e.button !== 0 || !railTable) return;
+    e.preventDefault();
+    selectAxis(horizontal, index, e.shiftKey);
+    const rail = horizontal ? rowRail : colRail;
+    drag = {id:e.pointerId, origin:horizontal ? e.clientY : e.clientX, table:railTable,
+      bands:horizontal ? railTable.rows : railTable.querySelectorAll(":scope > colgroup > col")};
+    rail.setPointerCapture(e.pointerId);
+  }
+  function trackAxis() {
+    if (!drag || !axis || drag.table !== railTable) return;
+    const horizontal = axis.horizontal;
+    const viewport = horizontal ? scroller : railTable.parentElement;
+    const rect = viewport.getBoundingClientRect();
+    const start = horizontal ? rect.top : rect.left, end = horizontal ? rect.bottom : rect.right;
+    const coordinate = Math.max(start, Math.min(drag.coordinate, end - 1));
+    const index = axisIndexAt(drag.bands, coordinate, horizontal);
+    if (index >= 0 && index !== axis.head) selectAxis(horizontal, index, true);
+    const delta = drag.coordinate > end - 18 ? 12 : drag.coordinate < start + 18 ? -12 : 0;
+    if (!delta) return;
+    const previous = horizontal ? viewport.scrollTop : viewport.scrollLeft;
+    viewport.scrollBy(horizontal ? 0 : delta, horizontal ? delta : 0);
+    if (previous !== (horizontal ? viewport.scrollTop : viewport.scrollLeft))
+      dragFrame = requestAnimationFrame(trackAxis);
+  }
+  for (const rail of [rowRail, colRail]) {
+    rail.onpointermove = e => {
+      if (!drag || drag.id !== e.pointerId || !axis) return;
+      drag.coordinate = axis.horizontal ? e.clientY : e.clientX;
+      if (!drag.moved && Math.abs(drag.coordinate - drag.origin) < 3) return;
+      drag.moved = true;
+      cancelAnimationFrame(dragFrame);
+      trackAxis();
+    };
+    rail.onlostpointercapture = () => {
+      cancelAnimationFrame(dragFrame);
+      drag = null;
+    };
   }
   function deleteAxis() {
-    const info = cellInfo(editor, axis?.cell);
-    if (!info || !editor.state.selection.eq(axis.selection))
-      return dismissAxis();
-    const tr = closeHistory(editor.state.tr);
-    const { horizontal, index } = axis;
-    if ((horizontal ? info.map.height : info.map.width) === 1) {
-      tr.delete(info.start - 1, info.start - 1 + info.table.nodeSize);
-    } else {
-      (horizontal ? removeRow : removeColumn)(
-        tr,
-        { table: info.table, map: info.map, tableStart: info.start },
-        index,
-      );
-    }
+    const { selection } = editor.state;
+    if (!axis || !selection.eq(axis.selection)) return dismissAxis();
+    const { horizontal } = axis;
+    const whole = horizontal ? selection.isColSelection() : selection.isRowSelection();
+    const command = whole ? "deleteTable" : horizontal ? "deleteRow" : "deleteColumn";
     dismissAxis();
     clear();
-    editor.view.dispatch(tr.scrollIntoView());
-    editor.view.focus();
+    editor.chain().focus().command(({tr}) => { closeHistory(tr); return true; })[command]().run();
   }
-  editor.on("transaction", ({ transaction }) => {
-    if (
-      axis &&
-      (transaction.docChanged || !editor.state.selection.eq(axis.selection))
-    )
-      dismissAxis();
+  editor.on("transaction", () => {
+    if (axis && (!axis.table.isConnected || !editor.state.selection.eq(axis.selection))) dismissAxis();
   });
-  document.addEventListener("scroll", positionDelete, true);
-  window.addEventListener("resize", positionDelete);
   function showGuide(horizontal) {
     if (!cell?.isConnected) return;
     const table = cell.closest("table").getBoundingClientRect(),
@@ -636,7 +627,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
         trash.contains(e.relatedTarget))
     )
       return;
-    if (menu.hidden) closeTimer = setTimeout(clear, 280);
+    if (menu.hidden && !drag) closeTimer = setTimeout(clear, 280);
   }
   overlay.onpointerenter = () => clearTimeout(closeTimer);
   overlay.onpointerleave = later;
@@ -742,7 +733,11 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
       if (cell) return rowRail.children[cell.parentElement.rowIndex]?.focus();
       showMenu();
       menu.querySelector("button")?.focus();
-    } else clear();
+    } else if (e.key === "Escape" && axis) {
+      e.preventDefault();
+      editor.view.dispatch(editor.state.tr.setSelection(Selection.near(editor.state.selection.$headCell)));
+      clear();
+    } else if (e.key !== "Shift") clear();
   });
   overlay.onkeydown = (e) => {
     if (e.key === "Escape") {
@@ -753,7 +748,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection) {
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (trash.contains(e.target)) return;
+      if (cellBar.contains(e.target)) return;
       if (!overlay.contains(e.target)) {
         clear();
         dismissAxis();
