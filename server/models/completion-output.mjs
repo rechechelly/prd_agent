@@ -13,22 +13,30 @@ export function proposedChanges(proposals, targets, grid, input) {
   if (proposals.length > maxCompletionChanges) throw RangeError("补全位置过多");
   const fields = new Map(targets.map(field => [field.key, field]));
   const reasons = [];
+  let incompleteCalculation = false;
   const changes = proposals.map(change => {
     const target = change?.target;
     const calculation = change?.calc ?? change?.insert?.calc;
     if (change?.missing && grid && grid.cells[target]) return null;
     if (change?.missing || (calculation && target !== "pAfter")) {
-      const why = missingAmountInputs(grid, target, change.missing ?? calculation.refs);
-      if (why) {
-        reasons.push(why);
-        return {target, old_text:"", new_text:"数据缺失"};
-      }
-      if (change.missing) throw RangeError("引用中没有可确认的缺失金额数据");
-
       const field = fields.get(target);
-      if (!field || !grid || grid.cells[target] !== field.text || (field.text && !input.documentLayout))
-        throw RangeError("无效的表格计算位置");
-      return {target, old_text:field.text, new_text:calculateCell(calculation, grid, target, !!field.text)};
+      try {
+        if (!field || !grid || grid.cells[target] !== field.text || (field.text && !input.documentLayout))
+          throw RangeError("无效的表格计算位置");
+        const why = missingAmountInputs(grid, target, change.missing ?? calculation.refs, true);
+        if (why) {
+          if (field.text) return null;
+          reasons.push(why);
+          return {target, old_text:"", new_text:"数据缺失"};
+        }
+        if (change.missing) throw RangeError("引用中没有可确认的缺失数据");
+        return {target, old_text:field.text, new_text:calculateCell(calculation, grid, target, !!field.text)};
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        incompleteCalculation = true;
+        reasons.push(target + " 已跳过：" + error.message);
+        return null;
+      }
     }
     if (grid && Object.hasOwn(grid.cells,target) &&
         [change?.insert, change?.replace?.new_text, change?.new_text].includes("数据缺失"))
@@ -44,6 +52,10 @@ export function proposedChanges(proposals, targets, grid, input) {
   const resolved = targetEdits(targets, changes, input.before);
   if (!resolved.length) return;
   const summary = proposals.find(change => change.target === "pAfter" && change.calc);
+  if (summary && incompleteCalculation) {
+    const independent = changes.filter(change => change.target !== "pAfter");
+    return resolved.some(edit => edit.target !== "pAfter") ? {changes:independent, reason:reasons.join("；")} : undefined;
+  }
   if (summary) {
     if (!input.documentLayout || !grid || typeof summary.insert !== "string" || !summary.insert.includes("{{value}}"))
       throw RangeError("汇总说明缺少数值插入位置");
@@ -68,7 +80,7 @@ export function proposedChanges(proposals, targets, grid, input) {
   return reasons.length ? {changes, reason:reasons.join("；")} : {changes};
 }
 
-export function completionReply(output, input, targets, grid, uncertainTotal, explicit) {
+export function completionReply(output, input, targets, grid, {uncertainTotal, explicit, preserved}) {
   const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(output);
   const response = JSON.parse(fenced?.[1] ?? output);
   const keys = Object.keys(response ?? {});
@@ -81,12 +93,12 @@ export function completionReply(output, input, targets, grid, uncertainTotal, ex
     if (!response.changes.length) return;
     if (response.changes.length > maxCompletionChanges) throw RangeError("补全位置过多");
     const verified = new Set(explicit.map(change => change.target));
-    const combined = [...explicit, ...response.changes.filter(change => !verified.has(change?.target))].slice(0, maxCompletionChanges);
+    const combined = [...explicit, ...response.changes.filter(change => !verified.has(change?.target) && !preserved.has(change?.target))].slice(0, maxCompletionChanges);
     const proposals = uncertainTotal ? combined.filter(change =>
       change?.target !== uncertainTotal || missingAmountInputs(grid, uncertainTotal, change.missing ?? change.calc?.refs)) : combined;
     return proposedChanges(proposals, targets, grid, input);
   }
-  if (explicit.length) return;
+  if (explicit.length || preserved.has(targets.find(field => !field.append)?.key)) return;
   if (input.tables) throw RangeError("多表建议须通过 changes 指定完整的目标标识");
   if (uncertainTotal) return;
   const suffix = String(input.editableAfter || "").slice(0, 1000);

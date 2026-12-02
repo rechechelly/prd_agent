@@ -56,8 +56,8 @@ function* referenceCells(ref, namespace) {
 }
 
 // Only explicit blanks or missing-data markers within the snapshot count as evidence.
-export function missingAmountInputs(grid, target, refs) {
-  if (!grid || grid.cells[target] !== "" || !Array.isArray(refs) || !refs.length || refs.length > 128) return;
+export function missingAmountInputs(grid, target, refs, includeFilled = false) {
+  if (!grid || !Object.hasOwn(grid.cells, target) || (!includeFilled && grid.cells[target] !== "") || !Array.isArray(refs) || !refs.length || refs.length > 128) return;
   const header = key => grid.cells[key.replace(/\d+$/, "1")]?.trim();
   if (!/(?:金额|合计|总计|小计|总额|总价|总成本|费用|支出|收入|应收|应付|实付|税额|差额|余额|amount|total|cost)/i.test(header(target) || "")) return;
   const missing = new Set(), namespace = target.includes(".") ? target.split(".")[0] + "." : "";

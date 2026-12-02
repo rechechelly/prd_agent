@@ -1,5 +1,5 @@
 import { completionReply, proposedChanges } from "./completion-output.mjs";
-import { explicitRowCalculations } from "./table-formulas.mjs";
+import { explicitRowCalculations, preservedTableTargets } from "./table-formulas.mjs";
 import { fault } from "../storage.mjs";
 import { calculationGrid, columnTotal, missingAmountInputs, monthlyTotals } from "./table-calculation.mjs";
 import { targetCount, targetChars, maxCompletionChanges } from "../../shared/completion-targets.mjs";
@@ -134,7 +134,8 @@ export async function suggestCompletion(title, input, signal, config) {
       if (changes?.length) fallback = { changes };
     }
   }
-  const explicit = grid ? explicitRowCalculations(input, targets, grid) : [];
+  const preserved = grid ? preservedTableTargets(input, targets, grid) : new Set();
+  const explicit = grid ? explicitRowCalculations(input, targets, grid, preserved) : [];
   if (explicit.length) fallback = proposedChanges(explicit, targets, grid, input);
   const empty = input.format === "list" ? {list:[]} : input.editableAfter === undefined ? {text:""} : {edit:null};
   if (!hasCompletionMaterial(input)) return empty;
@@ -149,7 +150,7 @@ export async function suggestCompletion(title, input, signal, config) {
     const messages = completionMessages(title, modelInput, grid, targets, tables);
     const budget = targets.length > 16 ? 4096 : targets.length > 1 ? 2048 : 1024;
     const output = await complete(config, messages, budget, signal, {json:true});
-    const result = completionReply(output, input, targets, grid, uncertainTotal, explicit);
+    const result = completionReply(output, input, targets, grid, {uncertainTotal, explicit, preserved});
     if (result?.advice && fallback) return local("表格已有可验证的计算依据");
     return result ?? local("模型未给出可应用的修改");
   } catch (error) {

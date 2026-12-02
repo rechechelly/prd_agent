@@ -8,6 +8,43 @@ const operators = new Map([
   ...["/", "÷", "除以"].map(sign => [sign, "quotient"]),
 ]);
 const normalize = text => text.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+const bareHeader = header => header.replace(/\([^()]+\)$/, "");
+
+function assignmentParts(sentence) {
+  const text = normalize(sentence).replace(/^(?:(?:计算)?规则:)?(?:请)?(?:每行|各行|逐行|本行)?/, "");
+  const direct = /^([^=,]+?)(?:=|等于)([^=,]+)(?:,.*)?$/.exec(text) ??
+    /^([^,]+?)按(?:照)?([^,]+?)计算(?:,.*)?$/.exec(text);
+  if (direct) return [direct[1], direct[2]];
+  const forward = /^(?:将|用)([^,]+?),?(?:得到|得出)([^,]+)(?:,.*)?$/.exec(text);
+  if (forward) return [forward[2], forward[1]];
+}
+
+// Apply explicit "keep existing" instructions to both local and model edits.
+export function preservedTableTargets(input, targets, grid) {
+  const locked = new Set();
+  if (!input.documentLayout || !grid) return locked;
+  for (const table of input.tables ?? (input.table ? [input.table] : [])) {
+    const prefix = input.tables ? table.id + "." : "";
+    const clauses = String(table.leadIn || "").slice(-1500).split(/[。；;，,\n]/).map(normalize);
+    const keep = clauses.flatMap(clause => {
+      const match = /^(?:请|并|且)*(?:保留|保持|不要修改|不修改)(?:(.+?)列(?:中|里|的)?)?(?:所有)?(?:已填(?:写)?(?:的)?|已有(?:的)?)(.+?)(?:不变)?$/.exec(clause);
+      if (match) return [{column:match[1], scope:match[2]}];
+      const blank = /^(?:请|并|且)*只(?:补全|填写|填|补)(?:空白|空)(.+?)$/.exec(clause);
+      return blank ? [{scope:blank[1]}] : [];
+    });
+    if (!keep.length) continue;
+    for (const {key} of targets) {
+      const value = grid.cells[key];
+      if (!key.startsWith(prefix) || !value?.trim()) continue;
+      const header = normalize(grid.cells[key.replace(/\d+$/, "1")] || "");
+      const names = [header, bareHeader(header)];
+      if (keep.some(({column, scope}) => (!column || names.includes(column)) && (
+        /^(?:内容|格|单元格)$/.test(scope) || (/^(?:数字|数值)$/.test(scope) && parseAmount(value)) ||
+        names.includes(scope.replace(/(?:单元格|列|格)$/, ""))))) locked.add(key);
+    }
+  }
+  return locked;
+}
 
 // Only verify a literal assignment between three named columns in this table's lead-in.
 function columnRules(leadIn, headers) {
@@ -16,19 +53,20 @@ function columnRules(leadIn, headers) {
   if (/(?:如果|若|当.+时|除外|例外|除非|仅当|否则|额外折扣|封顶|阶梯|四舍五入|取整|保留(?:\d+|[一二两三四])位|\b(?:unless|except|round(?:ed|ing)?)\b)/i.test(leadIn)) return rules;
   for (const [column, raw] of headers) {
     const header = normalize(raw);
-    for (const name of new Set([header, header.replace(/\([^()]+\)$/, "")])) {
+    for (const name of new Set([header, bareHeader(header)])) {
       if (name) names.set(name, names.has(name) ? null : column);
     }
   }
   for (const sentence of leadIn.split(/[。；;\n]/)) {
-    const assignment = /^(?:(?:计算)?规则:)?(?:每行|各行|逐行|本行)?([^=,]+?)(?:=|等于)([^=,]+)(?:,.*)?$/.exec(normalize(sentence));
+    const assignment = assignmentParts(sentence);
     if (!assignment) continue;
-    const target = names.get(assignment[1]);
+    const [result, expression] = assignment;
+    const target = names.get(result);
     if (!target) continue;
     const candidates = [];
     for (const [name, left] of names) {
-      if (!left || !assignment[2].startsWith(name)) continue;
-      const remainder = assignment[2].slice(name.length);
+      if (!left || !expression.startsWith(name)) continue;
+      const remainder = expression.slice(name.length);
       for (const [sign, op] of operators) {
         if (!remainder.startsWith(sign)) continue;
         const right = names.get(remainder.slice(sign.length));
@@ -43,7 +81,7 @@ function columnRules(leadIn, headers) {
   return rules;
 }
 
-export function explicitRowCalculations(input, targets, grid) {
+export function explicitRowCalculations(input, targets, grid, locked = preservedTableTargets(input, targets, grid)) {
   if (!input.documentLayout || !grid || !targets.length) return [];
   const proposals = [];
   let remaining = targetChars;
@@ -61,7 +99,7 @@ export function explicitRowCalculations(input, targets, grid) {
     }
     const rules = columnRules(String(table.leadIn).slice(-1500), headers);
     for (const {key:target, text} of targets) {
-      if (!target.startsWith(prefix) || grid.cells[target] !== text) continue;
+      if (locked.has(target) || !target.startsWith(prefix) || grid.cells[target] !== text) continue;
       const match = /^([A-Z]+)(\d+)$/.exec(target.slice(prefix.length));
       if (!match || !populated.has(match[2])) continue;
       const [, column, row] = match, rule = rules.get(column);
