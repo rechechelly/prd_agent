@@ -1,8 +1,9 @@
 import { createReadStream, readFileSync, existsSync } from "node:fs";
-import { loginPage, sharePage } from "../pages.mjs";
+import { loginPage } from "../pages.mjs";
 
 const root = new URL("../../.web/", import.meta.url);
 const shell = readFileSync(new URL("index.html", root), "utf8");
+const sharePage = readFileSync(new URL("review.html", root), "utf8");
 const escape = s => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 export function filePage(base, kind, shareToken) {
   const page = kind === "login" ? loginPage : kind === "review" ? sharePage : shell;

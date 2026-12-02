@@ -38,15 +38,27 @@ function mergedAttributes(node) {
   return spans;
 }
 
+function cellImages(node) {
+  if (node.tagName === "img") {
+    const src = node.attrs.find(a => a.name === "src")?.value;
+    return /^xuye-image:[a-f0-9]{64}$/.test(src) ? [src] : [];
+  }
+  return (node.childNodes || []).flatMap(cellImages);
+}
+
 function describe(entries) {
   const headerValues = new Map(entries.filter(e => /^[A-Z]+1$/.test(e.address))
     .map(e => [e.address,cellText(e.node).slice(0,160)]));
-  return JSON.stringify(entries.map(({address,node,header,headerCell}) => ({
+  return JSON.stringify(entries.map(({address,node,header,headerCell}) => {
+    const imageIds = cellImages(node);
+    return {
     cell:address, header:headerValues.get(headerCell || address.replace(/\d+$/, "1")) ?? header,
     text:cellText(node),
+    ...(imageIds.length && { image_ids: imageIds }),
     align:cellAlignment(node) || "left",
     ...mergedAttributes(node),
-  })));
+    };
+  }));
 }
 
 // Rebind to physical HTML coordinates after a structural edit. Plain value edits
@@ -150,6 +162,7 @@ export function cellSelectionScope(ref, source) {
   }
   return {
     fileId:ref.id, fragment:describe(base.entries), cells:true,
+    imageIds: base.entries.flatMap(({node}) => cellImages(node)),
     read(html) {
       const state = current(html);
       return describe(state.entries);

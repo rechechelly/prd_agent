@@ -2,6 +2,7 @@ import { arr, nullable, obj, oneOf, opt, str, int, bool } from "@earendil-works/
 import { onlineFileTypes } from "../../shared/workspace-files.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { defineOnlineTool, onlineBatchTool } from "./batch-tool.mjs";
+import { documentFormat } from "./document-format.mjs";
 
 const id = str({ pattern: "\\S", description: "在线文件 ID，单项必填" });
 const parentId = nullable(str({ pattern: "\\S" }), { description: "父节点 ID；根目录传 null" });
@@ -15,6 +16,7 @@ export function onlineFileTools(workspace, scope) {
       parameters: obj({
         parent_id: parentId,
         title: str({ minLength: 1 }),
+        format: documentFormat,
         type: oneOf(Object.keys(onlineFileTypes)),
         content: opt(
           str({
@@ -42,6 +44,7 @@ export function onlineFileTools(workspace, scope) {
         title: opt(str()),
         parent_id: opt(parentId),
         content: opt(str({ description: "单处替换或追加的内容。整篇替换另传 replace_all:true 和 base_version。" })),
+        format: documentFormat,
         replace_all: opt(bool({ description: "整篇替换时显式设为 true。" })),
         base_version: opt(str({ description: "整篇替换目标在当前文件快照或读取结果中的 content_version。" })),
         append: opt(bool({ description: "向文档末尾追加，保留已有正文。" })),

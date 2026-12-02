@@ -238,7 +238,7 @@ export function createPrdDiscussion(
       (event) => {
         const link = event.target.closest?.("a[href]");
         if (
-          openPrototype &&
+          !event.defaultPrevented && openPrototype &&
           link &&
           /^(?:\.\/)?prototype\.html(?:[?#].*)?$/i.test(
             link.getAttribute("href"),

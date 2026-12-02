@@ -1,4 +1,8 @@
-import { $ } from "../shared";
+import { decorate } from "../icons";
+import markup from "./image-viewer.html";
+import "./image-viewer.css";
+
+const $ = id => document.getElementById(id);
 
 function downloadName(image, mime) {
   const url = new URL(image.src);
@@ -14,7 +18,9 @@ function downloadName(image, mime) {
 }
 
 export function installImageViewer() {
+  document.body.insertAdjacentHTML("beforeend", markup);
   const dialog = $("imageViewer");
+  decorate(dialog);
   const viewport = dialog.querySelector(".imageViewport");
   const stage = dialog.querySelector(".imageStage");
   const preview = stage.querySelector("img");
@@ -143,11 +149,5 @@ export function installImageViewer() {
     download.disabled = false;
     render();
   }
-  $("paper").addEventListener("click", event => {
-    if (!(event.target instanceof HTMLImageElement) || !event.target.closest(".tiptap") ||
-        event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
-    event.preventDefault();
-    open(event.target);
-  });
   return open;
 }

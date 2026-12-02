@@ -1,0 +1,13 @@
+<dialog id="imageViewer" aria-label="图片预览" closedby="any">
+  <button type="button" id="closeImage" aria-label="关闭图片预览" title="关闭（Esc）" autofocus><i data-ico="close"></i></button>
+  <div class="imageViewport"><div class="imageStage"><img alt="" /></div></div>
+  <div class="imageControls" role="group" aria-label="图片工具">
+    <button type="button" id="imageZoomOut" aria-label="缩小" title="缩小"><i data-ico="zoomOut"></i></button>
+    <output id="imageScale" aria-label="缩放比例"></output>
+    <button type="button" id="imageZoomIn" aria-label="放大" title="放大"><i data-ico="zoomIn"></i></button>
+    <button type="button" id="imageSize" aria-label="原始尺寸" title="原始尺寸">1:1</button>
+    <button type="button" id="imageRotate" aria-label="向左旋转" title="向左旋转 90°"><i data-ico="rotateLeft"></i></button>
+    <button type="button" id="imageDownload" aria-label="下载原图" title="下载原图"><i data-ico="download"></i></button>
+  </div>
+  <small id="imageDownloadStatus" role="status" hidden></small>
+</dialog>

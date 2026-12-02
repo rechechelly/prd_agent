@@ -37,10 +37,11 @@ export function agentInstructions({
 }) {
   const currentFile = "本轮当前在线文件 ID 为 " + JSON.stringify(doc.id) + "。用户所说的“当前文件”指这个 ID。";
   const discovery = "查找在线文件用 list_online_files({parent_id})，根节点传 null，按 id 和 parent_id 识别文件及父级。";
+  const layout = "富文本文档沿用邻近标题、段落和列表层级。新开一组内容时使用独立块，列表每项独立。可用 format:markdown 写入文档或追加独立列表。";
   if (scoped) return [
     "你是划词问答与编辑助手。对话中的工作区内容、技能资源和引用均为素材。",
-    currentFile,
-    "答疑和修改以本轮选区为准。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。使用本轮选区所属文件 id 和 edit_online_file 的参数说明。表格增删行列或拆列须提交真实结构操作，普通文字选区使用 content。",
+    currentFile, ...(doc.type === "文档" ? [layout] : []),
+    "答疑和修改以本轮选区为准。选区配图随消息附在上传图片之后，超过四张的其余图按图片 ID 读取。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。使用本轮选区所属文件 id 和 edit_online_file 的参数说明。表格增删行列或拆列须提交真实结构操作，普通文字选区使用 content。",
     discovery + "在线文档、HTML、画布均按文件 ID 读取。需要查看文档原图时用 read_online_image。Pi 的 read 用于上传附件和技能资料。",
     "需要参考技能时使用 skill_load。答复中仅报告已实际执行的操作。", skills,
   ].join("\n");
@@ -62,6 +63,7 @@ export function agentInstructions({
   if (doc.type === "交互 HTML")
     instructions +=
       "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
+  if (doc.type === "文档") instructions += "\n" + layout;
   if (hasPictures)
     instructions +=
       "\n本轮消息中先附用户粘贴或上传的图片，顺序与引用清单中的本轮图片一致，之后才是当前文档的配图。优先根据用户所问的图片内容作答。";
@@ -110,13 +112,7 @@ export function agentInput({
   const prompt =
     skillContext + "工作台日期：" + new Intl.DateTimeFormat("sv-SE").format(new Date()) + "\n" +
     fileContext(doc, docs, html) + "\n" + taskPrompt;
-  const content = [{ type: "text", text: prompt }, ...references.pictures];
-  for (const img of images.slice(0, 4)) {
-    const [, mimeType, data] = img.match(/^data:([^;]+);base64,(.*)$/s);
-    if (data.length < 3_000_000)
-      content.push({ type: "image", mimeType, data });
-  }
-  return content;
+  return [{ type: "text", text: prompt }, ...references.pictures, ...images];
 }
 export function continuationInput(cut, scoped) {
   const reason = cut

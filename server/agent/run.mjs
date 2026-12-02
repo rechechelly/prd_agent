@@ -135,7 +135,7 @@ export async function runAgent(
     const images = onlineImages(), files = Object.create(null);
     let scope;
     try {
-      scope = selectionScope(req.refs, ownerId, doc);
+      scope = selectionScope(req.refs, ownerId, doc, continuing ? saved?.appendedLength : 0);
       if (scope && (currentHtml !== html || (continuing && saved?.tableSelection))) {
         const projected = images.projectHtml(currentHtml);
         if (scope.cells && continuing && saved?.tableSelection) scope.restore(projected, saved.tableSelection);
@@ -216,7 +216,7 @@ export async function runAgent(
       baseHtml: doc.html || "", baseScene: canvas ? doc.scene : undefined,
     }, () => ({
       current: currentHtml,
-      tableSelection: scope?.checkpoint?.(),
+      tableSelection: scope?.checkpoint?.(), appendedLength: scope?.appendedLength?.(),
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch,
       skills: [...skillSet.active], fragments: answerFragments,
     }));
@@ -372,10 +372,21 @@ export async function runAgent(
       await mountSkills();
     }
     await root.configure(config, ctx);
+    const available = new Map();
+    const promptHtml = images.projectHtml(currentHtml, (id, url) => available.set(id, url));
     const currentPictures = [];
-    const promptHtml = images.projectHtml(currentHtml, (_id, url) => {
-      if (currentPictures.length < 4) currentPictures.push(url);
-    });
+    if (scope) {
+      for (const id of new Set(scope.imageIds)) {
+        if (available.has(id)) currentPictures.push(await images.forModel(id, doc.title, model));
+        if (currentPictures.length === 4) break;
+      }
+    } else {
+      for (const url of [...available.values()].slice(0, 4)) {
+        const comma = url.indexOf(",");
+        if (url.length - comma - 1 < 3_000_000)
+          currentPictures.push({ type: "image", mimeType: url.slice(5, url.indexOf(";")), data: url.slice(comma + 1) });
+      }
+    }
     const content = agentInput({
       canvas,
       doc,

@@ -1549,6 +1549,11 @@ function archiveDelivery(owner, output, title = owner.title) {
 }
 async function setup() {
   viewImage = installImageViewer();
+  $("paper").addEventListener("click", event => {
+    if (!event.target.matches(".tiptap img") || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    viewImage(event.target);
+  });
   decorate();
   const saved = await boot(snapshot, setModels, configureNavigation);
   const initial = saved || await exampleWorkspace();

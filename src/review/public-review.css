@@ -1,0 +1,23 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #f6f5fa; color: #302d3b; font: 15px/1.65 "PingFang SC",system-ui,sans-serif; }
+button, input, textarea { font: inherit; }
+button { cursor: pointer; border: 1px solid #d5d1e0; border-radius: 7px; background: white; padding: 7px 13px; }
+button.active, button[type=submit] { background: #6654bf; color: white; }
+header { padding: 12px 20px; border-bottom: 1px solid #ddd; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: white; }
+h1 { font-size: 23px; margin: 0; }
+.review { display: grid; grid-template-columns: minmax(0,1fr) 300px; height: calc(100dvh - 67px); }
+.review.singleFile { display: block; }
+iframe { border: 0; width: 100%; height: 100%; background: white; }
+aside { border-left: 1px solid #ddd; }
+#err { color: #a52d37; }
+.sharedCellTools { position: fixed; z-index: 1; display: flex; gap: 2px; border: 1px solid #dce0e6; border-radius: 8px; padding: 4px; background: white; box-shadow: 0 3px 14px #18243c22; }
+.sharedCellTools button { display: inline-flex; align-items: center; border: 0; padding: 5px 8px; font-size: 13px; color: inherit; }
+.sharedCellTools button:hover { background: #efedf5; }
+.sharedCellTools svg { display: block; width: 18px; height: 18px; }
+@media(max-width:760px) {
+  header { flex-wrap: wrap; }
+  .review { display: block; height: auto; }
+  iframe { height: 66dvh; }
+  .singleFile iframe { height: 100%; }
+}

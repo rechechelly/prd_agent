@@ -708,49 +708,6 @@ dialog {
 dialog::backdrop {
   background: #221d354f;
 }
-#imageViewer {
-  width: min(94vw, 1600px);
-  height: 90dvh;
-  padding: 0;
-  overflow: hidden;
-  background: #202127;
-  color: white;
-}
-#imageViewer[open] { display: flex; flex-direction: column; }
-#imageViewer::backdrop { background: rgb(14 15 20 / 78%); }
-.imageViewport { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.imageStage { position: relative; flex: none; margin: auto; overflow: clip; }
-.imageStage img { position: absolute; top: 50%; left: 50%; max-width: none; }
-.imageViewport.canPan .imageStage { cursor: grab; user-select: none; }
-.imageViewport.panning, .imageViewport.panning .imageStage { cursor: grabbing; }
-#imageViewer button {
-  display: inline-grid;
-  place-items: center;
-  min-width: 34px;
-  height: 34px;
-  padding: 4px 7px;
-  color: inherit;
-}
-#imageViewer button:hover:enabled { background: #56575d; }
-#imageViewer button:disabled { opacity: .35; cursor: default; }
-#imageViewer button:focus-visible { outline-color: #b9b0ff; outline-offset: -2px; }
-#closeImage { position: absolute; z-index: 1; top: 8px; right: 8px; background: #38393fe8; }
-.imageControls {
-  display: flex;
-  align-items: center;
-  align-self: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  max-width: 100%;
-  gap: 2px;
-  padding: 4px;
-  margin: 6px 0 8px;
-  border-radius: 9px;
-  background: #38393f;
-}
-#imageScale { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
-#imageSize { font-size: 12px; }
-#imageDownloadStatus { text-align: center; padding: 0 8px 8px; }
 #paper .tiptap img, .imageThumbButton { cursor: zoom-in; }
 dialog h2 {
   margin: 0 0 16px;

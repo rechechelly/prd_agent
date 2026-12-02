@@ -18,8 +18,9 @@ function sourceOffset(parts, offset, rightEdge) {
 
 export function documentRange(editor, source, selection) {
   const { doc, schema } = editor.state;
-  const pieces = [];
+  const pieces = [], imageSources = new Set();
   doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type.name === "image" && /^data:image\//i.test(node.attrs.src)) imageSources.add(node.attrs.src);
     if (node.isText) pieces.push({
       from: Math.max(selection.from, pos), to: Math.min(selection.to, pos + node.nodeSize), marks: node.marks,
     });
@@ -59,11 +60,16 @@ export function documentRange(editor, source, selection) {
         !parsed.slice(first.from, markedTo).eq(tx.doc.slice(first.from, markedTo)))
       throw Error("暂时无法定位这段原文，请在编辑器中重新选择。");
   }
-  return { start, end, text: doc.textBetween(first.from, last.to, "\n") };
+  return { start, end, text: doc.textBetween(first.from, last.to, "\n"), imageSources };
 }
 
 export async function rangeReference(file, range, source) {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
-  return { kind: "range", id: file.id, title: file.title, ...range,
-    digest: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("") };
+  async function digest(value) {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+  }
+  const { imageSources, ...location } = range;
+  const imageIds = imageSources?.size ? await Promise.all([...imageSources].map(async src => "xuye-image:" + await digest(src))) : [];
+  return { kind: "range", id: file.id, title: file.title, ...location,
+    ...(imageIds.length && { imageIds }), digest: await digest(source) };
 }

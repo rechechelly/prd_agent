@@ -3,9 +3,10 @@ import { CellSelection, isInTable, selectedRect } from "@tiptap/pm/tables";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { icon } from "../shared";
 import { installAlignmentMenu } from "./cell-alignment";
-import { downloadSelectedCells } from "./table-csv";
+import { downloadCellRange } from "./table-csv";
 import { cellMarkRanges } from "./selection-marks";
-import { floatingToolbar, installMarkControls, placeToolbar, watchToolbar } from "./text-toolbar";
+import { floatingToolbar, placeToolbar } from "./floating-toolbar";
+import { installMarkControls, watchToolbar } from "./text-toolbar";
 
 export function installCellToolbar(editor, button, quote, getFile) {
   const bar = floatingToolbar("单元格工具");
@@ -16,7 +17,15 @@ export function installCellToolbar(editor, button, quote, getFile) {
   bar.append(merge, split);
   const refreshAlign = installAlignmentMenu(bar, editor, button);
   const refreshMarks = installMarkControls(bar, editor, button, () => cellMarkRanges(editor.state));
-  const csv = button("下载所选单元格为 CSV", "", () => downloadSelectedCells(editor.state, getFile()?.title));
+  const csv = button("下载所选单元格为 CSV", "", () => {
+    const rect = selectedRect(editor.state);
+    downloadCellRange(rect, getFile()?.title, (row, col) => {
+      const { map, table } = rect, i = row * map.width + col, offset = map.map[i];
+      if ((col > 0 && map.map[i - 1] === offset) || (row > 0 && map.map[i - map.width] === offset)) return "";
+      const cell = table.nodeAt(offset);
+      return cell.textBetween(0, cell.content.size, "\n", node => node.type.name === "hardBreak" ? "\n" : node.attrs.alt || "");
+    });
+  });
   csv.className = "cellExport";
   csv.innerHTML = icon("download");
   bar.append(csv);

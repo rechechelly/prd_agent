@@ -26,6 +26,7 @@ const bundle = await esbuild.build({
   metafile: true,
   legalComments: "inline",
   loader: {
+    ".html": "text",
     ".woff2": "dataurl",
     ".woff": "dataurl",
     ".ttf": "dataurl",
@@ -94,13 +95,24 @@ function asset(ext, value) {
   fs.writeFileSync(path.join(out, name + ".gz"), gzipSync(value));
   return "assets/" + name;
 }
-const onlineShell = fs.readFileSync("src/shell.html", "utf8")
-  .replace(/<style>\s*\/\* APP_CSS \*\/\s*<\/style>/, '<link rel="stylesheet" href="' + asset("css", css) + '">')
-  .replace(/<script>\s*\/\* APP_JS \*\/\s*<\/script>/, '<script src="' + asset("js", js + "\n/*\n" + notices.replaceAll("*/", "* /") + "\n*/") + '"></script>');
+function onlinePage(template, js, css) {
+  return fs.readFileSync(template, "utf8")
+    .replace(/<style>\s*\/\* APP_CSS \*\/\s*<\/style>/, '<link rel="stylesheet" href="' + asset("css", css) + '">')
+    .replace(/<script>\s*\/\* APP_JS \*\/\s*<\/script>/, '<script src="' + asset("js", js) + '"></script>');
+}
+const onlineShell = onlinePage("src/shell.html", js + "\n/*\n" + notices.replaceAll("*/", "* /") + "\n*/", css);
 fs.writeFileSync(path.join(out, "index.html"), onlineShell);
+const review = await esbuild.build({
+  entryPoints: ["src/review/public-review.js"], outfile: "review.js",
+  bundle: true, write: false, minify: true, target: "es2022", loader: { ".html": "text" },
+});
+const reviewShell = onlinePage("src/review/public.html",
+  review.outputFiles.find(f => f.path.endsWith(".js")).text,
+  review.outputFiles.find(f => f.path.endsWith(".css")).text);
+fs.writeFileSync(path.join(out, "review.html"), reviewShell);
 
 // This directory contains only versioned web build artifacts.
 for (const name of fs.readdirSync(out)) {
-  if (/^[a-f0-9]{16}\.(js|css)(\.gz)?$/.test(name) && !onlineShell.includes(name.replace(/\.gz$/, "")))
+  if (/^[a-f0-9]{16}\.(js|css)(\.gz)?$/.test(name) && !(onlineShell + reviewShell).includes(name.replace(/\.gz$/, "")))
     fs.unlinkSync(path.join(out, name));
 }

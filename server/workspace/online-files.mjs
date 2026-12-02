@@ -1,3 +1,4 @@
+import { documentContent } from "./document-format.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { boardType, onlineFileTypes } from "../../shared/workspace-files.mjs";
 import { editOnlineFileBody, textEditOperations } from "../../shared/online-file-edit.mjs";
@@ -207,13 +208,14 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     };
   }
 
-  function create({ title, type, parent_id, content, ...extra }) {
+  function create({ title, type, parent_id, content, format, ...extra }) {
     checkFields(extra);
     if (!Object.hasOwn(onlineFileTypes, type)) throw Error("不支持的文件类型");
     title = fileName(title);
     const working = effective();
     const parent = parentKey(parent_id, working);
     if (type === "folder" && content !== undefined) throw Error("文件夹不能设置正文");
+    content = documentContent(content, format, onlineFileTypes[type] === "文档");
     if (images && typeof content === "string" && type !== "canvas") content = images.restoreHtml(content);
     const material = { html: content };
     if (content !== undefined) checkOnlineFileSize(content);
@@ -248,7 +250,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     };
   }
 
-  async function edit({ id, title, parent_id, content, append, old_text, drawing, list, replace_all, base_version, ...extra }) {
+  async function edit({ id, title, parent_id, content, format, append, old_text, drawing, list, replace_all, base_version, ...extra }) {
     checkFields(extra);
     const n = target(id),
       all = effective();
@@ -263,6 +265,9 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         old_text !== undefined)
     )
       throw Error("append 需要文档和正文，并与 old_text 互斥");
+    if (format !== undefined && (old_text !== undefined || list !== undefined))
+      throw Error("局部源码替换请使用原文 HTML。用 format:markdown、append:true 和 content 可另起文档块。");
+    content = documentContent(content, format, n.type === "文档");
     const wholeBody = content !== undefined && old_text === undefined && !append && list === undefined;
     if (!wholeBody && (replace_all || base_version !== undefined))
       throw Error("replace_all 和 base_version 仅用于整篇替换，请从局部编辑或元数据修改中移除");
