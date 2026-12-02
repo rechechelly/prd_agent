@@ -151,6 +151,14 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await page.keyboard.press("Tab");
     await added.waitFor({ state: "detached" });
   }
+  async function dismissLocal(editor, result) {
+    assert.equal(result.source, "local");
+    const suggestion = result.advice ? page.locator(".completionAdvice") : editor.locator(".completionAddition").first();
+    await suggestion.waitFor();
+    assert.match(await toggle.textContent(), /本地/);
+    await page.keyboard.press("Escape");
+    await suggestion.waitFor({ state:"detached" });
+  }
   async function checkDocument(expected) {
     const html = await saved(doc.id);
     const nodes = await page.evaluate(html => {
@@ -186,15 +194,14 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await checkDocument([...beforeImage, ["p", last]]);
   });
 
-  await t.test("reject a replacement across an image; distinguish no suggestion", async () => {
+  await t.test("preserve the image boundary; offer local help on an invalid or empty model reply", async () => {
     await caret(prose, "支持分期。", "支持分期。".length);
     const before = await saved(doc.id);
     const { result } = await complete({ list: [{ old_text: second, new_text: "另一个标题" }] });
-    assert.deepEqual(result.list, []);
     assert.match(result.reason, /匹配 0 处/);
+    await dismissLocal(prose, result);
     const empty = await complete({ insert: "" });
-    assert.deepEqual(empty.result, { list: [] });
-    assert.equal(await prose.locator(".completionAddition").count(), 0);
+    await dismissLocal(prose, empty.result);
     assert.equal(await saved(doc.id), before);
   });
 
@@ -287,6 +294,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await caret(code, ".item", 0);
     const bad = await complete({ list: [{ old_text: ".item", new_text: ".card" }] });
     assert.match(bad.result.reason, /匹配 2 处/);
+    await dismissLocal(code, bad.result);
     assert.equal(await saved(source.id), html);
     await toggle.click();
     await caret(code, "greeen", 0);

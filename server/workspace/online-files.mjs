@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { boardType, onlineFileTypes, workspacePath } from "../../shared/workspace-files.mjs";
+import { boardType, onlineFileTypes } from "../../shared/workspace-files.mjs";
 import { editOnlineFileBody, textEditOperations } from "../../shared/online-file-edit.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
 import {
@@ -38,20 +38,26 @@ function checkFields(extra) {
     throw Error("不支持字段 " + fields.join("、") + "。已有文件用 id，列目录和新建文件用 parent_id。");
 }
 
-function keepNetChange(change, sameHtml) {
+function keepNetChange(change) {
   // A field restored to its original value must not conflict with subsequent user edits.
   for (const field of ["title", "parent"]) {
     if (change[field] === change.base[field]) delete change[field];
   }
-  if (change.html !== undefined && sameHtml(change.html, change.base.html)) delete change.html;
+  if (change.html !== undefined && change.html === change.base.html) delete change.html;
   if (change.html === undefined) delete change.base.html;
   return Object.keys(change).length > 2; // id and base alone are not a change
 }
 
-// File IDs are the only selectors. Paths in tool results are display labels.
-export function onlineWorkspace(nodes, currentId, current, { entries = [], changes = [], sameHtml = Object.is } = {}) {
+// File IDs identify nodes even when siblings or files in different folders share a title.
+export function onlineWorkspace(nodes, currentId, current, { entries = [], changes = [], images } = {}) {
   const currentBaseHtml = current?.baseHtml ?? current?.read().html;
-  changes = changes.filter(change => keepNetChange(change, sameHtml));
+  changes = changes.filter(keepNetChange);
+  function projectNode(node) {
+    if (!images || !node.html) return node;
+    const imageIds = new Set();
+    const html = images.projectHtml(node.html, id => imageIds.add(id));
+    return imageIds.size ? { ...node, html, imageIds } : node;
+  }
   // A batch sees its own earlier writes. Publish its draft only after every item succeeds.
   async function transaction(apply) {
     const pending = {};
@@ -61,7 +67,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       write: html => { pending.html = html; },
       ...(current.writeDrawing && { writeDrawing: drawing => { pending.drawing = drawing; } }),
     }, {
-      sameHtml,
+      images,
       entries: entries.map(entry => ({ ...entry })),
       changes: changes.map(change => ({ ...change, base: { ...change.base } })),
     });
@@ -84,7 +90,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       throw Error("请传在线文件的 id；可用 list_online_files({parent_id:null}) 查询");
     const node = effective().find(n => n.id === id);
     if (!node) throw Error("文件 ID 不存在，请用 list_online_files({parent_id:null}) 核对 ID");
-    return node;
+    return projectNode(node);
   }
   function recordUpdate(node, update) {
     const original = nodes.find((f) => f.id === node.id);
@@ -112,7 +118,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         delete item.base.scene;
       }
     }
-    if (!keepNetChange(item, sameHtml)) changes.splice(changes.indexOf(item), 1);
+    if (!keepNetChange(item)) changes.splice(changes.indexOf(item), 1);
   }
   function saveDrawing(node, patch) {
     if (node.id === currentId && current?.writeDrawing)
@@ -120,21 +126,28 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     else recordUpdate(node, { drawing: patch });
   }
 
-  function read({ id, version, file, offset = 0, limit = 16000, ...extra }, maxChars = 40000) {
-    checkFields(extra);
-    let n;
+  function readTarget({ id, version, file }) {
     if (version !== undefined || file !== undefined) {
       if (typeof id !== "string" || !id.trim() || !Number.isSafeInteger(version) || !file)
         throw Error("读取当前版本请只传 id，移除 version 和 file。若需读取历史交付，请按引用同时提供 id、version、file");
       const revision = resolveFile(nodes, { id, version, file });
       if (!revision) throw Error("找不到此版本的交付文件");
-      n = { ...revision, id, html: revision.content };
-    } else n = target(id);
+      return projectNode({ ...revision, id, html: revision.content });
+    }
+    return target(id);
+  }
+
+  function read({ id, selection, version, file, offset = 0, limit = 16000, ...extra }, maxChars = 40000, scope) {
+    checkFields(extra);
+    if (selection !== undefined && (selection !== true || !scope || id !== scope.fileId || version !== undefined || file !== undefined))
+      throw Error("补读选区须传本轮选区的 id 和 selection:true。读取整个文件请省略 selection。");
+    const n = readTarget({ id, version, file });
     if (maxChars < 1) throw Error("读取项目太多，请分批读取");
     if (offset < 0 || limit < 1)
       throw Error("offset 需非负，limit 需为正数");
     let body = n.html || "", content_version;
-    if (n.type === "文件夹") {
+    if (selection) body = scope.read(body);
+    else if (n.type === "文件夹") {
       const children = effective().filter(child => child.parent === n.id);
       body = JSON.stringify(children.map(({ id, type, title }) => ({ id, type, title })));
     } else if (boardType(n.type)) {
@@ -145,6 +158,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       id: n.id,
       title: n.title,
       type: n.type,
+      ...(selection && { selection: true }),
       ...(version === undefined && { parent_id: n.parent || null }),
       content_version,
       length: body.length,
@@ -166,13 +180,11 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     }
     const rows = [],
       seen = new Set([root]);
-    const byId = new Map(nodes.map(node => [node.id, node]));
-    const prefix = root ? workspacePath(byId, byId.get(root)) + "/" : "";
     const stack = (children.get(root) || [])
-      .map((node) => ({ node, depth: 0, path: prefix + node.title }))
+      .map((node) => ({ node, depth: 0 }))
       .reverse();
     while (stack.length) {
-      const { node, depth, path } = stack.pop();
+      const { node, depth } = stack.pop();
       if (seen.has(node.id)) continue;
       seen.add(node.id);
       rows.push({
@@ -181,10 +193,9 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         title: node.title,
         type: node.type,
         depth,
-        display_path: path,
       });
       for (const child of [...(children.get(node.id) || [])].reverse())
-        stack.push({ node: child, depth: depth + 1, path: path + "/" + child.title });
+        stack.push({ node: child, depth: depth + 1 });
     }
     const end = offset + Math.min(limit, 300);
     return {
@@ -203,6 +214,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     const working = effective();
     const parent = parentKey(parent_id, working);
     if (type === "folder" && content !== undefined) throw Error("文件夹不能设置正文");
+    if (images && typeof content === "string" && type !== "canvas") content = images.restoreHtml(content);
     const material = { html: content };
     if (content !== undefined) checkOnlineFileSize(content);
     if (type === "canvas" && material.html) {
@@ -232,7 +244,6 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     }
     return {
       id: item.id, parent_id, title, type,
-      display_path: workspacePath(new Map(working.map(node => [node.id, node])), item),
       status: "已登记，任务完成后归档",
     };
   }
@@ -305,9 +316,10 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         ? textEditOperations(list)
         : [{ content, oldText: old_text, append }];
       const after = editOnlineFileBody(n.id, body, edits);
-      if (!sameHtml(after, body)) {
-        checkOnlineFileSize(after);
-        update.html = after;
+      if (after !== body) {
+        const original = images ? images.restoreHtml(after) : after;
+        checkOnlineFileSize(original);
+        update.html = original;
       }
     }
     if (!Object.keys(update).length) {
@@ -316,7 +328,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       return "文件无变化 " + n.id + "。本次操作没有产生新修改。";
     }
     if (n.id === currentId && current && update.html !== undefined) {
-      await current.write(sameHtml(update.html, currentBaseHtml) ? currentBaseHtml : update.html);
+      await current.write(update.html);
       delete update.html;
     }
     if (Object.keys(update).length) recordUpdate(n, update);
@@ -331,6 +343,6 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
   return {
     get entries() { return entries; },
     get changes() { return changes; },
-    target, saveDrawing, read, list, create, edit, transaction,
+    target, readTarget, saveDrawing, read, list, create, edit, transaction,
   };
 }

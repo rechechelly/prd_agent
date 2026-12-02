@@ -42,7 +42,7 @@ npm start
 
 - **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。无论开关状态，双按 Tab 都能在光标处生成建议或换一版，单按 Tab 采纳，Esc 取消。光标附近最多三张表可与正文一起预览和采纳。表格中的指定金额可用于表后汇总。点击正文、表格或对话附件中的图片，可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。
 - **HTML** 是单文件原型。Raw Text 支持双击选中当前源码行，提供语法高亮、划词悬浮工具栏和行内代码补全，与文档共用补全开关、模型和快捷键。Agent 提议的源码修改可在渲染模式下预览。可以逐处保留或放弃修改。
-- **原型画布**支持编辑图形和连线。Agent 可以用文件路径或 ID 定位画布，修改内容可在工作台预览。
+- **原型画布**支持编辑图形和连线。Agent 通过文件 ID 定位画布，修改内容可在工作台预览。
 - **Agent 对话**默认携带当前文件上下文。“给这个页面加字段”“继续写这一节”等请求优先在当前文件上提出修改。需要独立交付时，可以明确要求创建新的 PRD、HTML 或画布。对话可以粘贴图片，或点击回形针一次上传多个图片、PDF、Word、Excel 附件。在文件目录点击文件旁的引用按钮或将文件拖入对话，可将其作为当前会话的引用。外部 API 的请求地址和要求可直接写在消息中。工具执行详情可展开查看。正在处理时仍可发送消息，待发送队列显示在输入框上方。默认按发送顺序执行。点击任一条的「立即发送」会中断当前执行，保留工具记录并优先处理该条消息。其余消息保持原有顺序。若产生待采纳修改，处理后队列继续。
 - **划词提问**支持文档正文和 HTML 的 Raw Text。选中文字后点击选区旁的「问 Agent」，或将选区拖入助手，输入框会显示选区摘要。服务端核对源文件版本和字符区间，修改建议只应用到这段选区。
 - **会话**关联发起文件和每轮新建、编辑的文件。从产物打开助手会看到最近使用的关联会话。双击标签可重命名。在历史按钮下方可以选择会话或从所有关联文件中删除它。点击提问或回复旁的分支按钮，可继承截至该条消息的上下文和文件关联。每个分支拥有独立队列和后续执行记录。输入或粘贴 Markdown 后，标题、列表和代码块直接在输入框中排版，可以继续编辑。按 Shift+Enter 换行，按 Enter 发送。拖动输入框上边缘可调整高度。
@@ -82,7 +82,7 @@ npm start
 | Agent 工具循环 | `maxTurns: null`，普通工具轮数不限。工具串行执行，开启 Pi 重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
 | 错误纠正和截断续写 | `maxCorrections: 2`。纯文本达到输出上限时最多额外续写 3 次。连续 2 次续写都没有推进文件修改时停止自动续写，工具记录保存在会话中 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
 | Agent 模型预算 | 会话上下文默认 200,000 token，最低 32,000。接近窗口上限时，Pi 会压缩可归纳的旧消息。`XUYE_MAX_OUTPUT_TOKENS` 是单次输出预算，默认 32,768，可设置为 1–127,999，实际请求还受剩余上下文约束 | `shared/chat-sessions.mjs`、`server/agent/model.mjs`、`server/agent/policy.mjs` |
-| 文档及源码补全 | 开启自动补全时，输入停顿 350 ms 后请求。两种开关状态下，280 ms 内双按 Tab 均可立即生成或换一版。每次触发最多调用一次模型。普通前后文分别取最多 3,500 和 1,000 个 UTF-16 代码单元。另可提供邻近表格快照、最多 8 处可编辑位置和 3 张文档图片。多位置输出预算为 2,048 token，单位置为 1,024 token。建议为空时显示暂无建议，Tab 可一次采纳整批修改 | `src/editor/inline-completion.js`、`server/models/completion.mjs`、`server/agent/routes.mjs` |
+| 文档及源码补全 | 开启自动补全时，输入停顿 350 ms 后请求。两种开关状态下，280 ms 内双按 Tab 均可立即生成或换一版。每次触发最多调用一次模型。普通前后文分别取最多 3,500 和 1,000 个 UTF-16 代码单元。普通文本可检查光标起最多 24 个行或段落片段（共 4,000 字符）；附近最多三张表共用 1,800 格、18,000 字符的快照预算，可检查光标后已有值及空格。最多随附三张文档图片。续写和纠错可同时预览，单批最多 32 处修改，新增和替换文字共限 4,000 个 UTF-16 代码单元，模型输出预算随目标数为 1,024、2,048 或 4,096 token。非空内容优先给出一处短续写或一组相关纠错，Tab 可一次采纳整批修改，Esc 取消。空金额格缺少依据时可预览「数据缺失」，悬停状态查看缺少的输入。模型空回、建议无法定位或接口不可用时会尝试本地建议并标明来源；仅能给出编辑思路时，在光标旁显示文字说明 | `src/editor/inline-completion.js`、`server/models/completion.mjs`、`server/agent/routes.mjs` |
 | 划词问答 | 请求在 `refs` 中携带 `{kind:"range",id,start,end,text,digest}`。`[start,end)` 对应原始 HTML 源码的 UTF-16 偏移，`digest` 是原文 SHA-256。源文件已改变时需重新选择 | `src/editor/selection-reference.js`、`server/agent/selection.mjs` |
 | 对话输入框 | 可拖动上边缘，也可聚焦边缘后按上下键，每次调整 16 px。默认高度 70 px，下限 62 px，上限取 540 px 和窗口高度 52% 中的较小值。偏好保存在浏览器的 `xuye.composerHeight` | `src/chat/composer.js` |
 
@@ -95,7 +95,7 @@ npm start
 | 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
 | 工作台技能与会话 | `skill_load`、`compact_context` | 前者按名称加载技能入口。后者是工作台为模型提供的操作，调用 Pi 的 `Conversation.compact`。Pi 自带的阈值压缩和上下文溢出恢复也会自动运行。 |
 
-工作区使用数据库保存文件树。要找「需求/说明」，用 `list_online_files({parent_id:null})` 查树，按 `display_path` 辨认目标，再用返回的 ID 调用 `read_online_file({id})`。在「需求」下另建文档时，用该目录的 ID 调用 `write_online_file({parent_id:folderId,title:"验收",type:"document",content:"<p>正文</p>"})`。要先新建父目录时，创建后取其返回 ID 作为下一次调用的 `parent_id`。Pi 的 `read({path:"upload-….txt"})` 则按任务目录路径读取附件。
+工作区使用数据库保存文件树。用 `list_online_files({parent_id:null})` 查树，根据文件名及 `parent_id` 区分同名文件，再用目标 ID 调用 `read_online_file({id})`。在「需求」下另建文档时，用该目录的 ID 调用 `write_online_file({parent_id:folderId,title:"验收",type:"document",content:"<p>正文</p>"})`。要先新建父目录时，创建后取其返回 ID 作为下一次调用的 `parent_id`。Pi 的 `read({path:"upload-….txt"})` 则按任务目录路径读取附件。
 
 同一文件有多处要改时，`edit_online_file` 可以一次提交以下参数。每个 `old_text` 都在调用开始时的同一份原文中定位。任一项找不到、匹配多次或与另一项重叠，整批都不会写入。
 
@@ -111,20 +111,21 @@ npm start
 }
 ```
 
-单处替换使用 `{id, old_text, content}`，追加到文档末尾使用 `{id, append:true, content}`。整篇重写现有文档或 HTML 时，先用 `read_online_file` 读取目标。每页返回同一份完整正文的 SHA-256 值 `content_version`。调用 `edit_online_file({id, replace_all:true, base_version:content_version, content})` 时，工具先核对当前正文版本。版本不匹配会中止修改，重读目标后可基于新版本再提交。划词编辑由宿主绑定文件 ID 和选区，模型只传 `{content}`。文档和代码补全由编辑器绑定文件 ID、快照和光标，单处可返回 `{insert}` 续写或 `{list}` 纠错。多处使用 `{changes:[{target,insert|replace|calc}]}`，目标绑定本次快照。多表用 `T1.D2`、`T2.D2` 区分同坐标，`pAfter` 指最后一张表后的正文位置。
+单处替换使用 `{id, old_text, content}`，追加到文档末尾使用 `{id, append:true, content}`。整篇重写现有文档或 HTML 时，先用 `read_online_file` 读取目标。每页返回同一份完整正文的 SHA-256 值 `content_version`。调用 `edit_online_file({id, replace_all:true, base_version:content_version, content})` 时，工具先核对当前正文版本。版本不匹配会中止修改，重读目标后可基于新版本再提交。划词和单元格编辑传 `{id,content}`，宿主核对文件 ID 与本次选区。直接使用消息中完整的选区，截断时通过 `read_online_file({id,selection:true,offset})` 补读。文档和代码补全由编辑器绑定文件 ID、快照和光标，单处可返回 `{insert}` 续写或 `{list}` 纠错。多处使用 `{changes:[{target,insert|replace|calc}]}`，目标绑定本次快照。多表用 `T1.D2`、`T2.D2` 区分同坐标，`pAfter` 指最后一张表后的正文位置。
 
 Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({path, edits:[{oldText,newText}]})`，其原生 `read`、`write` 每次接收一个路径。
 
 | 工具 | 一次调用可以完成的操作 |
 | --- | --- |
 | `read_online_file` | 用 `list` 读取多个文件或同一文件的多个区段。每项带目标 `id` 和可选的 `offset`、`limit`，用返回的 `next_offset` 续读 |
+| `read_online_image` | 用所属文件的 `id` 和正文里的 `image_id` 读取内嵌原图 |
 | `write_online_file` | 用 `list` 创建多份文件，每项提供 `parent_id`、单个文件名 `title`、`type` 和可选正文 `content`。返回顺序与输入一致 |
 | `draw_online_canvas` | 用 `elements` 和 `remove` 一次提交同一画布的节点、连线和删除。涉及多个画布时使用 `list`，每项带画布 `id` |
 | `embed_view_screenshots` | 每对文档与原型一次处理全部截图标记。多组文件使用 `list:[{document_id,html_id},…]` |
 
 从 v1.0.x 升级到 v2.0.0 时，如果自定义技能使用旧工具名，请将 `read_file`、`write_file`、`edit_file`、`list_file`、`draw_canvas` 分别改为 `read_online_file`、`write_online_file`、`edit_online_file`、`list_online_files`、`draw_online_canvas`。已有会话的执行记录保留当时的工具名。
 
-自定义技能里沿用在线 `path` 参数或省略目标的示例需要按上表更新。文件树中的路径用于展示，在线工具用 ID 区分同名、改名或移动过的文件。
+在线文件统一使用 ID。文件名、类型和父节点 ID 可用于展示层级，重命名或移动文件后仍使用同一 ID。
 
 新增工作台工具时，在 `shared/agent-catalog.mjs` 声明分组，在 `server/agent/tools.mjs` 注册。在线文件工具由 `server/workspace/` 实现。四个系统工具的名称、参数和描述由锁定版本的 `@earendil-works/pi-durable/tools` 提供。
 

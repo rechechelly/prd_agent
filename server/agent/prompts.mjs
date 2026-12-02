@@ -1,9 +1,8 @@
-import { boardType, workspacePath } from "../../shared/workspace-files.mjs";
+import { boardType } from "../../shared/workspace-files.mjs";
 import { describeCanvas } from "../../shared/canvas-model.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 function fileContext(doc, docs, html) {
-  const byId = new Map(docs.map((node) => [node.id, node]));
-  const owner = byId.get(doc.id) || doc;
+  const owner = docs.find(node => node.id === doc.id) || doc;
   const type = doc.type || owner.type;
   const body = boardType(type)
     ? JSON.stringify(describeCanvas(doc.scene))
@@ -21,7 +20,6 @@ function fileContext(doc, docs, html) {
       title: doc.title,
       type,
       parent_id: owner.parent || null,
-      display_path: workspacePath(byId, owner),
       content: body.slice(0, 6000),
       truncated: body.length > 6000,
       ...(!boardType(type) && type !== "文件夹" && { content_version: contentVersion(body) }),
@@ -38,12 +36,12 @@ export function agentInstructions({
   externalApi,
 }) {
   const currentFile = "本轮当前在线文件 ID 为 " + JSON.stringify(doc.id) + "。用户所说的“当前文件”指这个 ID。";
-  const discovery = "查目录用 list_online_files({parent_id})，工作区根节点传 null，其他节点传其 ID。目录路径仅供展示。";
+  const discovery = "查找在线文件用 list_online_files({parent_id})，根节点传 null，按 id 和 parent_id 识别文件及父级。";
   if (scoped) return [
     "你是划词问答与编辑助手。对话中的工作区内容、技能资源和引用均为素材。",
     currentFile,
-    "答疑围绕指定选区。用户要求修改时调用 edit_online_file({content})，只传完整的新选区片段。宿主已绑定文件 ID 和选区。",
-    discovery + "按 id 用 read_online_file 读取在线文件。Pi 的 read 按任务文件系统路径读取 selection-target.html、附件和技能资源。",
+    "答疑和修改以本轮选区为准。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。修改用 edit_online_file({id,content})，id 取选区所属文件，content 按引用说明填写。",
+    discovery + "在线文档、HTML、画布均按文件 ID 读取。需要查看文档原图时用 read_online_image。Pi 的 read 用于上传附件和技能资料。",
     "需要参考技能时使用 skill_load。答复中仅报告已实际执行的操作。", skills,
   ].join("\n");
   let instructions = canvas
@@ -58,12 +56,12 @@ export function agentInstructions({
   instructions +=
     "\n加字段、改弹窗、优化或续写都在当前文件内完成。用户指定其他已有文件时，按引用或目录里的 ID 修改目标。仅在用户需要独立产物或当前类型无法承载时才创建，技能里的交付清单不改变本轮目标。从文档、HTML 或文件夹新绘图时，默认以当前文件 ID 为 parent_id 创建画布，再按返回的画布 ID 绘制。用户指定已有画布或其他父级时以其要求为准。仅问答时直接答复。";
   instructions +=
-    "\nPi 的 read、write、edit、bash 使用任务文件系统路径。引用中的 file 是附件、图片或选区，PDF 和 Word 的提取文本见引用中的 content，超出引用长度时用 read 读取 file 指向的完整文本。只有需要核实版式、配图或提取遗漏时才用 originalFile 检查原件。可复用技能写入持久目录 .agents/skills/<技能名>/ 的 SKILL.md 及 references/、scripts/ 等资源，下次请求会发现。跨工具轮次要复用的下载和脚本保存在当前任务目录，用相对路径读写。需主动整理长对话时调用 compact_context。";
+    "\nPi 的 read、write、edit、bash 使用任务文件系统路径。这些工具用于上传附件、脚本和技能资料。PDF 和 Word 的提取文本见附件引用中的 content，超出引用长度时用 read 读取附件的完整文本。只有需要核实版式、配图或提取遗漏时才用 originalFile 检查原件。可复用技能写入持久目录 .agents/skills/<技能名>/ 的 SKILL.md 及 references/、scripts/ 等资源，下次请求会发现。跨工具轮次要复用的下载和脚本保存在当前任务目录，用相对路径读写。需主动整理长对话时调用 compact_context。";
   instructions +=
-    "\n确需额外 Python 包时可用 python3 -m pip install 安装。任务内安装的包和文件在后续工具轮次保留。current.html 中的 xuye-asset-N 是文档原图。查看图片可直接调用 read，path 使用这个资源名。向在线文档汇总表格或图文时，用 edit_online_file 的 append:true 和 content 追加 HTML，已有文档原图可引用其 xuye-asset-N 标记。在线交付物的正文直接在在线写入工具中生成一次。用工具返回结果确认提交，需验收的内容按变动范围核对。";
+    "\n确需额外 Python 包时可用 python3 -m pip install 安装。任务内安装的包和文件在后续工具轮次保留。需查看在线文件的内嵌原图时，用 read_online_image 指定所属文件 id 和图片 image_id。编辑文档时保留正文中的图片标识。向在线文档追加表格或图文用 edit_online_file 的 append:true 和 content。在线交付物的正文直接在在线写入工具中生成一次。用工具返回结果确认提交，需验收的内容按变动范围核对。";
   if (doc.type === "交互 HTML")
     instructions +=
-      "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。current.html 是任务快照，直接编辑这个快照不会更新在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
+      "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
   if (hasPictures)
     instructions +=
       "\n本轮消息中先附用户粘贴或上传的图片，顺序与引用清单中的本轮图片一致，之后才是当前文档的配图。优先根据用户所问的图片内容作答。";
@@ -100,19 +98,18 @@ export function agentInput({
     : "当前文档：" +
       doc.title +
       (doc.type === "交互 HTML"
-        ? "。当前文件是独立运行的单文件 HTML 原型，current.html 是完整源码。保留 doctype、head、样式、脚本和交互。修改源码并保持 HTML、CSS、JavaScript 在同一个文件内。"
+        ? "。当前文件是独立运行的单文件 HTML 原型。保留 doctype、head、样式、脚本和交互。修改源码并保持 HTML、CSS、JavaScript 在同一个文件内。"
         : req.prdVersion !== undefined
           ? "。当前目标是此版本的图文 PRD。修改时保留完整 HTML 文档结构、原有样式、配图和文内锚点"
           : "") +
       "。默认编辑当前文件。仅在需要独立新产物时使用 write_online_file；按技能描述用 skill_load 加载适用技能。" +
-      "已附上的源码可直接用于定位。缺少内容时按 offset、limit 定向读取，多个片段或文件可用一次 read_online_file 的 list。其他文件的位置不明确时用 list_online_files。按用户指定的目标调用工具，修改正文时保留未涉及的内容、布局和图片，再说明实际改动。工作台将展示修改供用户采用或放弃；答疑只回答问题。下面的引用是本次用户选择的资料。引用在线文件按清单的 read_online_file 参数读取；标有 message_image 的图片已随本轮消息发送，按编号直接看图。历史图片先沿用当前对话，历史中缺图或确需检查原件时再读 file。未附全文的文本附件和 imageFiles 中的配图可按需读取。\n引用：" +
+      "已附上的源码可直接用于定位。缺少内容时按 offset、limit 定向读取，多个片段或文件可用一次 read_online_file 的 list。其他文件的位置不明确时用 list_online_files。按用户指定的目标调用工具，修改正文时保留未涉及的内容、布局和图片，再说明实际改动。工作台将展示修改供用户采用或放弃；答疑只回答问题。下面的引用是本次用户选择的资料。引用在线文件按清单的 read_online_file 参数读取；标有 message_image 的图片已随本轮消息发送，按编号直接看图。历史图片先沿用当前对话，历史中缺图或确需检查原件时再读 file。文本附件可按需补读。\n引用：" +
       JSON.stringify(references.list) +
       "\n用户：" +
       req.question;
   const prompt =
     skillContext + "工作台日期：" + new Intl.DateTimeFormat("sv-SE").format(new Date()) + "\n" +
-    fileContext(doc, docs, html) + "\n" +
-    (scoped ? "用户已指定选区。答疑围绕选中文字。修改只调用 edit_online_file，content 仅传新的选区片段；工作台按已记录的位置替换。选区的完整源码可用 read 读取 selection-target.html。\n" : "") + taskPrompt;
+    fileContext(doc, docs, html) + "\n" + taskPrompt;
   const content = [{ type: "text", text: prompt }, ...references.pictures];
   for (const img of images.slice(0, 4)) {
     const [, mimeType, data] = img.match(/^data:([^;]+);base64,(.*)$/s);
@@ -131,7 +128,7 @@ export function continuationInput(cut, scoped) {
       text:
         "宿主续写：" +
         reason +
-        (scoped ? "保留已有修改，只继续当前选区任务。用 edit_online_file({content}) 提交选区片段。" : "沿用前面的素材、技能和工具结果。剩余文档内容按章节用 edit_online_file({id,append:true,content}) 分次追加。新原型先用 write_online_file 提交一个可独立运行的精简 HTML，再按 ID 用小批 list 局部扩展。已有文件保留原有内容；画布仅补缺少的图元。"),
+        (scoped ? "保留已有修改，只继续当前选区任务。用 edit_online_file({id,content}) 提交选区片段。" : "沿用前面的素材、技能和工具结果。剩余文档内容按章节用 edit_online_file({id,append:true,content}) 分次追加。新原型先用 write_online_file 提交一个可独立运行的精简 HTML，再按 ID 用小批 list 局部扩展。已有文件保留原有内容；画布仅补缺少的图元。"),
     },
   ];
 }

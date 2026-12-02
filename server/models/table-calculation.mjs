@@ -1,23 +1,24 @@
 import BigNumber from "bignumber.js";
-import { cellAddress, tableCellLimit, tableTextLimit } from "../../shared/table-cells.mjs";
+import { cellAddress, tableCellLimit, tableTextLimit, tableCellTextLimit } from "../../shared/table-cells.mjs";
 
 const address = /^([A-Z]{1,3})([1-9]\d{0,5})$/;
 const number = /^([¥￥]?)([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%\p{L}/／]*)$/u;
 const invalid = () => { throw new RangeError("表格引用或计算口径不明确"); };
 
-export function calculationGrid(table, groupSize = 1) {
+export function calculationGrid(table, budget = { cells: tableCellLimit, chars: tableTextLimit }) {
   if (!table?.cells || typeof table.cells !== "object") return;
   const cells = Object.create(null);
-  let count = 0, size = 0;
   for (const [key, value] of Object.entries(table.cells)) {
-    if (!address.test(key) || typeof value !== "string" || value.length > 200) continue;
-    if (++count > tableCellLimit / groupSize || (size += value.length) > tableTextLimit / groupSize) break;
+    if (!budget.cells) break;
+    if (!address.test(key) || typeof value !== "string" || value.length > Math.min(tableCellTextLimit, budget.chars)) continue;
+    budget.cells--;
+    budget.chars -= value.length;
     cells[key] = value;
   }
   return { height: Number(table.height), width: Number(table.width), cells };
 }
 
-function parseAmount(text) {
+export function parseAmount(text) {
   const match = number.exec(String(text).trim().replace(/\s+(?=[%\p{L}])/gu, ""));
   if (!match) return;
   const value = new BigNumber(match[2].replaceAll(",", ""));
@@ -43,6 +44,36 @@ export function calculateCell(plan, grid, target, editExisting = false) {
   return calculateReferences(plan, grid, namespace, editExisting ? undefined : targetKey);
 }
 
+function* referenceCells(ref, namespace) {
+  if (typeof ref !== "string" || ref.length > 32) invalid();
+  const parts = ref.split(":");
+  if (parts.length > 2) invalid();
+  const prefix = parts[0].includes(".") ? parts[0].split(".")[0] + "." : namespace;
+  const local = part => indices(prefix && part.startsWith(prefix) ? part.slice(prefix.length) : part);
+  const [r1,c1] = local(parts[0]), [r2,c2] = local(parts.at(-1));
+  if (r2 < r1 || c2 < c1 || (r2-r1+1)*(c2-c1+1) > tableCellLimit) invalid();
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) yield prefix + cellAddress(r,c);
+}
+
+// Only explicit blanks or missing-data markers within the snapshot count as evidence.
+export function missingAmountInputs(grid, target, refs) {
+  if (!grid || grid.cells[target] !== "" || !Array.isArray(refs) || !refs.length || refs.length > 128) return;
+  const header = key => grid.cells[key.replace(/\d+$/, "1")]?.trim();
+  if (!/(?:金额|合计|总计|小计|总额|总价|总成本|费用|支出|收入|应收|应付|实付|税额|差额|余额|amount|total|cost)/i.test(header(target) || "")) return;
+  const missing = new Set(), namespace = target.includes(".") ? target.split(".")[0] + "." : "";
+  let scanned = 0;
+  for (const ref of refs) {
+    if (typeof ref === "number") continue;
+    for (const key of referenceCells(ref, namespace)) {
+      if (++scanned > tableCellLimit || key === target || !Object.hasOwn(grid.cells,key)) return;
+      if (/^(?:|[-—–]|未知|未填(?:写)?|待补充|数据缺失|N\/A)$/i.test(grid.cells[key].trim())) {
+        if (missing.size < 4) missing.add(key + (header(key) ? "（" + header(key).slice(0, 40) + "）" : ""));
+      }
+    }
+  }
+  return missing.size ? target + " 缺少 " + [...missing].join("、") : undefined;
+}
+
 // Prose totals use the proposed values of the selected cells, after resolving their edits.
 export function calculateReferences(plan, grid, namespace = "", excluded) {
   const { op, refs, unit = "" } = plan || {};
@@ -56,15 +87,7 @@ export function calculateReferences(plan, grid, namespace = "", excluded) {
   }
   for (const ref of refs) {
     if (typeof ref === "number" && Number.isFinite(ref)) { operand(ref); continue; }
-    if (typeof ref !== "string" || ref.length > 32) invalid();
-    const parts = ref.split(":");
-    if (parts.length > 2) invalid();
-    const prefix = parts[0].includes(".") ? parts[0].split(".")[0] + "." : namespace;
-    const local = part => indices(prefix && part.startsWith(prefix) ? part.slice(prefix.length) : part);
-    const [r1,c1] = local(parts[0]), [r2,c2] = local(parts.at(-1));
-    if (r2 < r1 || c2 < c1 || (r2-r1+1)*(c2-c1+1) > tableCellLimit) invalid();
-    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
-      const key = prefix + cellAddress(r,c);
+    for (const key of referenceCells(ref, namespace)) {
       if (key === excluded || !Object.hasOwn(grid.cells,key) || (["sum","average"].includes(op) && used.has(key))) invalid();
       if (operands.length >= tableCellLimit) invalid();
       used.add(key);
@@ -130,7 +153,7 @@ export function columnTotal(table, grid) {
 }
 
 // Confirm the horizontal monthly-sum rule against an existing example first.
-export function monthlyTotals(table, grid, targets) {
+export function monthlyTotals(table, grid, targets, limit) {
   if (!table?.target) return;
   const {row, column, header} = table.target;
   if (!Number.isInteger(column) || column < 3 || column > 13 || !Number.isInteger(row) || row < 3 ||
@@ -148,10 +171,11 @@ export function monthlyTotals(table, grid, targets) {
     const computed = parseAmount(sum(row-1,true));
     if (!example || !computed || !example.value.eq(computed.value) || example.unit !== computed.unit) return;
     const changes = [];
-    for (let i = 0; i < targets.length; i++) {
-      const target = cellAddress(row+i,column);
-      if (targets[i].key !== target || grid.cells[target] !== "") break;
-      try { changes.push({target, old_text:"", new_text:sum(row+i,false)}); }
+    const writable = new Set(targets.map(t => t.key));
+    for (let r = row; changes.length < limit; r++) {
+      const target = cellAddress(r,column);
+      if (!writable.has(target) || grid.cells[target] !== "") break;
+      try { changes.push({target, old_text:"", new_text:sum(r,false)}); }
       catch { break; }
     }
     return changes.length ? changes : undefined;

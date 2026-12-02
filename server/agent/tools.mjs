@@ -35,8 +35,8 @@ export function agentCatalog() {
 
 export function createAgentTools({
   workspace,
-  currentMessages,
   restoreImages,
+  imageTool,
   scope,
   skillSet,
   mountSkills,
@@ -46,7 +46,8 @@ export function createAgentTools({
   env,
 }) {
   const availableTools = [
-    ...onlineFileTools(workspace, currentMessages),
+    ...onlineFileTools(workspace, scope),
+    imageTool,
     ...taskFileTools(env.cwd, inputs),
     onlineBatchTool(workspace, {
       name: "embed_view_screenshots",
@@ -88,15 +89,16 @@ export function createAgentTools({
   ];
   if (!scope) return availableTools;
   const scopedTools = availableTools.filter(tool =>
-    ["read", "read_online_file", "list_online_files", "skill_load", "compact_context"].includes(tool.name)
+    ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name)
   );
   scopedTools.push(defineOnlineTool({
     name: "edit_online_file",
-    description: scope.cells ? "修改所选单元格。content 传 JSON 数组字符串，每项为 {cell,text?,align?,calc?}，仅提交要改的格。计算可传 calc:{op,refs,unit?}，支持 sum、difference、product、quotient、average、value。refs 引用所选坐标、范围或数字常量。每项均读取提交前原值。text 为新文本，align 为 left、center 或 right。" : "仅替换本次划词选区。content 是完整的新选区片段，无需提供全文或目标 ID。保留文档片段中的原有标签。HTML 源码选区按原样替换。",
-    parameters: obj({ content: str() }),
-    addressHint: "划词模式只传 content，目标由本次选择的文字绑定。",
-    execute({ content }) {
-      const { id, html } = workspace.target(scope.fileId);
+    description: scope.cells ? "按文件 id 修改所选单元格。content 传 JSON 数组字符串，每项为 {cell,text?,align?,calc?}，仅提交要改的格。计算可传 calc:{op,refs,unit?}，支持 sum、difference、product、quotient、average、value。refs 引用所选坐标、范围或数字常量。每项均读取提交前原值。text 为新文本，align 为 left、center 或 right。" : "按文件 id 替换本次划词选区。content 是完整的新选区片段。保留文档片段中的原有标签。HTML 源码选区按原样替换。",
+    parameters: obj({ id: str(), content: str() }),
+    addressHint: "请传本轮选区的文件 id 和 content。",
+    execute({ id, content }) {
+      if (id !== scope.fileId) throw Error("文件 id 与本轮选区不符，请使用本轮选区的 id");
+      const { html } = workspace.target(id);
       return workspace.edit({ id, content: scope.replace(html, content), replace_all: true, base_version: contentVersion(html) });
     },
   }));

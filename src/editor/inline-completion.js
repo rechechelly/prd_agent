@@ -1,7 +1,9 @@
 import { closeHistory } from "@tiptap/pm/history";
-import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { cursorEdits, editOnlineFileBody } from "../../shared/online-file-edit.mjs";
+import { fallbackCompletion } from "../../shared/completion-fallback.mjs";
 import { targetEdits } from "../../shared/completion-targets.mjs";
 import { api, online } from "../service";
 import { selectedModel } from "../workspace/providers";
@@ -21,17 +23,47 @@ function normalTab(view, event) {
   (controls.find(el => view.dom.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) || controls[0])?.focus();
 }
 
-function offlineEdit(context, title) {
-  const { previous, codeLanguage, before } = context;
-  const last = previous?.[0]?.new_text ?? "";
-  const insert = codeLanguage === "html"
-    ? (last.includes("section") ? "<p></p>" : "<section></section>")
-    : typeof codeLanguage === "string"
-      ? (last.includes("校验") ? "// 处理输入" : "// 校验输入")
-      : last.startsWith("**")
-        ? "\n- 确认适用范围。\n- 补充边界情况的验收示例。"
-        : "**验收条件**：确认「" + (/筛选/.test(before) ? "筛选条件" : title) + "」的正常结果和空状态。";
-  return [{ old_text: "", new_text: insert }];
+// An image node has no text caret. Suggest a sibling after it without touching the document.
+function completionPoint(selection) {
+  let point = selection.$from;
+  if (selection instanceof CellSelection) {
+    const cell = selection.$headCell;
+    const text = Selection.findFrom(cell, 1, true);
+    point = text && text.from < cell.pos + cell.nodeAfter.nodeSize ? text.$from : cell.doc.resolve(cell.pos + 1);
+  } else if (selection instanceof NodeSelection) {
+    point = selection.$to;
+  } else if (!selection.empty) return;
+  const paragraph = point.doc.type.schema.nodes.paragraph;
+  if (point.parent.isTextblock || (paragraph && point.parent.canReplaceWith(point.index(), point.index(), paragraph)))
+    return point;
+}
+
+// A long empty stretch can put the document's subject outside the ordinary prompt window.
+function distantMaterial(doc, cursor) {
+  let distance = Infinity, contextSample = "";
+  doc.descendants((node, pos) => {
+    const sample = node.isText ? node.text.trim() : node.type.name === "image" ? (node.attrs.alt || "［图片］") :
+      node.type.spec.tableRole === "table" ? "［表格］" : node.isLeaf && node.isBlock ? "［内容块］" : "";
+    if (!sample) return;
+    const gap = Math.max(0, pos - cursor, cursor - pos - node.nodeSize);
+    if (gap < distance) {
+      distance = gap;
+      contextSample = pos < cursor ? sample.slice(-300) : sample.slice(0,300);
+    }
+  });
+  return contextSample;
+}
+
+async function requestCompletion(context, file, targets, signal) {
+  if (!online) return fallbackCompletion(context, {targets, title:file.title});
+  try {
+    return await api("agent", {mode:"complete", format:"list", doc:file.id, title:file.title, ...context}, signal);
+  } catch (error) {
+    if (signal.aborted || !(error instanceof TypeError || error instanceof SyntaxError ||
+        error.status >= 500 || [408, 429].includes(error.status))) throw error;
+    const local = fallbackCompletion(context, {targets, title:file.title});
+    return {...local, reason:[local.reason, error.message].filter(Boolean).join("。")};
+  }
 }
 
 export function editorCompletion({ getFile, isActive, autoEnabled, markdown, status }) {
@@ -52,7 +84,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
   }
   function eligible() {
     return isActive() && view?.hasFocus() && view.editable && !view.composing && !composing &&
-      view.state.selection instanceof TextSelection && view.state.selection.empty;
+      !!completionPoint(view.state.selection);
   }
   async function generate(manual) {
     debounce = undefined;
@@ -61,41 +93,56 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     if (!eligible()) return;
     previous = last;
     const token = controller = new AbortController();
-    const file = getFile(), { doc: base, selection: { $from, from } } = view.state;
+    const file = getFile(), { doc: base, selection } = view.state;
+    const $from = completionPoint(selection), from = $from.pos;
+    const gap = !$from.parent.isTextblock;
     const fileId = file.id, fileBody = file.html;
-    const suffix = completionSuffix($from);
+    const suffix = gap ? {text:"",positions:[from]} : completionSuffix($from);
     const code = !!$from.parent.type.spec.code;
     const offset = $from.parentOffset, block = $from.parent;
     const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
     const ends = offset === block.content.size || (code && block.textBetween(offset, offset + 1) === "\n");
-    const {targets, table, tables, tableSpans, documentLayout} = code ? {targets:forwardTargets($from)} : documentCompletionRange($from);
+    const {targets, table, tables, tableSpans, documentLayout} = gap ?
+      {targets:[{key:"L1",text:"",start:from}]} : code ? {targets:forwardTargets($from)} : documentCompletionRange($from);
     const context = {
       before: base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
       after: suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
       table, tables, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
-      boundary: suffix.boundary,
+      boundary: gap ? ($from.nodeBefore?.type.name || $from.nodeAfter?.type.name) : suffix.boundary,
       editableAfter: suffix.text, blockPath: blockPathAt($from),
-      cursorAt: starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
+      cursorAt: gap ? "empty" : starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
       atFileEnd: Selection.atEnd(base).from === from,
       codeLanguage: code ? (markdown ? $from.parent.attrs.language || "" : "html") : undefined,
-      modelId: selectedModel("completion"), previous: last,
+      modelId: selectedModel("completion"), previous: last, trigger:manual ? "manual" : "auto",
     };
+    if (!context.before.trim() && !context.after.trim() && !table && !tables) {
+      context.contextSample = distantMaterial(base, from);
+      if (!context.contextSample) {
+        reset();
+        if (manual) toast("输入内容后可获取补全建议");
+        return;
+      }
+    }
+    context.hasContent = true;
     const current = () => !token.signal.aborted && eligible() && file === getFile() && file.id === fileId && file.html === fileBody &&
-      view.state.doc === base && view.state.selection.from === from;
+      view.state.doc === base && selection.eq(view.state.selection);
     const hideIndicator = showCompletionIndicator(view, from, token.signal);
     try {
       status("正在补全…");
       if (online && !code) context.images = await completionImages(view, from, tableSpans, token.signal);
       if (!current()) return;
-      const { list, changes, reason } = online ? await api("agent", { mode: "complete", format: "list", doc: fileId, title: file.title,
-        trigger: manual ? "manual" : "auto", ...context }, token.signal)
-        : { list: offlineEdit(context, file.title) };
+      const {list, changes, advice, source, reason} = await requestCompletion(context, file, targets, token.signal);
       if (!current()) {
         if (controller === token) clear();
         return;
       }
-      const matches = changes ? targetEdits(targets, changes).map(edit => {
+      if (advice) {
+        showCompletionIndicator(view, from, token.signal, advice);
+        status(source === "local" ? "本地建议" : "补全建议", reason || advice);
+        return;
+      }
+      const matches = changes ? targetEdits(targets, changes, context.before).map(edit => {
         const {start} = targets.find(t => t.key === edit.target);
         return { start: start + edit.from, end: start + edit.to, content: edit.content };
       }) : cursorEdits(suffix.text, list).map(edit => ({
@@ -133,7 +180,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       });
       candidate = { list: changes ?? list, edits, current };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
-      status(edits.length > 1 ? "Tab 采纳 " + edits.length + " 处" : "Tab 采纳");
+      status((source === "local" ? "本地 · " : "") + (edits.length > 1 ? "Tab 采纳 " + edits.length + " 处" : "Tab 采纳"), reason);
     } catch (e) {
       if (current()) {
         status("补全失败", e.message);

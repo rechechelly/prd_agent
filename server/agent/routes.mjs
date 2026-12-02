@@ -9,6 +9,13 @@ import { messageQueue } from "./queue.mjs";
 import { pauseAgent, recoverableRequest, runAgent } from "./run.mjs";
 import { agentStream } from "./stream.mjs";
 
+function requireFileId(fields, id) {
+  if (Object.keys(fields).some(key => /^(?:(?:display|file|parent|relative|absolute)_?)?path$/i.test(key)))
+    fault("请移除文件路径字段，使用在线文件 ID");
+  if (typeof id !== "string" || !id.trim() || id === "." || id === ".." || /[\\/]/.test(id))
+    fault("请提供有效的在线文件 ID");
+}
+
 function resolveChatFile(files, id, version) {
   const file = files.find(f => f.id === id);
   if (!file) fault("文档不存在", 404);
@@ -51,6 +58,7 @@ export async function agentRoute(url, req, res, files, chats, input) {
   const path = url.pathname;
   const findSession = (file, id) => chats.find(s => s.id === id && relatedFiles(s).includes(file.id));
   if (path === "/api/agent/history" && req.method === "GET") {
+    requireFileId(Object.fromEntries(url.searchParams), url.searchParams.get("doc"));
     const version = url.searchParams.get("prdVersion");
     const file = resolveChatFile(files, url.searchParams.get("doc"), version === null ? undefined : Number(version));
     const chatId = url.searchParams.get("chatId");
@@ -73,15 +81,20 @@ export async function agentRoute(url, req, res, files, chats, input) {
   }
   if (req.method !== "POST" || !["/api/agent", "/api/agent/pause", "/api/agent/queue"].includes(path))
     fault("无此接口", 404);
+  requireFileId(input, input.doc);
+  if (Array.isArray(input.refs)) {
+    for (const ref of input.refs) {
+      if (ref?.kind === "file" || ref?.kind === "range") requireFileId(ref, ref.id);
+    }
+  }
   // Old bookmarks may still carry task-scoped API credentials. New callers use their message.
   delete input.externalApi;
   if (path === "/api/agent" && input.mode === "complete") {
-    if (input.format === "list" && (typeof input.doc !== "string" || !input.doc.trim())) fault("补全请求缺少当前文件 ID");
     const controller = new AbortController();
     res.once("close", () => controller.abort());
     // A new file can request suggestions before its first workspace save.
     const title = typeof input.title === "string" ? input.title : resolveChatFile(files, input.doc, input.prdVersion).title;
-    return suggestCompletion(modelConfig("completion", input.modelId), title, input, controller.signal);
+    return suggestCompletion(title, input, controller.signal);
   }
   const file = resolveChatFile(files, input.doc, input.prdVersion);
   if (path === "/api/agent" && input.mode !== "chat") fault("请通过 Agent 对话创建文件");

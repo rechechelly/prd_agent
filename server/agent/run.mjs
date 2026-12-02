@@ -1,6 +1,7 @@
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { selectionScope } from "./selection.mjs";
-import { maskImages, prepareReferences } from "./context.mjs";
+import { prepareReferences } from "./context.mjs";
+import { onlineImages } from "../workspace/online-images.mjs";
 import { conversationFor } from "./conversation.mjs";
 import { createAgentTools, screenshotNote } from "./tools.mjs";
 import { runtimeModels } from "./model.mjs";
@@ -129,11 +130,13 @@ export async function runAgent(
       if (continuing && saved.externalApi && !req.externalApi)
         req.externalApi = JSON.parse(unseal(saved.externalApi));
     } else stage = await createStage();
-    const { html, images } = maskImages(doc.html || ""),
-      files = Object.create(null);
+    const html = doc.html || "";
+    let currentHtml = saved?.current ?? html;
+    const images = onlineImages(), files = Object.create(null);
     let scope;
     try {
       scope = selectionScope(req.refs, ownerId, doc);
+      if (scope && currentHtml !== html) scope.fragment = scope.read(images.projectHtml(currentHtml));
     } catch (error) {
       if (req.queued && error.status) {
         await messageQueue(identity, "rejectSelection", { requestId });
@@ -141,15 +144,6 @@ export async function runAgent(
       }
       throw error;
     }
-    const baseImageCount = images.length;
-    images.push(...(saved?.extraImages || []));
-    files["current.html"] = saved?.current ?? html;
-    images.forEach((data, index) => {
-      files["xuye-asset-" + (index + 1)] = Buffer.from(
-        data.slice(data.indexOf(",") + 1),
-        "base64",
-      );
-    });
     const catalog = discoverSkills();
     const priorSkills = (session?.messages || [])
       .slice(0, req.editIndex ?? session?.messages?.length)
@@ -162,6 +156,7 @@ export async function runAgent(
     const priorTurn = continuing && agentHistory(storeDoc, storeChat).turns.findLast(turn => turn.requestId === requestId);
     meter = requestTokenMeter(progress, priorTurn?.tokenUsage);
     const { models, deepseek } = runtimeModels(p, session.contextWindow, meter);
+    const model = models.getModel("workspace", p.model);
     const references = await prepareReferences(
       docs,
       [
@@ -180,62 +175,33 @@ export async function runAgent(
               .map((r) => ({ ...r, historyOnly: true })),
           ),
       ],
-      files, scope, models.getModel("workspace", p.model),
+      files, scope, model, images,
     );
-    function restoreImages(s) {
-      return s
-        .replace(/xuye-asset-(\d+)/g, (m, i) => images[i - 1] || m)
-        .replace(
-          /xuye-ref-[a-f0-9]{20}-\d+\.[a-z0-9.+-]+/gi,
-          (name) => references.assets.get(name) || name,
-        );
-    }
-    function sameHtml(left, right) {
-      return left === right || (typeof right === "string" && (images.length > 0 || references.assets.size > 0) &&
-        restoreImages(left) === restoreImages(right));
-    }
-    if (saved && sameHtml(files["current.html"], html)) files["current.html"] = html;
-    const { env, inputs, mountSkills, writeSnapshot } = await taskEnvironment(
-      stage,
-      files,
-      skillSet,
-      !!saved,
-    );
-    if (saved) await writeSnapshot("current.html", files["current.html"]);
+    const { env, inputs, mountSkills } = await taskEnvironment(stage, files, skillSet, !!saved);
     network = await openTaskNetwork(stage, req.externalApi);
     const toolCalls = continuing
       ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
       : [];
     const canvas = boardType(doc.type),
       drawing = { patch: saved?.drawing };
-    async function writeCurrent(value) {
-      const count = images.length;
-      if (scope) scope.read(value);
-      const masked = maskImages(value, [...images]);
-      for (let i = count; i < masked.images.length; i++)
-        await writeSnapshot(
-          "xuye-asset-" + (i + 1),
-          Buffer.from(masked.images[i].split(",")[1], "base64"),
-        );
-      await writeSnapshot("current.html", masked.html);
-      for (let i = count; i < masked.images.length; i++) images.push(masked.images[i]);
-      files["current.html"] = masked.html;
-    }
     const workspace = onlineWorkspace(
       docs,
       ownerId,
       {
         baseHtml: html,
         read: () => ({
-          html: files["current.html"],
+          html: currentHtml,
           ...(canvas && { scene: doc.scene, drawing: drawing.patch }),
         }),
         writeDrawing: (patch) => {
           drawing.patch = patch;
         },
-        write: writeCurrent,
+        write(value) {
+          if (scope) scope.read(images.projectHtml(value));
+          currentHtml = value;
+        },
       },
-      { entries: saved?.entries, changes: saved?.changes, sameHtml },
+      { entries: saved?.entries, changes: saved?.changes, images },
     );
     const hasFiles = () =>
       workspace.entries.length > 0 || workspace.changes.length > 0;
@@ -245,7 +211,7 @@ export async function runAgent(
       externalApi: req.externalApi ? seal(JSON.stringify(req.externalApi)) : undefined,
       baseHtml: doc.html || "", baseScene: canvas ? doc.scene : undefined,
     }, () => ({
-      current: files["current.html"], extraImages: images.slice(baseImageCount),
+      current: currentHtml,
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch,
       skills: [...skillSet.active], fragments: answerFragments,
     }));
@@ -266,13 +232,8 @@ export async function runAgent(
     });
     const taskTools = createAgentTools({
       workspace,
-      currentMessages: async () => {
-        const { entries, contributions } = await root.context(ctx);
-        const userEntry = submittedUserEntry(identity, requestId);
-        const start = entries.findIndex(entry => entry.id === userEntry);
-        return start < 0 ? [] : contributions.slice(start + 1).flat();
-      },
-      restoreImages,
+      imageTool: images.readTool(workspace, model),
+      restoreImages: images.restoreHtml,
       scope,
       skillSet,
       mountSkills,
@@ -310,7 +271,7 @@ export async function runAgent(
             ))) &&
         !hasFiles() &&
         !drawing.patch &&
-        files["current.html"] === html &&
+        currentHtml === html &&
         !message?.content?.some(
           (v) =>
             v.type === "text" &&
@@ -356,7 +317,7 @@ export async function runAgent(
               correctionCount++;
               progress?.({ label: "正在核对工具结果并修正" });
               return {
-                continue: scope ? "核对工具结果。答疑直接回答，修改用 edit_online_file({content}) 替换宿主绑定的选区，保留选区内标签。" : correctToolResult,
+                continue: scope ? "核对工具结果。答疑直接回答，修改用 edit_online_file({id,content}) 替换宿主绑定的选区，保留选区内标签。" : correctToolResult,
               };
             }
           },
@@ -406,15 +367,19 @@ export async function runAgent(
       await mountSkills();
     }
     await root.configure(config, ctx);
+    const currentPictures = [];
+    const promptHtml = images.projectHtml(currentHtml, (_id, url) => {
+      if (currentPictures.length < 4) currentPictures.push(url);
+    });
     const content = agentInput({
       canvas,
       doc,
       docs,
-      html: files["current.html"],
+      html: promptHtml,
       req,
       references,
       skillContext,
-      images,
+      images: currentPictures,
     });
     async function observeSubmission(submission) {
       const abort = () => {
@@ -607,13 +572,13 @@ export async function runAgent(
       const emptyResult =
         !hasFiles() &&
         !drawing.patch &&
-        files["current.html"] === html &&
+        currentHtml === html &&
         (!answerText(modelReply) || (canvas && attemptedDrawing()));
       if (!cut && !emptyResult) break;
       const prose =
         !canvas &&
         !hasFiles() &&
-        files["current.html"] === html &&
+        currentHtml === html &&
         cut &&
         answerText(modelReply) &&
         !modelReply.content.some((v) => v.type === "toolCall");
@@ -622,7 +587,7 @@ export async function runAgent(
           JSON.stringify([
             workspace.entries,
             workspace.changes,
-            files["current.html"],
+            currentHtml,
             drawing.patch,
           ]),
         )
@@ -703,7 +668,7 @@ export async function runAgent(
     if (
       !canvas &&
       !hasFiles() &&
-      files["current.html"] === html &&
+      currentHtml === html &&
       (!text || modelReply?.stopReason === "length")
     )
       fault("模型输出中断，本轮未写入文档，也没有完整答复。请重新发送。", 502);
@@ -722,12 +687,8 @@ export async function runAgent(
       answer,
       userEntry: submittedUserEntry(identity, requestId),
       ...(hasFiles() && {
-        workspaceFiles: workspace.entries.map((f) =>
-          typeof f.html === "string" ? { ...f, html: restoreImages(f.html) } : f,
-        ),
-        workspaceChanges: workspace.changes.map((f) =>
-          typeof f.html === "string" ? { ...f, html: restoreImages(f.html) } : f,
-        ),
+        workspaceFiles: workspace.entries,
+        workspaceChanges: workspace.changes,
       }),
       conversationId: root.id,
       answerEntry: receipt?.id ?? settled.answer,
@@ -742,8 +703,8 @@ export async function runAgent(
       }),
       toolCalls,
       proposed:
-        files["current.html"] !== html ? restoreImages(files["current.html"]) : null,
-      ...(files["current.html"] !== html && { base: doc.html || "" }),
+        currentHtml !== html ? currentHtml : null,
+      ...(currentHtml !== html && { base: doc.html || "" }),
     };
     // A lost HTTP response can be retrieved by request ID without re-executing the model.
     await root.commit(async tx => {

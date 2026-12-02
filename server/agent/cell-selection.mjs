@@ -51,13 +51,14 @@ export function cellSelectionScope(ref, source) {
     if (result.gaps.some((s,i) => s !== base.gaps[i])) mismatch();
     return result;
   }
-  const fragment = JSON.stringify(base.entries.map(({node,address,header}) => ({
+  const serialize = entries => JSON.stringify(entries.map(({node,address,header}) => ({
     cell: address, header, text: cellText(node),
     align: node.attrs.find(a => a.name === "style")?.value.match(/(?:^|;)\s*text-align\s*:\s*(left|center|right)/i)?.[1] ||
       node.attrs.find(a => a.name === "align")?.value || "left",
   })));
   return {
-    fileId: ref.id, fragment, cells: true, read: current,
+    fileId: ref.id, fragment: serialize(base.entries), cells: true,
+    read: html => serialize(current(html).entries),
     replace(html, content) {
       const { entries, gaps } = current(html);
       let changes;

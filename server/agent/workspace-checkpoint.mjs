@@ -35,7 +35,37 @@ export async function readWorkspaceCheckpoint(stage, identity, run) {
   const read = async file => JSON.parse(await fs.readFile(path.join(stage, file), "utf8"));
   const baseline = await read(run.snapshot);
   const file = committedSnapshot(identity, run);
-  return file === run.snapshot ? baseline : { ...baseline, ...await read(file) };
+  const draft = file === run.snapshot ? baseline : await read(file);
+  const state = { ...baseline, ...draft };
+  if (Array.isArray(draft.extraImages)) await restoreMountedDraft(stage, state);
+  return state;
+}
+
+// A paused run from before ID-based reads can still reference its original image files.
+// Keep reference bytes outside Pi's mounts so reopening the same durable snapshot is safe.
+async function restoreMountedDraft(stage, state) {
+  const sources = new Map();
+  const current = [...state.baseHtml.matchAll(/data:image\/[\w.+-]+;base64,[a-z\d+/=]+/gi)].map(m => m[0]);
+  current.concat(state.extraImages).forEach((url, i) => sources.set("xuye-asset-" + (i + 1), url));
+  const mirror = /^(?:current\.html|selection-target\.html|selection-\d+\.txt|xuye-asset-\d+|xuye-ref-[a-f0-9]{20}-\d+\.[\w.+-]+)$/;
+  for (const dir of ["inputs", "work"]) {
+    const root = path.join(stage, dir);
+    for (const name of await fs.readdir(root)) {
+      if (!mirror.test(name)) continue;
+      if (dir === "inputs" && name.startsWith("xuye-ref-")) await fs.rename(path.join(root, name), path.join(stage, name));
+      else await fs.unlink(path.join(root, name));
+    }
+  }
+  for (const name of await fs.readdir(stage)) {
+    if (!name.startsWith("xuye-ref-") || !mirror.test(name)) continue;
+    const bytes = await fs.readFile(path.join(stage, name));
+    sources.set(name, "data:image/" + name.slice(name.lastIndexOf(".") + 1) + ";base64," + bytes.toString("base64"));
+  }
+  const restore = value => value.replace(/xuye-asset-\d+|xuye-ref-[a-f0-9]{20}-\d+\.[a-z0-9.+-]+/gi, id => sources.get(id) ?? id);
+  state.current = restore(state.current);
+  for (const file of [...state.entries, ...state.changes]) {
+    if (typeof file.html === "string") file.html = restore(file.html);
+  }
 }
 
 export function committedSnapshot(identity, run) {

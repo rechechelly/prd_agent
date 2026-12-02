@@ -106,11 +106,5 @@ export async function taskEnvironment(stage, files, skills, resumed = false) {
     }
   }
   await mountSkills();
-  async function writeSnapshot(name, data) {
-    // Stage outside the shell-writable directory and atomically replace its entry.
-    const temp = path.join(inputs, ".snapshot");
-    await fs.writeFile(temp, data);
-    await fs.rename(temp, path.join(work, name));
-  }
-  return { env, inputs, mountSkills, writeSnapshot };
+  return { env, inputs, mountSkills };
 }

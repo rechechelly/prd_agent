@@ -14,14 +14,14 @@ export async function api(path, body, signal) {
           body: JSON.stringify(body),
         },
   );
-  const data = await res.json();
   if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== "login") location.reload();
-    throw Object.assign(new Error(data.error || "请求失败"), {
+    throw Object.assign(new Error(data?.error || "请求失败（HTTP " + res.status + "）"), {
       status: res.status,
     });
   }
-  return data;
+  return res.json();
 }
 export async function streamChat(body, controller, onProgress) {
   const { signal } = controller;

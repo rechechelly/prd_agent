@@ -8,5 +8,6 @@ export function cellAddress(row, column) {
 
 export const tableCellLimit = 1800;
 export const tableTextLimit = 18000;
+export const tableCellTextLimit = 1000;
 
 export const completionTableLimit = 3;

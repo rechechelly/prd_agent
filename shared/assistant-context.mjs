@@ -25,9 +25,9 @@ export function resolveFile(docs, ref) {
   return {
     title:
       (doc?.title || output.title) +
-      " / v" +
+      " · v" +
       output.version +
-      " / " +
+      " · " +
       fileLabel(output, ref.file),
     content: output[ref.file],
     type: fileLabels[ref.file],

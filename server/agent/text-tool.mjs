@@ -6,13 +6,14 @@ export const toolReply = (text, isError = false) => ({
 });
 
 // Keep text and JSON results in Pi's text output format, including recoverable errors.
-export function defineTextTool({ execute, resultControl, ...definition }) {
+export function defineTextTool({ execute, resultControl, resultOutput, ...definition }) {
   return defineTool({
     ...definition,
     async execute(...args) {
       try {
         const value = await execute(...args);
-        const result = toolReply(typeof value === "string" ? value : JSON.stringify(value));
+        const result = resultOutput ? { output: resultOutput(value) } :
+          toolReply(typeof value === "string" ? value : JSON.stringify(value));
         const control = resultControl?.(args[0]);
         return control ? { ...result, control } : result;
       } catch (error) {

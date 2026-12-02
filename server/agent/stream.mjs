@@ -50,7 +50,8 @@ export function toolProgress(calls, progress) {
     let event = active.get(taskId);
     if (!event) {
       event = { taskId, name: call.name, at: Date.now(), status: "running" };
-      if (typeof call.arguments?.path === "string") event.path = diagnostic(call.arguments.path);
+      if (["read", "write", "edit"].includes(call.name) && typeof call.arguments?.path === "string")
+        event.path = diagnostic(call.arguments.path);
       active.set(taskId, event);
       calls.push(event);
     }
