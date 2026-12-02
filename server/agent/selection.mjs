@@ -4,8 +4,7 @@ import { fault } from "../storage.mjs";
 import { maskImages } from "../workspace/online-images.mjs";
 import { editOnlineFileBody } from "../../shared/online-file-edit.mjs";
 
-// Boundaries are immutable during one submission. A changed or stale range must never
-// fall back to searching the file for the same words.
+// Bind a selection to the exact document revision the user saw.
 export function selectionScope(refs, ownerId, doc) {
   const ranges = (refs || []).filter(ref => ref?.kind === "range");
   if (!ranges.length) return;

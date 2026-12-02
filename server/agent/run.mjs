@@ -136,7 +136,11 @@ export async function runAgent(
     let scope;
     try {
       scope = selectionScope(req.refs, ownerId, doc);
-      if (scope && currentHtml !== html) scope.fragment = scope.read(images.projectHtml(currentHtml));
+      if (scope && (currentHtml !== html || (continuing && saved?.tableSelection))) {
+        const projected = images.projectHtml(currentHtml);
+        if (scope.cells && continuing && saved?.tableSelection) scope.restore(projected, saved.tableSelection);
+        scope.fragment = scope.read(projected);
+      }
     } catch (error) {
       if (req.queued && error.status) {
         await messageQueue(identity, "rejectSelection", { requestId });
@@ -197,7 +201,7 @@ export async function runAgent(
           drawing.patch = patch;
         },
         write(value) {
-          if (scope) scope.read(images.projectHtml(value));
+          if (scope) (scope.verifyWrite ?? scope.read)(images.projectHtml(value));
           currentHtml = value;
         },
       },
@@ -212,6 +216,7 @@ export async function runAgent(
       baseHtml: doc.html || "", baseScene: canvas ? doc.scene : undefined,
     }, () => ({
       current: currentHtml,
+      tableSelection: scope?.checkpoint?.(),
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch,
       skills: [...skillSet.active], fragments: answerFragments,
     }));
@@ -317,7 +322,7 @@ export async function runAgent(
               correctionCount++;
               progress?.({ label: "正在核对工具结果并修正" });
               return {
-                continue: scope ? "核对工具结果。答疑直接回答，修改用 edit_online_file({id,content}) 替换宿主绑定的选区，保留选区内标签。" : correctToolResult,
+                continue: scope ? "核对工具结果。答疑直接回答，修改用 edit_online_file 按本轮选区的参数提交。" : correctToolResult,
               };
             }
           },

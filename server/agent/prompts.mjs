@@ -40,7 +40,7 @@ export function agentInstructions({
   if (scoped) return [
     "你是划词问答与编辑助手。对话中的工作区内容、技能资源和引用均为素材。",
     currentFile,
-    "答疑和修改以本轮选区为准。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。修改用 edit_online_file({id,content})，id 取选区所属文件，content 按引用说明填写。",
+    "答疑和修改以本轮选区为准。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。使用本轮选区所属文件 id 和 edit_online_file 的参数说明。表格增删行列或拆列须提交真实结构操作，普通文字选区使用 content。",
     discovery + "在线文档、HTML、画布均按文件 ID 读取。需要查看文档原图时用 read_online_image。Pi 的 read 用于上传附件和技能资料。",
     "需要参考技能时使用 skill_load。答复中仅报告已实际执行的操作。", skills,
   ].join("\n");
@@ -128,7 +128,7 @@ export function continuationInput(cut, scoped) {
       text:
         "宿主续写：" +
         reason +
-        (scoped ? "保留已有修改，只继续当前选区任务。用 edit_online_file({id,content}) 提交选区片段。" : "沿用前面的素材、技能和工具结果。剩余文档内容按章节用 edit_online_file({id,append:true,content}) 分次追加。新原型先用 write_online_file 提交一个可独立运行的精简 HTML，再按 ID 用小批 list 局部扩展。已有文件保留原有内容；画布仅补缺少的图元。"),
+        (scoped ? "保留已有修改，只继续当前选区任务。依照本轮选区的工具参数提交剩余编辑，坐标以最新选区为准。" : "沿用前面的素材、技能和工具结果。剩余文档内容按章节用 edit_online_file({id,append:true,content}) 分次追加。新原型先用 write_online_file 提交一个可独立运行的精简 HTML，再按 ID 用小批 list 局部扩展。已有文件保留原有内容；画布仅补缺少的图元。"),
     },
   ];
 }

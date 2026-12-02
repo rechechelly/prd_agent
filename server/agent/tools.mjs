@@ -1,5 +1,6 @@
 import { defineTextTool } from "./text-tool.mjs";
-import { defineOnlineTool, onlineBatchTool } from "../workspace/batch-tool.mjs";
+import { onlineBatchTool } from "../workspace/batch-tool.mjs";
+import { selectionEditTool } from "./selection-tool.mjs";
 import { onlineFileTools } from "../workspace/file-tools.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
@@ -91,16 +92,6 @@ export function createAgentTools({
   const scopedTools = availableTools.filter(tool =>
     ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name)
   );
-  scopedTools.push(defineOnlineTool({
-    name: "edit_online_file",
-    description: scope.cells ? "按文件 id 修改所选单元格。content 传 JSON 数组字符串，每项为 {cell,text?,align?,calc?}，仅提交要改的格。计算可传 calc:{op,refs,unit?}，支持 sum、difference、product、quotient、average、value。refs 引用所选坐标、范围或数字常量。每项均读取提交前原值。text 为新文本，align 为 left、center 或 right。" : "按文件 id 替换本次划词选区。content 是完整的新选区片段。保留文档片段中的原有标签。HTML 源码选区按原样替换。",
-    parameters: obj({ id: str(), content: str() }),
-    addressHint: "请传本轮选区的文件 id 和 content。",
-    execute({ id, content }) {
-      if (id !== scope.fileId) throw Error("文件 id 与本轮选区不符，请使用本轮选区的 id");
-      const { html } = workspace.target(id);
-      return workspace.edit({ id, content: scope.replace(html, content), replace_all: true, base_version: contentVersion(html) });
-    },
-  }));
+  scopedTools.push(selectionEditTool(workspace, scope));
   return scopedTools;
 }

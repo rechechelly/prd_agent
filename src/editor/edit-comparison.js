@@ -1,6 +1,12 @@
 import { diffArrays } from "diff";
 import DOMPurify from "dompurify";
 
+// Keep the grid rectangular when a user accepts only part of a document proposal.
+function tableShape(table) {
+  return Array.from(table.rows, row => row.parentElement.localName + ":" +
+    Array.from(row.cells, cell => cell.rowSpan + "x" + cell.colSpan).join(",")).join(";");
+}
+
 // Apply the same ordered edit list to either the review surface or a clean document.
 export function planEdits(base, proposal) {
   const parse = (html) =>
@@ -85,6 +91,8 @@ export function planEdits(base, proposal) {
       !a.childNodes.length ||
       !b.childNodes.length
     )
+      return replacement([a], [b]);
+    if (a.localName === "table" && tableShape(a) !== tableShape(b))
       return replacement([a], [b]);
     const children = align(a, b);
     return (parent, choice) => {
