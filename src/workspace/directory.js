@@ -56,7 +56,7 @@ function insert(items, item, target, after) {
 }
 
 export function renderDirectory(options) {
-  const { folders, docs, closed, selectDoc, quoteFile, createChild, remove, moved, renamed, selected } = options;
+  const { folders, docs, view, selectDoc, quoteFile, createChild, remove, moved, renamed, selected } = options;
   const tree = $("tree");
   const label = $("sidebar").querySelector(".treelabel");
   const scroll = tree.scrollTop;
@@ -87,7 +87,7 @@ export function renderDirectory(options) {
     insert(peers, source, next.sibling, place === "after").forEach((entry, i) =>
       Object.assign(entry.item, { parent: next.parent, position: i }),
     );
-    if (next.parent) closed.delete(next.parent);
+    if (next.parent) view.set(next.parent, true);
     moved(source.key);
   }
   function acceptDrop(el, target) {
@@ -261,7 +261,7 @@ export function renderDirectory(options) {
     acceptDrop(item, entry);
   }
   function toggle(key) {
-    closed.has(key) ? closed.delete(key) : closed.add(key);
+    view.set(key, !view.expanded(key));
     renderDirectory(options);
     [...tree.querySelectorAll(".tree-row")]
       .find((row) => row.dataset.treeKey === key)
@@ -277,7 +277,7 @@ export function renderDirectory(options) {
         : item.type === "画布" ? "board"
         : item.type === "交互 HTML" ? "code" : "doc";
       const activate = () => {
-        if (container) closed.delete(key);
+        if (container) view.set(key, true);
         selectDoc(item);
       };
       row(
@@ -285,9 +285,9 @@ export function renderDirectory(options) {
         depth,
         glyph,
         activate,
-        hasChildren || container ? !closed.has(key) : undefined,
+        hasChildren || container ? view.expanded(key) : undefined,
       );
-      if (hasChildren && !closed.has(key)) branch(key, depth + 1);
+      if (hasChildren && view.expanded(key)) branch(key, depth + 1);
     }
   }
   branch("", 0);

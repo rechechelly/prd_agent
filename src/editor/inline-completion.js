@@ -57,7 +57,7 @@ function distantMaterial(doc, cursor) {
 async function requestCompletion(context, file, signal) {
   if (!online) return fallbackCompletion(context);
   try {
-    return await api("agent", {mode:"complete", format:"list", doc:file.id, title:file.title, ...context}, signal);
+    return await api("agent", {mode:"complete", format:"list", doc:file.id, title:file.title, ...context}, {signal});
   } catch (error) {
     if (signal.aborted || !(error instanceof TypeError || error instanceof SyntaxError ||
         error.status >= 500 || [408, 429].includes(error.status))) throw error;

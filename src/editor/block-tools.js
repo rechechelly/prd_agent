@@ -159,14 +159,15 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
         right,
       );
     }
-    place(removeTable, left - railSize - 4, table.top - railSize - 2);
-    removeTable.hidden = colRail.hidden;
+    tableCorner.hidden = colRail.hidden;
+    if (!tableCorner.hidden)
+      place(tableCorner, Math.max(bounds.left + 2, left - tableCorner.offsetWidth - 4), table.top - railSize - 2);
   }
   function setRailTable(table) {
     if (table === railTable) return;
     railObserver.disconnect();
     railTable = table;
-    rowRail.hidden = colRail.hidden = !table;
+    rowRail.hidden = colRail.hidden = tableCorner.hidden = !table;
     if (table) {
       railObserver.observe(table);
       railObserver.observe(table.parentElement);
@@ -178,6 +179,16 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
   );
   removeTable.className = "wholeTableDelete";
   removeTable.innerHTML = icon("trash");
+  const selectTable = button("选中全部单元格", "", () => {
+    const info = cellInfo(editor, railTable?.rows[0]?.cells[0]);
+    if (!info) return;
+    dismissAxis();
+    selectCells(info.start, info.map.map[0], info.map.map.at(-1));
+  });
+  selectTable.innerHTML = icon("table");
+  const tableCorner = document.createElement("div");
+  tableCorner.className = "tableCorner";
+  tableCorner.append(removeTable, selectTable);
   const trash = button("删除选区", "", deleteAxis);
   trash.innerHTML = icon("trash");
   trash.className = "axisDelete";
@@ -188,7 +199,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
     guide,
     handle,
     menu,
-    removeTable,
+    tableCorner,
     colRail,
     rowRail,
     col,
@@ -202,6 +213,12 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
     for (const selected of overlay.querySelectorAll('.axisHandle[aria-pressed="true"]'))
       selected.setAttribute("aria-pressed", "false");
   }
+  function selectCells(start, first, last) {
+    const selection = CellSelection.create(editor.state.doc, start + first, start + last);
+    editor.view.dispatch(editor.state.tr.setSelection(selection));
+    editor.view.focus();
+    return selection;
+  }
   function selectAxis(horizontal, index, extend) {
     const table = railTable;
     const info = cellInfo(editor, table?.rows[0]?.cells[0]);
@@ -209,15 +226,13 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
     const { map, start } = info;
     const anchor = extend && axis?.table === table && axis.horizontal === horizontal ? axis.anchor : index;
     const { from, to, first, last } = axisRange(map, horizontal, anchor, index);
-    const selection = CellSelection.create(editor.state.doc, start + first, start + last);
     dismissAxis();
+    const selection = selectCells(start, first, last);
     axis = {table, horizontal, anchor, head:index, from, to, selection};
     const rail = horizontal ? rowRail : colRail;
     for (let i = from; i <= to; i++) rail.children[i]?.setAttribute("aria-pressed", "true");
     trash.title = trash.ariaLabel = horizontal ? "删除选中行" : "删除选中列";
     trash.hidden = false;
-    editor.view.dispatch(editor.state.tr.setSelection(selection));
-    editor.view.focus();
   }
   function startAxisDrag(e, horizontal, index) {
     if (!e.isPrimary || e.button !== 0 || !railTable) return;
@@ -369,7 +384,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
     handle.textContent = styled ? "T" : "+";
     highlight.hidden = Boolean(c || styled);
     if (!c) positionLine();
-    removeTable.hidden = col.hidden = row.hidden = !c;
+    col.hidden = row.hidden = !c;
     setRailTable(c?.closest("table") || null);
     if (c && railTable) {
       const bounds = railTable.getBoundingClientRect();
@@ -377,7 +392,6 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
         tr = c.parentElement.getBoundingClientRect();
       const clip = railTable.parentElement.getBoundingClientRect();
       const left = Math.max(bounds.left, clip.left);
-      removeTable.hidden = colRail.hidden;
       const beforeCol = event && event.clientX < box.left + box.width / 2;
       const beforeRow = event && event.clientY < tr.top + tr.height / 2;
       col.dataset.cmd = beforeCol ? "addColumnBefore" : "addColumnAfter";
@@ -733,7 +747,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
       if (cell) return rowRail.children[cell.parentElement.rowIndex]?.focus();
       showMenu();
       menu.querySelector("button")?.focus();
-    } else if (e.key === "Escape" && axis) {
+    } else if (e.key === "Escape" && editor.state.selection instanceof CellSelection) {
       e.preventDefault();
       editor.view.dispatch(editor.state.tr.setSelection(Selection.near(editor.state.selection.$headCell)));
       clear();

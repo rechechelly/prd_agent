@@ -41,6 +41,7 @@ import { openGenerationLog } from "./workspace/generation-log";
 import { $, esc, icon, decorate, dialog, toast } from "./shared";
 import DOMPurify from "dompurify";
 import { installLayout } from "./workspace/layout";
+import { directoryView } from "./workspace/directory-view";
 import { installImageViewer } from "./workspace/image-viewer";
 import {
   api,
@@ -67,7 +68,7 @@ const date = new Intl.DateTimeFormat("zh-CN", {
   month: "long",
   day: "numeric",
 }).format(new Date());
-const closed = new Set(["research"]);
+let treeView;
 let doc,
   loadedDoc,
   page = "work",
@@ -390,13 +391,13 @@ function directory() {
   return directoryIndex(folders, docs);
 }
 function reveal(key) {
-  for (const entry of directory().ancestors(key)) closed.delete(entry.key);
+  for (const entry of directory().ancestors(key)) treeView.reveal(entry.key);
 }
 function tree() {
   renderDirectory({
     folders,
     docs,
-    closed,
+    view: treeView,
     selectDoc: openDoc,
     quoteFile(ref) {
       openAgent = true;
@@ -721,7 +722,7 @@ function create(parent = "") {
         parent,
         type: kind,
       };
-      reveal(parent);
+      if (parent) treeView.set(parent, true);
       if (kind !== "文件夹")
         item.html = kind === "交互 HTML" ? emptyHtml(item.title) : boardType(kind) ? "" : "<p></p>";
       prependDirectoryFiles(folders, docs, [item]);
@@ -1551,6 +1552,7 @@ async function setup() {
   decorate();
   const saved = await boot(snapshot, setModels, configureNavigation);
   const initial = saved || await exampleWorkspace();
+  treeView = directoryView(saved?.directoryExpansion, tree);
   folders.push(...initial.folders);
   docs.push(...initial.docs);
   chats.push(...initial.chats || []);

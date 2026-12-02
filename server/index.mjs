@@ -21,6 +21,7 @@ import {
 import { imageAttachment, importFeishuImage, uploadAttachment } from "./attachments/attachments.mjs";
 import http from "node:http";
 import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
+import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
 import { db, session, login, fault, transaction, setting } from "./storage.mjs";
 import {
@@ -116,6 +117,7 @@ async function saveWorkspace(input) {
   const removed = state.data?.chats.filter(s => !kept.has(s.id)) || [];
   if (removed.some(isSessionRunning)) fault("请先暂停正在运行的会话再删除", 409);
   const changed = [];
+  const docs = filesOf(w), previousFiles = filesOf(state.data);
   const revision = transaction(() => {
     const previous = state.revision;
     for (const file of w.docs) {
@@ -130,17 +132,13 @@ async function saveWorkspace(input) {
     }
     replaceWorkspace(previous + 1, w);
     const find = (id, version) => commentTarget(w, id, version);
-    updateFileShares(
-      filesOf(state.data),
-      filesOf(w),
-      changed,
-    );
-    acknowledgeDeliveries(filesOf(w));
+    pruneDirectoryExpansion(previousFiles, docs);
+    updateFileShares(previousFiles, docs, changed);
+    acknowledgeDeliveries(docs);
     pruneComments(find);
     return previous + 1;
   });
   invalidateWorkspace();
-  const docs = filesOf(w);
   changed.forEach(key => notifyShare(key, docs));
   const stores = new Set(w.chats.map(sessionStore));
   await Promise.all(removed.map(sessionStore).filter(path => !stores.has(path)).map(removeTranscript));
@@ -275,6 +273,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/workspace/file" && method === "GET")
       return send(res, { ...fileDetail(workspace(), url.searchParams.get("id")), revision: workspaceRow().revision });
+    if (p === "/api/workspace/directory") {
+      if (method === "GET") return send(res, directoryExpansion());
+      setDirectoryExpansion(await body(req), filesOf(workspace()));
+      return send(res, { ok: true });
+    }
     if (p === "/api/prd-comments" || p === "/api/prd-comments/events") {
       const id = url.searchParams.get("doc"),
         version = Number(url.searchParams.get("version"));

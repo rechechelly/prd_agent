@@ -6,6 +6,7 @@ import { DEFAULT_CONTEXT_WINDOW, isContextWindow, relatedFiles } from "../../sha
 import { forkSession } from "../agent/branches.mjs";
 import { removeTranscript } from "../agent/queue.mjs";
 import { chatStorageId, sessionStore } from "../agent/history.mjs";
+import { directoryExpansion } from "./directory-view.mjs";
 
 export const filesOf = w => [...(w?.docs || []), ...(w?.folders || [])];
 let cached;
@@ -49,7 +50,7 @@ export const fileSummary = ({ id, key, title, type, parent, position, origin }) 
   ({ id, key, title, type, parent, position, origin, deferred: true });
 export function workspaceIndex(data) {
   if (!data) return null;
-  return { completionEnabled: data.completionEnabled, docs: data.docs.map(fileSummary),
+  return { directoryExpansion: directoryExpansion(), completionEnabled: data.completionEnabled, docs: data.docs.map(fileSummary),
     folders: data.folders.map(fileSummary), chats: data.chats.map(s =>
       ({ id: s.id, fileIds: relatedFiles(s), updatedAt: s.updatedAt, lastAskedAt: s.lastAskedAt, deferred: true })) };
 }

@@ -2,13 +2,13 @@ import { packWorkspace } from "./workspace/save-records";
 import { $, toast } from "./shared";
 export const online =
   location.protocol === "http:" || location.protocol === "https:";
-export async function api(path, body, signal) {
+export async function api(path, body, options) {
   const res = await fetch(
     "./api/" + path,
     body === undefined
       ? {}
       : {
-          signal,
+          ...options,
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body),

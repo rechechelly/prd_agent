@@ -262,5 +262,7 @@
 .selectingBlocks, .selectingBlocks * { user-select:none !important; cursor:crosshair; }
 .blockMarquee { position:fixed; pointer-events:none; z-index:21; border:1px solid #4374ed; background:#507dea20; }
 .tiptap > .marqueeSelected { outline:1px solid #7799f4; background-color:#587ef224; }
-.wholeTableDelete { position:fixed; padding:3px; border:1px solid #dadde5; border-radius:5px; background:white; color:#727689; }
-.wholeTableDelete:hover { color:#b5364b; background:#fff3f3; }
+.tableCorner { position:fixed; z-index:1; display:flex; gap:2px; pointer-events:auto; }
+.tableCorner button { padding:3px; border:1px solid #dadde5; border-radius:5px; background:white; color:#727689; }
+.tableCorner button:hover { color:#504197; background:#eeeafa; }
+.tableCorner .wholeTableDelete:hover { color:#b5364b; background:#fff3f3; }
