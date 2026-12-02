@@ -9,7 +9,6 @@ import { boardType, onlineFileTypes } from "../shared/workspace-files.mjs";
 import { markdownInsertion } from "./editor/completion-range";
 import { installSourceEditor } from "./workspace/source-editor";
 import { emptyHtml, sourceEdits } from "./workspace/html-source";
-import { embedStoredFeishuImages } from "./editor/document-image";
 import { createDocumentEditor } from "./editor/document-editor";
 import { sceneVersion } from "../shared/canvas-model.mjs";
 import { relatedFiles, targetsFile } from "../shared/chat-sessions.mjs";
@@ -683,7 +682,6 @@ async function openDoc(d, replace = false) {
   $("docType").textContent = d.type;
   $("date").textContent = date;
   show("work");
-  if (switching) void embedStoredFeishuImages(editor, () => attempt === navigation && doc === d && page === "work");
   openDiscussion(d, editor.view.dom, () => {
     previewOriginal = true;
     reviewDraft();

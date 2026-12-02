@@ -1,24 +1,112 @@
 import { $ } from "../shared";
 
+function downloadName(image, mime) {
+  const url = new URL(image.src);
+  let name = image.alt;
+  if (!name && ["http:", "https:", "file:"].includes(url.protocol)) {
+    const basename = url.pathname.split("/").pop();
+    try { name = decodeURIComponent(basename); } catch { name = basename; }
+  }
+  name = (name || "图片").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 180) || "图片";
+  const extension = mime.split(/[;+]/)[0].split("/")[1];
+  return /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|ico|tiff?)$/i.test(name) || !extension
+    ? name : name + "." + (extension === "jpeg" ? "jpg" : extension);
+}
+
 export function installImageViewer() {
   const dialog = $("imageViewer");
-  const preview = dialog.querySelector("img");
-  const size = $("imageSize");
-  size.onclick = () => {
-    const original = dialog.classList.toggle("originalSize");
-    size.textContent = original ? "适应窗口" : "原始尺寸";
+  const viewport = dialog.querySelector(".imageViewport");
+  const stage = dialog.querySelector(".imageStage");
+  const preview = stage.querySelector("img");
+  const smaller = $("imageZoomOut"), larger = $("imageZoomIn"), size = $("imageSize");
+  const rotate = $("imageRotate"), download = $("imageDownload"), status = $("imageDownloadStatus");
+  let zoom = null, turns = 0, scale = 1, minimum = 0.1, pending;
+
+  function render(centerX = 0.5, centerY = 0.5) {
+    if (!dialog.open) return;
+    const width = preview.naturalWidth, height = preview.naturalHeight;
+    const ready = preview.complete && width > 0 && height > 0;
+    const sideways = turns % 2 !== 0;
+    const w = sideways ? height : width, h = sideways ? width : height;
+    const fit = ready ? Math.min(1, viewport.offsetWidth / w, viewport.offsetHeight / h) : 1;
+    minimum = Math.min(0.1, fit / 2);
+    scale = zoom ?? fit;
+    stage.style.width = w * scale + "px";
+    stage.style.height = h * scale + "px";
+    preview.style.width = width * scale + "px";
+    preview.style.height = height * scale + "px";
+    preview.style.transform = "translate(-50%, -50%) rotate(" + (-turns * 90) + "deg)";
+    viewport.scrollLeft = centerX * w * scale - viewport.clientWidth / 2;
+    viewport.scrollTop = centerY * h * scale - viewport.clientHeight / 2;
+    $("imageScale").value = ready ? Number((scale * 100).toFixed(scale < 0.01 ? 1 : 0)) + "%" : "—";
+    smaller.disabled = !ready || scale <= minimum;
+    larger.disabled = !ready || scale >= 8;
+    rotate.disabled = size.disabled = !ready;
+    const original = zoom === 1;
+    size.textContent = original ? "适应" : "1:1";
+    size.title = size.ariaLabel = original ? "适应窗口" : "原始尺寸";
+  }
+
+  // Anchor the viewport on the same part of the image when its bounds change.
+  function adjust(nextZoom, rotating = false) {
+    const x = stage.offsetWidth > viewport.clientWidth ? (viewport.scrollLeft + viewport.clientWidth / 2) / stage.offsetWidth : 0.5;
+    const y = stage.offsetHeight > viewport.clientHeight ? (viewport.scrollTop + viewport.clientHeight / 2) / stage.offsetHeight : 0.5;
+    zoom = nextZoom;
+    if (rotating) turns = (turns + 1) % 4;
+    render(rotating ? y : x, rotating ? 1 - x : y);
+  }
+
+  smaller.onclick = () => adjust(Math.max(minimum, scale / 1.25));
+  larger.onclick = () => adjust(Math.min(8, scale * 1.25));
+  size.onclick = () => adjust(zoom === 1 ? null : 1);
+  rotate.onclick = () => adjust(zoom, true);
+  preview.onload = preview.onerror = () => render();
+  new ResizeObserver(() => { if (zoom === null) render(); }).observe(viewport, { box: "border-box" });
+
+  download.onclick = async () => {
+    const request = pending = new AbortController();
+    download.disabled = true;
+    status.hidden = true;
+    try {
+      const response = await fetch(preview.src, { signal: request.signal });
+      if (!response.ok) throw Error();
+      const blob = await response.blob();
+      request.signal.throwIfAborted();
+      if (!blob.type.startsWith("image/")) throw Error();
+      const link = document.createElement("a");
+      link.download = downloadName(preview, blob.type);
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      if (!request.signal.aborted) {
+        status.textContent = "下载失败，可在图片上点右键另存原图。";
+        status.hidden = false;
+      }
+    } finally {
+      if (pending === request) {
+        pending = undefined;
+        download.disabled = false;
+      }
+    }
   };
   $("closeImage").onclick = () => dialog.close();
   dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    pending?.abort();
     preview.removeAttribute("src");
-    dialog.classList.remove("originalSize");
-    size.textContent = "原始尺寸";
   });
 
   function open(image) {
+    pending?.abort();
+    status.hidden = true;
+    zoom = null;
+    turns = 0;
+    preview.alt = image.alt || "";
     preview.src = image.currentSrc || image.src;
-    preview.alt = image.alt || "文档图片";
     dialog.showModal();
+    download.disabled = false;
+    render();
   }
   $("paper").addEventListener("click", event => {
     if (!(event.target instanceof HTMLImageElement) || !event.target.closest(".tiptap") ||

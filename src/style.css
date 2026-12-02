@@ -175,20 +175,11 @@ header {
   padding: 0 22px;
   gap: 12px;
 }
-.crumb {
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.headActions,
 .actions {
   display: flex;
   gap: 8px;
   align-items: center;
 }
-.headActions button,
 .actions button,
 .primary,
 .outline {
@@ -208,10 +199,6 @@ button.primary:hover,
 .actions button:not(.primary) {
   border: 1px solid var(--line);
   background: white;
-}
-.headActions svg {
-  width: 16px;
-  height: 16px;
 }
 #work {
   flex: 1;
@@ -725,24 +712,43 @@ dialog::backdrop {
   width: min(94vw, 1600px);
   height: 90dvh;
   padding: 0;
+  overflow: hidden;
   background: #202127;
   color: white;
 }
-#imageViewer[open] {
-  display: flex;
-  flex-direction: column;
-}
+#imageViewer[open] { display: flex; flex-direction: column; }
 #imageViewer::backdrop { background: rgb(14 15 20 / 78%); }
-#imageViewer header {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 8px 12px;
+.imageViewport { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.imageStage { position: relative; flex: none; margin: auto; overflow: clip; }
+.imageStage img { position: absolute; top: 50%; left: 50%; max-width: none; }
+#imageViewer button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 4px 7px;
+  color: inherit;
 }
-#imageViewer button { color: inherit; background: #393b44; }
-.imageViewport { flex: 1; min-height: 0; overflow: auto; }
-.imageViewport img { display: block; width: 100%; height: 100%; object-fit: contain; }
-#imageViewer.originalSize img { width: auto; height: auto; max-width: none; margin: 0 auto; }
+#imageViewer button:hover:enabled { background: #56575d; }
+#imageViewer button:disabled { opacity: .35; cursor: default; }
+#imageViewer button:focus-visible { outline-color: #b9b0ff; outline-offset: -2px; }
+#closeImage { position: absolute; z-index: 1; top: 8px; right: 8px; background: #38393fe8; }
+.imageControls {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
+  gap: 2px;
+  padding: 4px;
+  margin: 6px 0 8px;
+  border-radius: 9px;
+  background: #38393f;
+}
+#imageScale { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
+#imageSize { font-size: 12px; }
+#imageDownloadStatus { text-align: center; padding: 0 8px 8px; }
 #paper .tiptap img, .imageThumbButton { cursor: zoom-in; }
 dialog h2 {
   margin: 0 0 16px;
@@ -806,9 +812,6 @@ dialog textarea {
   header {
     padding: 0 10px;
   }
-  .crumb {
-    flex: 1;
-  }
   #agent {
     position: absolute;
     right: 0;
@@ -834,10 +837,6 @@ dialog textarea {
   }
   #paper {
     padding: 24px 19px;
-  }
-  .headActions button {
-    font-size: 12px;
-    padding: 6px;
   }
 }
 
@@ -873,15 +872,13 @@ dialog textarea {
 #agent {
   flex: none;
 }
-#changeBar,
-#shareInfo {
+#changeBar {
   background: #f0edf9;
   padding: 10px;
   border-radius: 7px;
   margin: 9px 0;
 }
-#changeBar button,
-#shareInfo button {
+#changeBar button {
   border: 1px solid #ccc5df;
   margin: 3px;
 }
@@ -918,22 +915,6 @@ dialog textarea {
 }
 #layout.resizing iframe {
   pointer-events: none;
-}
-#shareInfo {
-  margin: 0 18px 8px;
-  max-height: 190px;
-  overflow: auto;
-}
-#shareInfo p {
-  margin: 5px 0;
-  white-space: pre-wrap;
-}
-#shareInfo input {
-  width: min(60%, 520px);
-}
-#testStatus {
-  color: #65549c;
-  overflow-wrap: anywhere;
 }
 .pagehead .actions {
   flex-wrap: wrap;
@@ -1335,30 +1316,6 @@ button.danger:hover {
   border: 1px solid #c8c4d6;
   border-radius: 5px;
   padding: 3px 8px;
-}
-#fileActions {
-  position: relative;
-}
-#fileActions summary {
-  cursor: pointer;
-  list-style: none;
-  padding: 3px 8px;
-  font-weight: 700;
-}
-#fileActions div {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 6;
-  display: grid;
-  background: white;
-  border: 1px solid var(--line);
-  padding: 4px;
-  min-width: 140px;
-  border-radius: 7px;
-}
-#fileActions:not([open]) div {
-  display: none;
 }
 #resultName {
   box-sizing: border-box;
