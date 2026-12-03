@@ -5,7 +5,7 @@ import "./prd-discussion.css";
 import "./public-review.css";
 
 const $ = id => document.getElementById(id);
-const view = $("view"), panel = $("publicDiscussion");
+const view = $("view"), source = $("source"), panel = $("publicDiscussion");
 const endpoint = "./api/public/" + document.querySelector("meta[name=public-token]").content;
 const openImage = installImageViewer();
 let item, part = "prd", version = 0, unbind;
@@ -42,11 +42,24 @@ function documentPage(content, part) {
   return "<!doctype html>" + parsed.documentElement.outerHTML;
 }
 
+function displayContent(raw) {
+  const content = item?.content ?? item?.[part] ?? "";
+  source.textContent = raw ? content : "";
+  source.hidden = !raw;
+  view.inert = raw;
+  $("renderMode").setAttribute("aria-pressed", String(!raw));
+  $("sourceMode").setAttribute("aria-pressed", String(raw));
+  if (raw || !item) return;
+  if (part !== "html") view.srcdoc = documentPage(content, part);
+  else if (view.getAttribute("srcdoc") !== content) view.srcdoc = content;
+}
+
 function show(nextPart) {
   releaseDocument();
   part = item.kind || nextPart;
   const single = Boolean(item.kind);
-  $("prd").parentElement.hidden = single;
+  $("parts").hidden = single;
+  $("htmlModes").hidden = part !== "html";
   panel.hidden = !single && part !== "prd";
   document.querySelector(".review").classList.toggle("singleFile", panel.hidden);
   const documentView = part === "prd" || part === "document";
@@ -60,8 +73,7 @@ function show(nextPart) {
       discussion.bind(doc, single ? null : () => show("html"));
     };
   }
-  const content = single ? item.content : item[part];
-  view.srcdoc = part === "html" ? content : documentPage(content, part);
+  displayContent(part === "html" && !source.hidden);
   for (const key of ["html","prd"]) $(key).classList.toggle("active", key === part);
 }
 
@@ -74,14 +86,16 @@ async function refresh() {
       releaseDocument();
       $("err").textContent = "分享链接不可用";
       view.removeAttribute("srcdoc");
+      item = null;
+      displayContent(false);
+      $("htmlModes").hidden = true;
       discussion.disable();
       discussion.draw([]);
-      item = null;
       if (response.status === 404) {
         stream.close();
         document.title = $("title").textContent = "分享链接不可用";
         document.querySelector(".review").hidden = true;
-        $("prd").parentElement.hidden = true;
+        $("parts").hidden = true;
       }
       return;
     }
@@ -99,6 +113,8 @@ async function refresh() {
 }
 
 for (const key of ["html","prd"]) $(key).onclick = () => { if (item) show(key); };
+$("renderMode").onclick = () => displayContent(false);
+$("sourceMode").onclick = () => displayContent(true);
 const stream = new EventSource(endpoint + "/events");
 stream.onopen = stream.onmessage = stream.onerror = refresh;
 refresh();

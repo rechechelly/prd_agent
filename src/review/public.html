@@ -8,9 +8,18 @@
   <style>/* APP_CSS */</style>
 </head>
 <body>
-  <header><h1 id="title">需求评审</h1><div><button id="prd" class="active">图文 PRD</button> <button id="html">交互原型</button></div></header>
+  <header>
+    <h1 id="title">需求评审</h1>
+    <div id="parts" hidden><button id="prd">图文 PRD</button> <button id="html">交互原型</button></div>
+    <div id="htmlModes" role="group" aria-label="HTML 查看模式" hidden>
+      <button id="renderMode">渲染模式</button> <button id="sourceMode">Raw Text</button>
+    </div>
+  </header>
   <main class="review">
-    <iframe id="view" title="公开交付物" sandbox="allow-scripts"></iframe>
+    <div class="artifact">
+      <iframe id="view" title="公开交付物" sandbox="allow-scripts"></iframe>
+      <pre id="source" role="region" tabindex="0" aria-label="HTML 源码" hidden></pre>
+    </div>
     <aside class="prd-discussion" id="publicDiscussion"></aside>
   </main>
   <p id="err" role="status"></p>

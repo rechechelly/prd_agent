@@ -3,12 +3,15 @@
 body { margin: 0; background: #f6f5fa; color: #302d3b; font: 15px/1.65 "PingFang SC",system-ui,sans-serif; }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; border: 1px solid #d5d1e0; border-radius: 7px; background: white; padding: 7px 13px; }
-button.active, button[type=submit] { background: #6654bf; color: white; }
+button.active, button[aria-pressed=true], button[type=submit] { background: #6654bf; color: white; }
 header { padding: 12px 20px; border-bottom: 1px solid #ddd; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: white; }
 h1 { font-size: 23px; margin: 0; }
 .review { display: grid; grid-template-columns: minmax(0,1fr) 300px; height: calc(100dvh - 67px); }
 .review.singleFile { display: block; }
+.artifact { position: relative; min-width: 0; height: 100%; }
 iframe { border: 0; width: 100%; height: 100%; background: white; }
+#view[inert] { visibility: hidden; }
+#source { position: absolute; inset: 0; margin: 0; overflow: auto; padding: 16px 20px; background: #fbfcff; color: #303747; font: 13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; tab-size: 2; }
 aside { border-left: 1px solid #ddd; }
 #err { color: #a52d37; }
 .sharedCellTools { position: fixed; z-index: 1; display: flex; gap: 2px; border: 1px solid #dce0e6; border-radius: 8px; padding: 4px; background: white; box-shadow: 0 3px 14px #18243c22; }
@@ -18,6 +21,6 @@ aside { border-left: 1px solid #ddd; }
 @media(max-width:760px) {
   header { flex-wrap: wrap; }
   .review { display: block; height: auto; }
-  iframe { height: 66dvh; }
-  .singleFile iframe { height: 100%; }
+  .artifact { height: 66dvh; }
+  .singleFile .artifact { height: calc(100dvh - 67px); }
 }
