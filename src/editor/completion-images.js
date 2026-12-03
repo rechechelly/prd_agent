@@ -46,12 +46,18 @@ export async function completionImages(view, cursor, tableSpans, signal) {
     if (node.type.name === "image") found.push({node, pos});
   });
   found.sort((a,b) => Math.abs(cursor-a.pos) - Math.abs(cursor-b.pos));
-  const sources = new Set(), images = [];
-  for (const {node,pos} of found) {
-    signal.throwIfAborted();
-    const src = node.attrs.src;
+  const sources = new Set(), nearest = [];
+  for (const item of found) {
+    const {src} = item.node.attrs;
     if (sources.has(src)) continue;
     sources.add(src);
+    nearest.push(item);
+    if (nearest.length === completionImageLimit) break;
+  }
+  if (!nearest.length) return;
+  return Promise.all(nearest.map(async ({node,pos}) => {
+    signal.throwIfAborted();
+    const src = node.attrs.src;
     const at = doc.resolve(pos);
     let location = pos < cursor ? "光标前" : "光标后";
     for (let d = at.depth; d >= 3; d--) {
@@ -65,8 +71,6 @@ export async function completionImages(view, cursor, tableSpans, signal) {
     const img = dom instanceof HTMLImageElement ? dom : dom?.querySelector("img");
     const url = img && await imageData(img, src);
     const available = url && inlineImage.test(url) && url.length <= completionImageChars;
-    images.push({location, alt:String(node.attrs.alt || "").slice(0,160), ...(available ? {url} : {unavailable:true})});
-    if (images.length === completionImageLimit) break;
-  }
-  return images.length ? images : undefined;
+    return {location, alt:String(node.attrs.alt || "").slice(0,160), ...(available ? {url} : {unavailable:true})};
+  }));
 }

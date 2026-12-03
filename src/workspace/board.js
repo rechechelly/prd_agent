@@ -251,15 +251,27 @@ export function proposedScene(scene = [], patch) {
   const original = new Map(live.map((e) => [e.id, e]));
   const remove = new Set(patch.remove);
   const changes = new Map(patch.elements.map((e) => [e.id, e]));
+  const reroute = new Set();
+  const moved = new Set(patch.elements.filter((item) => {
+    const old = original.get(item.id);
+    return old && ["x", "y", "width", "height"].some(
+      (key) => item[key] !== undefined && item[key] !== old[key],
+    );
+  }).map((item) => item.id));
   for (const e of live) {
     if (e.type !== "arrow") continue;
-    const ends = [e.startBinding?.elementId, e.endBinding?.elementId].filter(
-      Boolean,
-    );
-    if (ends.some((id) => remove.has(id)) && !changes.has(e.id))
+    const ends = [e.startBinding?.elementId, e.endBinding?.elementId];
+    const change = changes.get(e.id);
+    if (ends.some((id) => remove.has(id)) && !change)
       remove.add(e.id);
-    else if (ends.some((id) => changes.has(id)) && !changes.has(e.id))
-      changes.set(e.id, { id: e.id, type: e.type });
+    else if (
+      ends.some((id) => moved.has(id) || remove.has(id)) ||
+      moved.has(e.id) || change?.points ||
+      (change?.from !== undefined && (change.from !== ends[0] || change.to !== ends[1]))
+    ) {
+      reroute.add(e.id);
+      if (!change) changes.set(e.id, { id: e.id, type: e.type });
+    }
   }
   const stubs = new Map(),
     skeletons = [],
@@ -270,6 +282,8 @@ export function proposedScene(scene = [], patch) {
     const old = original.get(item.id),
       oldLabel = labels.get(item.id);
     const shape = {
+      ...old,
+      boundElements: [],
       id: item.id,
       type: item.type,
       x: item.x ?? old?.x ?? 0,
@@ -281,18 +295,22 @@ export function proposedScene(scene = [], patch) {
       strokeColor: item.stroke ?? old?.strokeColor ?? "#43465b",
       backgroundColor: item.fill ?? old?.backgroundColor ?? "transparent",
     };
-    const text = item.text ?? oldLabel?.text ?? old?.text;
-    const fontSize = item.fontSize ?? oldLabel?.fontSize ?? old?.fontSize ?? 18;
+    const label = oldLabel ?? old;
+    const text = item.text ?? label?.originalText ?? label?.text;
+    const fontSize = item.fontSize ?? label?.fontSize ?? 18;
+    const fontFamily = label?.fontFamily ?? 2;
     if (item.type === "text")
-      Object.assign(shape, { text, fontFamily: 2, fontSize });
-    else if (text) shape.label = { text, fontSize, fontFamily: 2 };
+      Object.assign(shape, { text, originalText: text, fontFamily, fontSize });
+    else if (text) shape.label = { ...oldLabel, text, originalText: text, fontSize, fontFamily };
     if (item.type === "line" || item.type === "arrow") {
       shape.points = item.points ??
         old?.points ?? [
           [0, 0],
           [shape.width, 0],
         ];
-      if (item.type === "arrow") {
+      if (item.type === "arrow" && (!old || reroute.has(item.id))) {
+        shape.startBinding = null;
+        shape.endBinding = null;
         const ends = [
           item.from ?? old?.startBinding?.elementId,
           item.to ?? old?.endBinding?.elementId,
@@ -302,6 +320,8 @@ export function proposedScene(scene = [], patch) {
           const oldNode = original.get(id),
             change = changes.get(id);
           const node = {
+            ...oldNode,
+            boundElements: [],
             id,
             type: change?.type ?? oldNode?.type,
             x: change?.x ?? oldNode?.x ?? 0,
@@ -343,27 +363,46 @@ export function proposedScene(scene = [], patch) {
   const updated = new Map(built.map((e) => [e.id, e]));
   const result = [];
   for (const e of live) {
-    if (
-      remove.has(e.id) ||
-      (e.containerId &&
-        (remove.has(e.containerId) || changes.has(e.containerId)))
-    )
-      continue;
     const replacement = updated.get(e.id);
     updated.delete(e.id);
+    if (remove.has(e.id) || remove.has(e.containerId)) continue;
+    const ownerChange = changes.get(e.containerId);
+    if (ownerChange) {
+      if (replacement) {
+        const needsLayout = moved.has(e.containerId) || reroute.has(e.containerId) ||
+          ownerChange.text !== undefined || ownerChange.fontSize !== undefined;
+        result.push(needsLayout ? { ...e, ...replacement, index: e.index, version: e.version + 1 } : e);
+      }
+      continue;
+    }
     const bindings = (e.boundElements || []).filter(
       (b) =>
-        !changes.has(b.id) &&
+        !reroute.has(b.id) &&
         !remove.has(b.id) &&
         (!changes.has(e.id) || b.type !== "text"),
     );
-    const newBindings = replacement?.boundElements || [];
+    const newBindings = (replacement?.boundElements || []).filter((b) => !remove.has(b.id));
     if (
       changes.has(e.id) ||
       replacement ||
       bindings.length !== (e.boundElements || []).length
     ) {
-      const next = changes.has(e.id) ? { ...e, ...replacement } : { ...e };
+      const change = changes.get(e.id);
+      const next = { ...e };
+      if (change) {
+        if (e.type === "arrow" && !reroute.has(e.id)) {
+          // A caption or color edit must preserve the native arrow's bends and bindings.
+          Object.assign(next, { strokeColor: replacement.strokeColor, backgroundColor: replacement.backgroundColor });
+        } else {
+          Object.assign(next, replacement, { index: e.index });
+          if (e.type === "text") {
+            next.x = change.x ?? e.x;
+            next.y = change.y ?? e.y;
+            if (change.text === undefined && change.fontSize === undefined)
+              Object.assign(next, { text: e.text, width: change.width ?? e.width, height: change.height ?? e.height });
+          }
+        }
+      }
       next.boundElements = [
         ...new Map(
           [...bindings, ...newBindings].map((b) => [b.id, b]),

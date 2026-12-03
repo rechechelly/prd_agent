@@ -1,13 +1,11 @@
 import { targetCount, targetChars } from "../../shared/completion-targets.mjs";
-import { cellAddress, completionTableLimit, tableCellLimit, tableCellTextLimit, tableTextLimit } from "../../shared/table-cells.mjs";
+import { cellAddress, completionTableLimit, tableCellLimit, tableCellTextLimit, tableId, tableTextLimit } from "../../shared/table-cells.mjs";
 import { TableMap } from "@tiptap/pm/tables";
 import { DOMSerializer, Slice } from "@tiptap/pm/model";
 
-// Editable text stops at embedded objects and container boundaries. Each offset
-// points back into the original document, including across paragraph breaks.
+// Expose nearby editable text up to the first embedded object or container boundary.
 export function completionSuffix($from) {
-  const positions = [$from.pos];
-  let text = "", boundary, parent = $from.parent, offset = $from.parentOffset, start = $from.start();
+  let text = "", boundary, parent = $from.parent, offset = $from.parentOffset;
   const siblings = $from.node(-1);
   let index = $from.index(-1);
   while (parent && parent.isTextblock) {
@@ -16,20 +14,16 @@ export function completionSuffix($from) {
       const value = child.isText ? child.text : child.type.name === "hardBreak" ? "\n" : null;
       if (value === null) { boundary = child.type.name; return; }
       const left = Math.max(0, offset - at);
-      const piece = value.slice(left, left + 1000 - text.length);
-      text += piece;
-      for (let i = 1; i <= piece.length; i++) positions.push(start + at + left + i);
+      text += value.slice(left, left + 1000 - text.length);
     });
     const next = siblings.maybeChild(++index);
     if (boundary || text.length >= 1000 || !next) break;
     if (!next.isTextblock || !parent.sameMarkup(next)) { boundary = next.type.name; break; }
-    start += parent.nodeSize;
     text += "\n";
-    positions.push(start);
     parent = next;
     offset = 0;
   }
-  return { text, positions, boundary };
+  return { text, boundary };
 }
 
 // Use the visible header and nearby examples even when the cursor is deep in a large table.
@@ -117,10 +111,16 @@ export function documentCompletionRange($from) {
     position = nextTable(doc, after, end);
   }
   const multi = spans.length > 1;
+  const ids = new Map();
+  let index = 0;
+  doc.nodesBetween(0, spans.at(-1).start + 1, (node, pos) => {
+    if (node.type.spec.tableRole === "table") ids.set(pos, tableId(index++));
+    return !node.isTextblock;
+  });
   const contexts = spans.map((span, i) => {
     const previous = i ? spans[i-1].after : Math.max(0, start - 1500);
     const leadIn = doc.textBetween(previous, span.start, "\n", " ").trim().slice(-1500);
-    return tableContext(span, i ? undefined : focus, leadIn, "T" + (i + 1));
+    return tableContext(span, i ? undefined : focus, leadIn, ids.get(span.start));
   });
   const available = [];
   // Share the snapshot budget across tables. A small table leaves its unused capacity to the rest.
@@ -154,8 +154,15 @@ export function documentCompletionRange($from) {
   const targets = [...leading, ...available, trailing];
   const standalone = focus && start === 0 && (!next || (next.type.name === "paragraph" &&
     !next.content.size && after + next.nodeSize === doc.content.size));
+  const tableSpans = spans.map(({start,after,node}, i) => {
+    const {id,cells} = tables[i];
+    const map = TableMap.get(node);
+    const complete = map.width * map.height <= tableCellLimit && !map.problems &&
+      Object.keys(cells).length === new Set(map.map).size;
+    return {start, after, id, complete};
+  });
   return {...(multi ? {tables} : {table:{...tables[0], standalone:!!standalone}}), targets, documentLayout:true,
-    tableSpans:spans.map(({start,after},i) => ({start,after,id:multi ? tables[i].id : undefined}))};
+    tableSpans};
 }
 
 // Local positions never leave the editor. Stop at embedded objects and at container boundaries.

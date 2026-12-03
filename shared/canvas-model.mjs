@@ -7,8 +7,12 @@ export function sceneVersion(elements = []) {
   );
 }
 export function describeCanvas(elements = []) {
-  return elements
-    .filter((e) => !e.isDeleted)
+  const visible = elements.filter(e => !e.isDeleted);
+  // Bound captions are edited through the owner shape's text field.
+  const captions = new Map(visible.filter(e => e.type === "text" && e.containerId)
+    .map(e => [e.containerId, e.originalText ?? e.text]));
+  return visible
+    .filter(e => !e.containerId)
     .map((e) => ({
       id: e.id,
       type: e.type,
@@ -16,8 +20,7 @@ export function describeCanvas(elements = []) {
       y: e.y,
       width: e.width,
       height: e.height,
-      ...(e.text && { text: e.text }),
-      ...(e.containerId && { container: e.containerId }),
+      ...((captions.has(e.id) || e.text) && {text:captions.get(e.id) ?? e.originalText ?? e.text}),
       ...(e.startBinding && { from: e.startBinding.elementId }),
       ...(e.endBinding && { to: e.endBinding.elementId }),
     }));

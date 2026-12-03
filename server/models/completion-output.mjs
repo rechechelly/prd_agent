@@ -1,12 +1,8 @@
-import { cursorEdits } from "../../shared/online-file-edit.mjs";
-import { maxCompletionChanges, targetChars, targetEdits } from "../../shared/completion-targets.mjs";
-import { calculateCell, calculateReferences, missingAmountInputs } from "./table-calculation.mjs";
-
-function checkSize(edits) {
-  if (!Array.isArray(edits) || edits.length > maxCompletionChanges ||
-      edits.reduce((size, edit) => size + (typeof edit?.new_text === "string" ? edit.new_text.length : 0), 0) > targetChars)
-    throw RangeError("本次补全超出编辑范围");
-}
+import { maxCompletionChanges, targetEdits } from "../../shared/completion-targets.mjs";
+import { calculateCell, calculateReferences, columnTotal, missingAmountInputs, parseAmount } from "./table-calculation.mjs";
+import { checkedProseTotal, explicitRowCalculations, preservedTableTargets } from "./table-formulas.mjs";
+import { cellAddress } from "../../shared/table-cells.mjs";
+import { completionDateEdits } from "./table-dates.mjs";
 
 // Some models put a first-person account of their context limits inside an edit.
 // Require both the self-description and a reference to generating a completion.
@@ -17,21 +13,31 @@ function isCompletionComment(value) {
     /(?:无法|不能|难以|才能|再)[^。！？\n]{0,28}(?:补全|续写)/u.test(text);
 }
 
-function isEdit(change) {
-  if (!change || typeof change !== "object") return false;
-  return ["insert", "replace", "old_text", "new_text", "calc", "missing"].some(key => Object.hasOwn(change, key)) &&
-    !isCompletionComment(change.insert) && !isCompletionComment((change.replace ?? change).new_text);
+function summaryText({old_text, new_text}, value) {
+  const numeric = /^[+-]?\d+(?:\.\d+)?/.exec(value)[0];
+  if (new_text.includes("{{value}}")) return new_text.replaceAll("{{value}}", numeric);
+  const numbers = /[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g;
+  const parts = new_text.split(numbers);
+  if (parts.length === 2 && (!old_text || old_text.replace(numbers, "{{value}}") === parts.join("{{value}}"))) {
+    const literal = parseAmount(new_text.match(numbers)[0]), verified = parseAmount(value);
+    if (literal?.value.eq(verified.value)) return new_text;
+    // A lone number in prose may be a year or an identifier; retain the sentence only for an identifiable amount.
+    const unit = parts[1].trimStart().split(/[\s。，、；：;,.()（）]/, 1)[0];
+    if (parseAmount(new_text)?.unit === "" || (unit && unit === (verified.unit || "元")))
+      return parts.join(numeric);
+  }
+  // Without a placeholder, keep a verified scalar for an insertion and preserve ambiguous existing prose.
+  return old_text || value;
 }
 
 // Decode model proposals against the same snapshot that the editor uses to preview them.
-export function proposedChanges(proposals, targets, grid, input) {
-  if (proposals.length > maxCompletionChanges) throw RangeError("补全位置过多");
+function proposedChanges(proposals, targets, grid, input) {
   const fields = new Map(targets.map(field => [field.key, field]));
   const reasons = [];
   let incompleteCalculation = false;
   const changes = proposals.map(change => {
     const target = change?.target;
-    const calculation = change?.calc ?? change?.insert?.calc;
+    const calculation = change.calc;
     if (change?.missing && grid && grid.cells[target]) return null;
     if (change?.missing || (calculation && target !== "pAfter")) {
       const field = fields.get(target);
@@ -53,26 +59,27 @@ export function proposedChanges(proposals, targets, grid, input) {
         return null;
       }
     }
-    if (grid && Object.hasOwn(grid.cells,target) &&
-        [change?.insert, change?.replace?.new_text, change?.new_text].includes("数据缺失"))
+    if (grid && Object.hasOwn(grid.cells,target) && change.new_text === "数据缺失")
       throw RangeError("标记数据缺失需要引用缺少的输入格");
-    if (typeof change?.insert === "string") return {target, old_text:"", new_text:change.insert};
-    const {old_text, new_text} = change?.replace || change || {};
+    const {old_text, new_text} = change;
     if (typeof old_text !== "string" || typeof new_text !== "string" ||
         (/[\p{L}\p{N}]/u.test(old_text) && new_text.trim() && !/[\p{L}\p{N}]/u.test(new_text)))
       throw RangeError("补全未能保留原有文字或代码");
-    return {target, old_text, new_text};
+    // A numbered prefix at a paragraph's leading caret would turn its existing text into a list.
+    const insideParagraph = (target === "L1" || target === "p1") && !old_text && input.cursorAt === "start" &&
+      typeof input.codeLanguage !== "string" && input.blockPath === "paragraph" && /^\S/.test(fields.get(target)?.text || "");
+    return {target, old_text, new_text:insideParagraph && !/[\r\n]/.test(new_text)
+      ? new_text.replace(/^\d{1,9}[.)][ \t]+(?=\S)/, "") : new_text};
   }).filter(Boolean);
-  checkSize(changes);
   const resolved = targetEdits(targets, changes, input.before);
-  if (!resolved.length) return;
   const summary = proposals.find(change => change.target === "pAfter" && change.calc);
+  if (!resolved.length && !summary) return;
   if (summary && incompleteCalculation) {
     const independent = changes.filter(change => change.target !== "pAfter");
     return resolved.some(edit => edit.target !== "pAfter") ? {changes:independent, reason:reasons.join("；")} : undefined;
   }
   if (summary) {
-    if (!input.documentLayout || !grid || typeof summary.insert !== "string" || !summary.insert.includes("{{value}}"))
+    if (!input.documentLayout || !grid)
       throw RangeError("汇总说明缺少数值插入位置");
     const cells = {...grid.cells};
     for (const edit of resolved) {
@@ -85,8 +92,7 @@ export function proposedChanges(proposals, targets, grid, input) {
     const summaryChange = changes.find(change => change.target === "pAfter");
     try {
       const value = calculateReferences(summary.calc, {cells});
-      const numeric = /^[+-]?\d+(?:\.\d+)?/.exec(value)[0];
-      summaryChange.new_text = summary.insert.replaceAll("{{value}}", numeric);
+      summaryChange.new_text = summaryText(summaryChange, value);
     } catch (error) {
       if (!reasons.length || !(error instanceof RangeError)) throw error;
       changes.splice(changes.indexOf(summaryChange), 1);
@@ -95,53 +101,39 @@ export function proposedChanges(proposals, targets, grid, input) {
   return reasons.length ? {changes, reason:reasons.join("；")} : {changes};
 }
 
-export function completionReply(output, input, targets, grid, {uncertainTotal, explicit, preserved}) {
-  const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(output);
-  const response = JSON.parse(fenced?.[1] ?? output);
-  const formats = ["changes", "calc", "insert", "list"].filter(key => Object.hasOwn(response ?? {}, key));
-  if (!formats.length) return;
-  if (formats.length > 1) throw RangeError("补全建议须使用一种返回格式");
-  const [format] = formats;
-  if (format === "changes" && Array.isArray(response.changes)) {
-    if (!response.changes.length) return;
-    if (!targets.length) throw RangeError("补全缺少对应的可编辑位置");
-    if (response.changes.length > maxCompletionChanges) throw RangeError("补全位置过多");
-    const verified = new Set(explicit.map(change => change.target));
-    const additions = response.changes.filter(change =>
-      isEdit(change) && !verified.has(change.target) && !preserved.has(change.target));
-    const combined = [...explicit, ...additions].slice(0, maxCompletionChanges);
-    const proposals = uncertainTotal ? combined.filter(change =>
-      change?.target !== uncertainTotal || missingAmountInputs(grid, uncertainTotal, change.missing ?? change.calc?.refs)) : combined;
-    return proposedChanges(proposals, targets, grid, input);
+export function completionReply(proposals, input, targets, grid, {tableEdit = false, completeTables = true} = {}) {
+  if (!Array.isArray(proposals) || proposals.length > maxCompletionChanges) throw RangeError("补全位置过多");
+  if (!proposals.length) return {changes:[]};
+  const preserved = grid ? preservedTableTargets(input, targets, grid) : new Set();
+  // Verify only the values the model actually proposed in its single tool call.
+  const proposedTargets = new Set(proposals.map(change => change.target));
+  const editable = targets.filter(field => proposedTargets.has(field.key));
+  const formulas = grid ? explicitRowCalculations(input, editable, grid, preserved) : [];
+  const verified = new Map(formulas.map(change => [change.target, change]));
+  if (input.table?.standalone && input.cursorAt === "empty" && grid) {
+    const total = columnTotal(input.table, grid);
+    if (total !== undefined) {
+      const {row, column} = input.table.target;
+      const target = cellAddress(row,column);
+      if (typeof total === "string") verified.set(target, {target, old_text:"", new_text:total});
+      else if (proposals.some(p => p.target === target && !missingAmountInputs(grid, target, p.missing ?? p.calc?.refs))) preserved.add(target);
+    }
   }
-  if (explicit.length || preserved.has(targets.find(field => !field.append)?.key)) return;
-  if (input.tables) throw RangeError("多表建议须通过 changes 指定完整的目标标识");
-  if (uncertainTotal) return;
-  const suffix = String(input.editableAfter || "").slice(0, 1000);
-  let list;
-  if (format === "calc" && grid && input.cursorAt === "empty") {
-    list = [{old_text:"", new_text:calculateCell(response.calc, grid, input.table.target)}];
-  } else if (format === "insert" && typeof response.insert === "string") {
-    let content = response.insert;
-    if (!content.trim()) return;
-    // A list prefix would split an existing paragraph when inserted at its start.
-    if (input.cursorAt === "start" && typeof input.codeLanguage !== "string" && input.blockPath === "paragraph" &&
-        /^\S/.test(suffix) && !/[\r\n]/.test(content)) content = content.replace(/^\d{1,9}[.)][ \t]+(?=\S)/, "");
-    list = [{old_text:"", new_text:content}];
-  } else if (format === "list") {
-    list = response.list;
-  } else throw RangeError("补全模型返回了未识别的建议格式");
-  checkSize(list);
-  const operations = list.filter(isEdit).map(item => {
-    if ("target" in item || "range" in item) throw RangeError("指定目标的补全须使用 changes");
-    return {old_text:item.old_text, new_text:item.new_text};
-  });
-  const edits = cursorEdits(suffix, operations, String(input.before || "").slice(-3500));
-  if (!edits.length) return;
-  if (input.format === "list") return {list:edits.map(({from, to, content}) => ({
-    old_text:suffix.slice(from, to), new_text:content,
-  }))};
-  const first = edits[0];
-  if (input.editableAfter === undefined) return {text:first.content};
-  return {edit:{keep:suffix.slice(0, first.from), remove:suffix.slice(first.from, first.to), insert:first.content}};
+  const edits = proposals.filter(p => !p.format && !preserved.has(p.target) && !isCompletionComment(p.new_text))
+    .map(p => verified.get(p.target) ?? p);
+  const summary = edits.findIndex(p => p.target === "pAfter");
+  const tail = targets.find(t => t.key === "pAfter");
+  if (tail && (summary >= 0 || tableEdit && completeTables && edits.length < maxCompletionChanges)) {
+    const checked = checkedProseTotal(edits[summary],tail.text,input,edits,completeTables);
+    if (summary >= 0) edits.splice(summary,1,...(checked ? [checked] : []));
+    else if (checked) edits.push(checked);
+  }
+  const result = proposedChanges(edits, targets, grid, input) ?? {changes:[]};
+  const plans = proposals.filter(p => p.format === "YYYY-MM");
+  if (plans.length) {
+    const excluded = new Set([...preserved, ...result.changes.map(p => p.target)]);
+    const dates = completionDateEdits(plans, input, targets, grid, excluded, maxCompletionChanges - result.changes.length);
+    result.changes.push(...dates);
+  }
+  return result;
 }

@@ -34,13 +34,13 @@ npm start
 
 新工作区的供应商列表为空。供应商密钥用 AES-256-GCM 加密后写入工作区数据库，解密密钥在数据目录的 `master.key`。浏览器获取的是配置元数据与模型 ID。升级旧工作区时，服务按接口地址和原有凭据合并旧配置，并迁移原有模型选择。
 
-兼容接口使用 `POST /chat/completions`。Agent 需要流式响应及工具调用能力，图片问答还需要模型支持图像输入。测试首个模型检查普通文本调用。自行设置模型输出上限时，请与实际供应商的窗口和输出限制匹配。
+兼容接口使用 `POST /chat/completions`。Agent 需要流式响应及工具调用能力。在线补全需要模型支持必选工具调用。带图片的提问或补全需要模型支持图像输入。连接测试检查普通文本调用。自行设置模型输出上限时，请与实际供应商的窗口和输出限制匹配。
 
 ## 在工作台中工作
 
 点击工作台左上角的 ☰ 可以展开或收起文件目录。首次打开时，目录只展开通往当前文件的分支。点击父节点旁的箭头可展开或收起子项，登录同一工作区后可跨设备恢复，离线版则保存在当前浏览器。目录中的 ＋ 可以新建文件夹、文档、原型画布和 HTML。手动编辑会自动保存到当前在线文件，连续输入时默认在停顿 600 毫秒后保存。Agent 对已有文件提出的修改可以先预览，点击 Keep 后写入同一文件。
 
-- **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。无论开关状态，双按 Tab 都能在光标处生成建议或换一版，单按 Tab 采纳，Esc 取消。光标附近最多三张表可与正文一起预览和采纳。表格中的指定金额可用于表后汇总。点击正文、表格或对话附件中的图片，可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
+- **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。无论开关状态，双按 Tab 都能在光标处生成建议或换一版，单按 Tab 采纳，Esc 取消。一次补全可同时预览光标附近最多三张表及正文的改动，例如批量计算金额、统一日期格式并补写表后汇总。光标定位和所有预览都绑定当前文件的同一份快照。点击正文、表格或对话附件中的图片，可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
 - **表格**支持沿左侧拖选连续行、沿顶部拖选连续列，也可先点起点，再按住 Shift 点击终点。点击表格删除图标右侧的全选按钮，再点悬浮工具栏的下载按钮，即可导出整表 CSV。选区工具栏可调整水平和垂直对齐、应用文字样式、合并或拆分单元格、下载所选范围为 CSV，或引用该选区向 Agent 提问。Agent 可以在选区所在的表格中增删行列、拆开合并格，或将一列的内容拆进两列。表格结构改动作为一组预览，点击 Keep 后保存。
 - **HTML** 是单文件原型。Raw Text 支持双击选中当前源码行，提供语法高亮、划词悬浮工具栏和行内代码补全，与文档共用补全开关、模型和快捷键。Agent 提议的源码修改可在渲染模式下预览。可以逐处保留或放弃修改。
 - **原型画布**支持编辑图形和连线。Agent 通过文件 ID 定位画布，修改内容可在工作台预览。
@@ -61,7 +61,7 @@ npm start
 | 需要修改的行为 | 入口 |
 | --- | --- |
 | Agent 系统指令、文件上下文、用户消息、错误纠正和截断续写提示 | [server/agent/prompts.mjs](server/agent/prompts.mjs) 中的 `agentInstructions`、`agentInput`、`continuationInput` |
-| 文档补全提示 | [server/models/completion.mjs](server/models/completion.mjs) 的 `completionMessages` 接收光标所在段落或代码行的位置、只读前文、后文及其中可修改的范围。通常模型返回 `{"insert":"续写内容"}`，编辑器按光标插入。图片前的可编辑后文止于图片。需要纠正后文时可返回 `{"list":[{"old_text":"原文","new_text":"修正内容"}]}`，各项须唯一匹配可编辑后文且互不重叠。文档支持 Markdown，源码保留字面文本。调用端在 [src/editor/inline-completion.js](src/editor/inline-completion.js)。 |
+| 文档补全提示 | [补全消息](server/models/completion.mjs) 提供当前文件 ID、光标、前后文和可编辑目标。[补全工具定义](server/models/document-completion-tools.mjs) 描述模型可返回的函数及参数。[编辑器](src/editor/inline-completion.js) 在原位预览一次调用中的文字、表格或代码改动。 |
 | 在线正文修改 | Tab 采纳和 `edit_online_file` 共用 [shared/online-file-edit.mjs](shared/online-file-edit.mjs)。两个编辑器将候选绑定到文件 ID、正文快照和光标位置。预览由编辑器装饰层绘制。采纳时以一次可撤销的事务写入 Markdown 或源码，后续未标记的内容保留。 |
 | 工具循环及重试、压缩策略 | [server/agent/policy.mjs](server/agent/policy.mjs) 的 `loopPolicy`，以及 [server/agent/run.mjs](server/agent/run.mjs) 的 `runAgent` |
 | 模型协议、上下文窗口、输出 token 和供应商适配 | [server/agent/model.mjs](server/agent/model.mjs)；普通补全和模型发现在 [server/models/client.mjs](server/models/client.mjs) |
@@ -83,7 +83,7 @@ npm start
 | Agent 工具循环 | `maxTurns: null`，普通工具轮数不限。工具串行执行，开启 Pi 重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
 | 错误纠正和截断续写 | `maxCorrections: 2`。纯文本达到输出上限时最多额外续写 3 次。连续 2 次续写都没有推进文件修改时停止自动续写，工具记录保存在会话中 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
 | Agent 模型预算 | 会话上下文默认 200,000 token，最低 32,000。接近窗口上限时，Pi 会压缩可归纳的旧消息。`XUYE_MAX_OUTPUT_TOKENS` 是单次输出预算，默认 32,768，可设置为 1–127,999，实际请求还受剩余上下文约束 | `shared/chat-sessions.mjs`、`server/agent/model.mjs`、`server/agent/policy.mjs` |
-| 文档及源码补全 | 开启自动补全时，输入停顿 350 ms 后请求。两种开关状态下，280 ms 内双按 Tab 均可立即生成或换一版。每次触发最多调用一次模型。普通前后文分别取最多 3,500 和 1,000 个 UTF-16 代码单元。普通文本可检查光标起最多 24 个行或段落片段（共 4,000 字符）；附近最多三张表共用 1,800 格、18,000 字符的快照预算，可检查光标后已有值及空格。最多随附三张文档图片。续写和纠错可同时预览，单批最多 32 处修改，新增和替换文字共限 4,000 个 UTF-16 代码单元，模型输出预算随目标数为 1,024、2,048 或 4,096 token。非空内容优先给出一处短续写或一组相关纠错，Tab 可一次采纳整批修改，Esc 取消。空金额格缺少依据时可预览「数据缺失」，悬停状态查看缺少的输入。模型空回、返回说明或接口不可用时，会尝试有依据的本地编辑并标明来源。只预览可按 Tab 写入的改动。如无可用改动，主动触发时在顶部显示「暂无可采纳的补全」，自动触发时结束本次补全 | `src/editor/inline-completion.js`、`server/models/completion.mjs`、`server/agent/routes.mjs` |
+| 文档及源码补全 | 自动补全在输入停顿 350 ms 后触发，双按 Tab 的间隔为 280 ms。光标前后分别取最多 3,500 和 1,000 个 UTF-16 代码单元，后续最多 24 个行或段落片段共用 4,000 字符。附近最多三张表共用 1,800 格、18,000 字符的快照预算，文档还可随附三张图片。模型的单次输出预算为 8,192 token。文字建议最多 32 处，新增行列可随操作一起填值。 | `src/editor/inline-completion.js`、`server/models/completion.mjs` |
 | 划词问答 | 请求在 `refs` 中携带 `{kind:"range",id,start,end,text,digest}`。`[start,end)` 对应原始 HTML 源码的 UTF-16 偏移，`digest` 是原文 SHA-256。源文件已改变时需重新选择 | `src/editor/selection-reference.js`、`server/agent/selection.mjs` |
 | 对话输入框 | 可拖动上边缘，也可聚焦边缘后按上下键，每次调整 16 px。默认高度 70 px，下限 62 px，上限取 540 px 和窗口高度 52% 中的较小值。偏好保存在浏览器的 `xuye.composerHeight` | `src/chat/composer.js` |
 
@@ -92,6 +92,7 @@ npm start
 | 操作对象 | 工具 | 标识和用途 |
 | --- | --- | --- |
 | 在线工作区 | `list_online_files`、`read_online_file`、`write_online_file`、`edit_online_file` | 列目录和创建文件时显式传 `parent_id`，根节点用 `null`。读取和修改时必传目标 `id`。每次提问都会带上本轮当前文件 ID，也可以使用引用或目录中的其他 ID。 |
+| 富文本文档表格 | `read_online_file`、`edit_online_table` | 用 `view:"tables"` 获取当前版本的表编号、表头和正文块编号。传 `id`、`base_version` 和 `operations` 可一次编辑多张表。在正文中间插表，用 `create_table` 指定 `anchor` 和 `side`。 |
 | 在线画布和 PRD | `draw_online_canvas`、`embed_view_screenshots` | 绘图传画布 `id`。嵌入截图时同时传 PRD 的 `document_id` 和配套原型的 `html_id`。 |
 | 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
 | 工作台技能与会话 | `skill_load`、`compact_context` | 前者按名称加载技能入口。后者是工作台为模型提供的操作，调用 Pi 的 `Conversation.compact`。Pi 自带的阈值压缩和上下文溢出恢复也会自动运行。 |
@@ -112,7 +113,11 @@ npm start
 }
 ```
 
-单处替换使用 `{id, old_text, content}`，追加到文档末尾使用 `{id, append:true, content}`。整篇重写现有文档或 HTML 时，先用 `read_online_file` 读取目标。每页返回同一份完整正文的 SHA-256 值 `content_version`。调用 `edit_online_file({id, replace_all:true, base_version:content_version, content})` 时，工具先核对当前正文版本。版本不匹配会中止修改，重读目标后可基于新版本再提交。划词和单元格编辑传 `{id,content}`，宿主核对文件 ID 与本次选区。直接使用消息中完整的选区，截断时通过 `read_online_file({id,selection:true,offset})` 补读。文档和代码补全由编辑器绑定文件 ID、快照和光标，单处可返回 `{insert}` 续写或 `{list}` 纠错。多处使用 `{changes:[{target,insert|replace|calc}]}`，目标绑定本次快照。多表用 `T1.D2`、`T2.D2` 区分同坐标，`pAfter` 指最后一张表后的正文位置。
+单处替换使用 `{id, old_text, new_text}`，追加到文档末尾使用 `{id, append:true, content}`。整篇重写现有文档或 HTML 时，先用 `read_online_file` 读取目标。每页返回同一份完整正文的 SHA-256 值 `content_version`。调用 `edit_online_file({id, replace_all:true, base_version:content_version, content})` 时，工具先核对当前正文版本。版本不匹配会中止修改，重读目标后可基于新版本再提交。划词编辑用 `edit_online_file({id,content})`。表格选区通过 `edit_online_table({id,base_version,operations})` 操作；引用中已附表编号和版本。选区内容被截断时可用 `read_online_file({id,selection:true,offset})` 补读。
+
+在线文档和代码补全每次向所选模型发送一次请求。请求携带当前文件 ID、光标、有限的前后文和可编辑目标。文档可附带附近表格的数据及当前模型支持的图片。接口要求返回一个原生工具调用（`tool_choice: "required"`、`parallel_tool_calls: false`）。代码使用 `edit_online_file`，文档也可使用 `edit_online_table` 批量处理表格。一次调用可包含多处改动。编辑器校验调用参数并生成原位预览，按 Tab 采纳整批，Esc 取消。接口出错、响应截断或调用数量错误时会结束本次请求。
+
+例如，`edit_online_file` 的一项代码补全可写为 `{"id":"当前文件ID","list":[{"target":"L1","old_text":"greeen","new_text":"green"}]}`。在线文档的表格以全篇顺序编号，`T1.D2` 与 `T2.D2` 是两张表各自的 D2，`pAfter` 是本次快照中最后一张表后的正文位置。
 
 Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({path, edits:[{oldText,newText}]})`，其原生 `read`、`write` 每次接收一个路径。
 
@@ -168,4 +173,4 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 ## 版本与许可证
 
-开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.0.0`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。
+开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.0.1`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。

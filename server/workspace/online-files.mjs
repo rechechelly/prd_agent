@@ -1,6 +1,7 @@
 import { documentContent } from "./document-format.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { boardType, onlineFileTypes } from "../../shared/workspace-files.mjs";
+import { boardType, onlineFileTypes, storedDocumentType } from "../../shared/workspace-files.mjs";
+import { readDocumentTables } from "../agent/document-tables.mjs";
 import { editOnlineFileBody, textEditOperations } from "../../shared/online-file-edit.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
 import {
@@ -138,16 +139,28 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     return target(id);
   }
 
-  function read({ id, selection, version, file, offset = 0, limit = 16000, ...extra }, maxChars = 40000, scope) {
+  function read({ id, selection, version, file, view, table, range, table_offset, block_offset, offset, limit, ...extra }, maxChars = 40000, scope) {
     checkFields(extra);
     if (selection !== undefined && (selection !== true || !scope || id !== scope.fileId || version !== undefined || file !== undefined))
       throw Error("补读选区须传本轮选区的 id 和 selection:true。读取整个文件请省略 selection。");
     const n = readTarget({ id, version, file });
+    if (view === "tables") {
+      if (selection || version !== undefined || storedDocumentType(n.type) !== "文档" || offset !== undefined || limit !== undefined)
+        throw Error("view:tables 用于当前富文本文档。表和正文块清单用 table_offset、block_offset 翻页，单元格用 table 和 range 读取。");
+      return {id:n.id, title:n.title, content_version:contentVersion(n.html || ""),
+        ...readDocumentTables(n.html || "",{table,range,table_offset,block_offset})};
+    }
+    if ([view,table,range,table_offset,block_offset].some(v => v !== undefined)) throw Error("读取表格请传 view:tables。");
+    offset ??= 0;
+    limit ??= 16000;
     if (maxChars < 1) throw Error("读取项目太多，请分批读取");
     if (offset < 0 || limit < 1)
       throw Error("offset 需非负，limit 需为正数");
     let body = n.html || "", content_version;
-    if (selection) body = scope.read(body);
+    if (selection) {
+      content_version = contentVersion(body);
+      body = scope.read(body);
+    }
     else if (n.type === "文件夹") {
       const children = effective().filter(child => child.parent === n.id);
       body = JSON.stringify(children.map(({ id, type, title }) => ({ id, type, title })));
@@ -159,7 +172,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       id: n.id,
       title: n.title,
       type: n.type,
-      ...(selection && { selection: true }),
+      ...(selection && { selection: true, ...(scope.table && {table:scope.table}) }),
       ...(version === undefined && { parent_id: n.parent || null }),
       content_version,
       length: body.length,
@@ -250,8 +263,12 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     };
   }
 
-  async function edit({ id, title, parent_id, content, format, append, old_text, drawing, list, replace_all, base_version, ...extra }) {
+  async function edit({ id, title, parent_id, content, format, append, old_text, new_text, drawing, list, replace_all, base_version, ...extra }) {
     checkFields(extra);
+    if (new_text !== undefined) {
+      if (old_text === undefined || content !== undefined) throw Error("new_text 须与 old_text 搭配，并且只传一个新值。");
+      content = new_text;
+    }
     const n = target(id),
       all = effective();
     const update = {};
@@ -320,7 +337,13 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       const edits = list
         ? textEditOperations(list)
         : [{ content, oldText: old_text, append }];
-      const after = editOnlineFileBody(n.id, body, edits);
+      let after;
+      try { after = editOnlineFileBody(n.id, body, edits); }
+      catch (error) {
+        if (error.code === "ambiguous_text" && storedDocumentType(n.type) === "文档" && /<table\b/i.test(body))
+          error.message += "\n按表或列统一修改时，请用 read_online_file({id,view:'tables'}) 取得表号，再用 edit_online_table 按范围批量处理。";
+        throw error;
+      }
       if (after !== body) {
         const original = images ? images.restoreHtml(after) : after;
         checkOnlineFileSize(original);

@@ -31,7 +31,7 @@ export function editCellImage(cell, op) {
   const target = inserting ? dom.createElement("img", html.NS.HTML, []) :
     cellImages(cell)[op.image_index - 1];
   if (!inserting && (!Number.isSafeInteger(op.image_index) || !target))
-    fault("请按 read_online_file({id,selection:true}) 中当前单元格的 image_index 指定图片，序号从 1 开始。");
+    fault("请按单元格中的 image_index 指定图片，序号从 1 开始。可用 read_online_file({id,view:'tables',table,range}) 查看该格图片。");
   if (op.op === "delete_image") {
     dom.detachNode(target);
     if (!cell.childNodes.some(node => node.tagName || node.value?.trim()))

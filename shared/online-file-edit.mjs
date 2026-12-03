@@ -87,8 +87,10 @@ function onlineSourceRange(source, oldText, append, index, atCaret) {
       const { count, offsets } = repeatedMatches(source, oldText, from, second);
       const advice = atCaret ? retryAtCaret + "以下位置相对于光标。" :
         "请在 old_text 中补充目标前后的原文，直到仅匹配一处，并在 new_text 中原样保留这些定位文字。offset 可用于定向读取。";
-      throw new RangeError(`${field} ${scope}匹配 ${count} 处。${advice}⟦ ⟧ 标记命中内容，列按 UTF-16 计。\n` +
+      const error = new RangeError(`${field} ${scope}匹配 ${count} 处。${advice}⟦ ⟧ 标记命中内容，列按 UTF-16 计。\n` +
         matchExamples(source, oldText, offsets).join("\n"));
+      error.code = "ambiguous_text";
+      throw error;
     }
     return { from, to: from + oldText.length };
   }

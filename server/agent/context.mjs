@@ -18,7 +18,8 @@ export async function prepareReferences(docs, refs, files, scope, model, images)
       if (ref.historyOnly || !scope) continue;
       const fragment = scope.fragment.slice(0, 4000);
       const truncated = fragment.length < scope.fragment.length;
-      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "表格选区。fragment 中 cell 为坐标，header 为列名。修改选区使用 edit_online_file({id,table_ops})，同批后续坐标以每步修改后的表格为准。" : "UTF-16，原始源码，左闭右开",
+      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "表格选区。fragment 中 cell 为坐标，header 为列名。修改选区使用 edit_online_table({id,base_version,operations})，同批后续坐标以每步修改后的表格为准。" : "UTF-16，原始源码，左闭右开",
+        ...(scope.cells && {table:scope.table, content_version:scope.contentVersion}),
         ...(scope.canAppend && { append_blocks: "新开段落或独立列表用 append:true、format:markdown、content" }),
         ...(scope.imageIds?.length && {image_ids: scope.imageIds}),
         ...(scope.wholeBlocks && { whole_blocks:true }),

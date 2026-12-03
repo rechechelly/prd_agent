@@ -7,7 +7,7 @@ export function hasCompletionMaterial(input) {
     table && (table.height > 0 && table.width > 0 || Object.values(table.cells || {}).some(nonblank))) || false;
 }
 
-function codeSuggestion(input, targets) {
+function codeSuggestion(input, targets, insertAtCaret) {
   const before = String(input.before || ""), after = String(input.after || "");
   const endTag = /<([a-z][\w:-]*)(?:\s[^<>]*)?>[^<>]*<\/([\w:-]*)$/i.exec(before);
   const html = /^html$/i.test(input.codeLanguage);
@@ -16,7 +16,7 @@ function codeSuggestion(input, targets) {
     const remaining = endTag[1].slice(endTag[2].length) + ">";
     const residual = /^[\w:-]*>?/.exec(after)[0];
     if (remaining.endsWith(residual) && remaining !== residual)
-      return {list:[{old_text:"", new_text:remaining.slice(0, remaining.length - residual.length)}]};
+      return insertAtCaret(remaining.slice(0, remaining.length - residual.length));
   }
   const token = /[A-Za-z_$][\w$]{2,}$/.exec(before)?.[0];
   const head = /^[\w$]*/.exec(after)[0];
@@ -26,7 +26,7 @@ function codeSuggestion(input, targets) {
   if (script && token && !names.includes(token + head) && !before.endsWith("." + token) &&
       !/['"`]|\/\/|\/\*/.test(tokenContext)) {
     const matches = names.filter(name => name.startsWith(token) && name.endsWith(head) && name.length > token.length + head.length);
-    if (matches.length === 1) return { list: [{old_text:"", new_text:matches[0].slice(token.length, matches[0].length - head.length)}] };
+    if (matches.length === 1) return insertAtCaret(matches[0].slice(token.length, matches[0].length - head.length));
   }
   if (script && /^(?:html|jsx?|tsx?|javascript|typescript)$/i.test(input.codeLanguage)) {
     const fixes = [];
@@ -40,7 +40,7 @@ function codeSuggestion(input, targets) {
       }
       if (depth === 1) fixes.push({target:field.key, old_text:";", new_text:");"});
     }
-    if (fixes.length) return {changes:fixes};
+    if (fixes.length) return fixes;
   }
 }
 
@@ -60,15 +60,16 @@ function repeatedPhrase(input) {
   if (continuations.size === 1) return [...continuations][0];
 }
 
-export function fallbackCompletion(input, {targets = input.targets || [], proven} = {}) {
-  if (!hasCompletionMaterial(input)) return { list: [] };
-  if (proven?.list?.length || proven?.changes?.length) return { ...proven, source:"local" };
+export function fallbackCompletion(input) {
+  const targets = input.targets || [], target = input.cursor?.target;
+  if (!hasCompletionMaterial(input) || !targets.some(field => field.key === target)) return { changes:[] };
+  const insertAtCaret = new_text => [{target, old_text:"", new_text}];
+  let changes;
   if (typeof input.codeLanguage === "string") {
-    const suggestion = codeSuggestion(input, targets);
-    if (suggestion) return { ...suggestion, source:"local" };
+    changes = codeSuggestion(input, targets, insertAtCaret);
   } else if (!input.table && !input.tables?.length) {
     const ending = repeatedPhrase(input);
-    if (ending) return {list:[{old_text:"", new_text:ending}], source:"local"};
+    if (ending) changes = insertAtCaret(ending);
   }
-  return {list:[]};
+  return changes?.length ? {changes, source:"local"} : {changes:[]};
 }

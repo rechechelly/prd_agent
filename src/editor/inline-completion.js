@@ -2,7 +2,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { cursorEdits, editOnlineFileBody } from "../../shared/online-file-edit.mjs";
+import { editOnlineFileBody } from "../../shared/online-file-edit.mjs";
 import { fallbackCompletion } from "../../shared/completion-fallback.mjs";
 import { targetEdits } from "../../shared/completion-targets.mjs";
 import { api, online } from "../service";
@@ -11,6 +11,7 @@ import { toast } from "../shared";
 import { blockPathAt, completionSuffix, documentCompletionRange, forwardTargets } from "./completion-range";
 import { completionImages } from "./completion-images";
 import { showCompletionIndicator } from "./completion-indicator";
+import { previewTables } from "./completion-tables";
 
 const contextLeaf = node => node.type.name === "image" ? "［图片］" : "\n";
 
@@ -56,14 +57,7 @@ function distantMaterial(doc, cursor) {
 
 async function requestCompletion(context, file, signal) {
   if (!online) return fallbackCompletion(context);
-  try {
-    return await api("agent", {mode:"complete", format:"list", doc:file.id, title:file.title, ...context}, {signal});
-  } catch (error) {
-    if (signal.aborted || !(error instanceof TypeError || error instanceof SyntaxError ||
-        error.status >= 500 || [408, 429].includes(error.status))) throw error;
-    const local = fallbackCompletion(context);
-    return {...local, reason:[local.reason, error.message].filter(Boolean).join("。")};
-  }
+  return api("agent", {mode:"complete", doc:file.id, title:file.title, ...context}, {signal});
 }
 
 export function editorCompletion({ getFile, isActive, autoEnabled, markdown, status }) {
@@ -88,7 +82,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
   }
   async function generate(manual) {
     debounce = undefined;
-    const last = manual ? candidate?.list || previous : undefined;
+    const last = manual ? candidate?.suggestion || previous : undefined;
     clear();
     if (!eligible()) return;
     previous = last;
@@ -97,7 +91,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const $from = completionPoint(selection), from = $from.pos;
     const gap = !$from.parent.isTextblock;
     const fileId = file.id, fileBody = file.html;
-    const suffix = gap ? {text:"",positions:[from]} : completionSuffix($from);
+    const suffix = gap ? {text:""} : completionSuffix($from);
     const code = !!$from.parent.type.spec.code;
     const offset = $from.parentOffset, block = $from.parent;
     const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
@@ -105,6 +99,8 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const {targets, table, tables, tableSpans, documentLayout} = gap ?
       {targets:[{key:"L1",text:"",start:from}]} : code ? {targets:forwardTargets($from)} : documentCompletionRange($from);
     const context = {
+      cursor: {position:from, blockOffset:offset, target:targets.find(t => t.start === from)?.key},
+      structureTables: tableSpans?.filter(t => t.complete).map(t => t.id),
       before: base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
       after: suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
@@ -132,36 +128,23 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       status("正在补全…");
       if (online && !code) context.images = await completionImages(view, from, tableSpans, token.signal);
       if (!current()) return;
-      const {list = [], changes, source, reason} = await requestCompletion(context, file, token.signal);
+      const {changes, tables:operations, source, reason} = await requestCompletion(context, file, token.signal);
       if (!current()) {
         if (controller === token) clear();
         return;
       }
-      const matches = changes ? targetEdits(targets, changes, context.before).map(edit => {
+      const matches = targetEdits(targets, changes, context.before).map(edit => {
         const {start} = targets.find(t => t.key === edit.target);
         return { start: start + edit.from, end: start + edit.to, content: edit.content };
-      }) : cursorEdits(suffix.text, list).map(edit => ({
-        start: suffix.positions[edit.from], end: suffix.positions[edit.to], content: edit.content,
-        from: edit.from, to: edit.to,
-      }));
-      if (!matches.length) {
+      });
+      if (!matches.length && !operations?.length) {
         status(manual ? "暂无可采纳的补全" : "");
         return;
       }
       const decorations = [];
-      const edits = matches.sort((a,b) => a.start - b.start).flatMap(({ start, end, from, to, content: value }) => {
-        if (start < end) {
+      const edits = matches.sort((a,b) => a.start - b.start).flatMap(({ start, end, content: value }) => {
+        if (start < end)
           decorations.push(Decoration.inline(start, end, { "data-inline-delta": "remove" }));
-          // A paragraph boundary has no text node to strike through.
-          for (let i = from; i < to; i++) {
-            if (suffix.positions[i + 1] - suffix.positions[i] > 1) decorations.push(Decoration.widget(suffix.positions[i], () => {
-              const boundary = document.createElement("span");
-              boundary.dataset.inlineDelta = "remove";
-              boundary.textContent = "↵";
-              return boundary;
-            }, { side: 1 }));
-          }
-        }
         if (!value) return [{range:{fileId, base, from:start, to:end}, content:value}];
         const parts = code ? [{content:value, dom:value}] : markdown(value, base.resolve(start), start === end);
         return parts.map(({at, content, dom, block}) => {
@@ -173,7 +156,17 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
           return {range:{fileId, base, from:at ?? start, to:at ?? end}, content};
         });
       });
-      candidate = { list: changes ?? list, edits, current };
+      if (operations?.length)
+        previewTables({fileId, base, cursor:from, spans:tableSpans, targets, operations, edits, decorations});
+      // Resolve once before showing the preview, so Tab cannot accept an overlapping batch.
+      const tr = closeHistory(view.state.tr);
+      editOnlineFileBody(fileId, base, edits, (start, end, content) => {
+        if (typeof content === "string") tr.insertText(content, start, end);
+        else tr.replaceRange(start, end, content);
+      });
+      const end = tr.mapping.map(Math.max(...edits.map(edit => edit.range.to)));
+      tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
+      candidate = { suggestion: operations?.length ? {operations,changes} : changes, tr, current };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
       status((source === "local" ? "本地 · " : "") + (edits.length > 1 ? "Tab 采纳 " + edits.length + " 处" : "Tab 采纳"), reason);
     } catch (e) {
@@ -191,16 +184,9 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
   function accept(result) {
     if (result !== candidate) return;
     if (!result.current()) return clear();
-    const tr = closeHistory(view.state.tr);
-    editOnlineFileBody(getFile().id, tr.doc, result.edits, (from, to, content) => {
-      if (typeof content === "string") tr.insertText(content, from, to);
-      else tr.replaceRange(from, to, content);
-    });
-    const end = tr.mapping.map(result.edits.at(-1).range.to);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
     reset();
     accepting = true;
-    try { view.dispatch(tr.setMeta(key, DecorationSet.empty).scrollIntoView()); }
+    try { view.dispatch(result.tr.setMeta(key, DecorationSet.empty).scrollIntoView()); }
     finally { accepting = false; }
   }
   function keydown(_, event) {

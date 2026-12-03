@@ -6,8 +6,17 @@ export function cellAddress(row, column) {
   return letters + row;
 }
 
+export function cellIndices(address) {
+  const parts = /^([A-Z]{1,4})([1-9]\d*)$/.exec(address);
+  if (!parts) throw RangeError("请使用 A1 或 B2 这样的单元格坐标");
+  const column = Array.from(parts[1]).reduce((n,c) => n * 26 + c.charCodeAt(0) - 64, 0);
+  return {row:Number(parts[2]) - 1, column:column - 1};
+}
+
 export const tableCellLimit = 1800;
 export const tableTextLimit = 18000;
 export const tableCellTextLimit = 1000;
 
 export const completionTableLimit = 3;
+
+export const tableId = index => "T" + (index + 1);

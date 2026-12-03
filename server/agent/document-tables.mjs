@@ -1,0 +1,209 @@
+import { parse, parseFragment, serializeOuter } from "parse5";
+import { cellAddress, cellIndices, tableId } from "../../shared/table-cells.mjs";
+import { maxTableSlots } from "../../shared/table-grid.mjs";
+import { describeCells, isCellEdit, updateCells } from "./cell-content.mjs";
+import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
+
+const locationOptions = {sourceCodeLocationInfo:true};
+const tablePageSize = 12, blockPageSize = 32;
+const blockContainers = new Set(["div","article","section","main"]);
+const blockTag = /^(?:div|article|section|main|p|h[1-6]|table|pre|ol|ul|blockquote|figure|hr)$/;
+const hiddenElements = new Set(["head","script","style","template","title","link","meta"]);
+
+function excerpt(node, limit) {
+  let text = "";
+  function visit(n) {
+    if (!n || text.length >= limit || hiddenElements.has(n.tagName)) return;
+    if (n.nodeName === "#text") text += n.value.slice(0, limit - text.length);
+    else for (const child of n.childNodes || []) {
+      visit(child);
+      if (text.length >= limit) break;
+    }
+  }
+  visit(node);
+  return text.trim();
+}
+
+function documentIndex(html) {
+  const document = parse(html, locationOptions);
+  const root = document.childNodes.find(n => n.tagName === "html");
+  const body = root.childNodes.find(n => n.tagName === "body");
+  const appendAt = body?.sourceCodeLocation?.endTag?.startOffset ?? root.sourceCodeLocation?.endTag?.startOffset ?? html.length;
+  const tables = new Map(), blocks = new Map();
+  let heading = "";
+  function visit(node, inBlock) {
+    if (hiddenElements.has(node.tagName)) return;
+    if (node.tagName && node.sourceCodeLocation) {
+      const isHeading = /^h[1-6]$/.test(node.tagName);
+      if (isHeading && !inBlock) heading = excerpt(node, 100);
+      if (node.tagName === "table") tables.set(tableId(tables.size), {node,heading});
+      if (!inBlock && (!blockContainers.has(node.tagName) || !node.childNodes.some(c => blockTag.test(c.tagName)))) {
+        blocks.set("B" + (blocks.size + 1), node);
+        inBlock = true;
+      }
+    }
+    for (const child of node.childNodes || []) visit(child, inBlock);
+  }
+  for (const child of body?.childNodes || []) visit(child, false);
+  return {tables, blocks, appendAt};
+}
+
+export function documentTableAt(html, index) {
+  return documentIndex(html).tables.get(tableId(index))?.node;
+}
+
+function required(map, key, kind) {
+  const entry = map.get(key);
+  if (!entry) throw Error("找不到" + kind + " " + (key || "") + "，请用 read_online_file 的 tables 视图确认编号");
+  return entry;
+}
+
+function summary(table, {node,heading}) {
+  let grid;
+  try { grid = tableGrid(node); }
+  catch (error) { return {table,heading,rows:tableRows(node).length,error:error.message}; }
+  const sample = grid.matrix.slice(0, 3).map((row,i) =>
+    Array.from(row.slice(0, i ? 8 : 24), cell => excerpt(cell, 60)));
+  return {table, heading, rows:grid.height, columns:grid.width, headers:sample.shift() || [], sample};
+}
+
+function rangeCells(node, range) {
+  const endpoints = range.split(":");
+  if (endpoints.length > 2) throw Error("请指定单个矩形范围");
+  const start = cellIndices(endpoints[0]), end = cellIndices(endpoints.at(-1)), grid = tableGrid(node);
+  if (start.row > end.row || start.column > end.column || end.row >= grid.height || end.column >= grid.width)
+    throw Error("范围超出所选表格或起止坐标颠倒");
+  if ((end.row - start.row + 1) * (end.column - start.column + 1) > 100)
+    throw Error("一次最多读取 100 格，请缩小 range");
+  const seen = new Set(), entries = [];
+  for (let r = start.row; r <= end.row; r++) {
+    for (let c = start.column; c <= end.column; c++) {
+      const cell = grid.matrix[r][c];
+      if (!cell || seen.has(cell)) continue;
+      seen.add(cell);
+      const {row,column} = grid.byNode.get(cell);
+      entries.push({node:cell, address:cellAddress(row + 1,column + 1), header:excerpt(grid.matrix[0][column],100)});
+    }
+  }
+  const cells = describeCells(entries);
+  if (JSON.stringify(cells).length > 30000) throw Error("选定范围内容过长，请缩小 range 或按字符读取原文");
+  return cells;
+}
+
+function windowOf(map, offset, size) {
+  if (!Number.isSafeInteger(offset) || offset < 0) throw Error("分页偏移须为非负整数");
+  return [...map].slice(offset, offset + size);
+}
+
+export function readDocumentTables(html, {table,range,block_offset=0,table_offset=0} = {}) {
+  const {tables,blocks} = documentIndex(html);
+  const counts = {table_count:tables.size, block_count:blocks.size};
+  if (table) {
+    const entry = required(tables, table, "表格");
+    return {...counts, ...summary(table, entry), ...(range && {range,cells:rangeCells(entry.node, range)})};
+  }
+  if (range) throw Error("读取单元格范围请同时传 table 和 range");
+  return {...counts,
+    tables:windowOf(tables,table_offset,tablePageSize).map(([id,entry]) => summary(id,entry)),
+    blocks:windowOf(blocks,block_offset,blockPageSize).map(([anchor,node]) =>
+      ({anchor, type:node.tagName, text:excerpt(node,80)})),
+    ...(table_offset + tablePageSize < tables.size && {next_table_offset:table_offset + tablePageSize}),
+    ...(block_offset + blockPageSize < blocks.size && {next_block_offset:block_offset + blockPageSize}),
+  };
+}
+
+function newTable({headers,rows = []}) {
+  if (!Array.isArray(headers) || !headers.length || !Array.isArray(rows) ||
+      headers.length * (1 + rows.length) > maxTableSlots)
+    throw Error("新表须有非空 headers，每行与表头等宽且表格大小在限制内");
+  function row(values, tag) {
+    if (!Array.isArray(values) || values.length !== headers.length || values.some(v => typeof v !== "string"))
+      throw Error("每行须为与 headers 等宽的文字数组");
+    return "<tr>" + values.map(value => {
+      const text = value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll("\n","<br>");
+      return "<" + tag + "><p>" + text + "</p></" + tag + ">";
+    }).join("") + "</tr>";
+  }
+  return "<table><tbody>" + row(headers,"th") + rows.map(values => row(values,"td")).join("") + "</tbody></table>";
+}
+
+function patchSource(html, patches) {
+  let output = "", offset = 0;
+  for (const {start,end,content} of patches.sort((a,b) => a.start - b.start || a.end - b.end)) {
+    if (start < offset) throw Error("操作涉及重叠的表格或正文块，请拆分后重新读取版本");
+    output += html.slice(offset,start) + content;
+    offset = end;
+  }
+  return output + html.slice(offset);
+}
+
+function cellNodes(table) {
+  return tableRows(table).flatMap(row => row.childNodes.filter(isTableCell));
+}
+
+// Structural edits reserialize rows. Restore the original source of every surviving,
+// untouched cell, including imported attributes, inline markup and nested tables.
+function renderStructure(state, html) {
+  const body = serializeOuter(state.node);
+  const rendered = cellNodes(parseFragment(body, locationOptions).childNodes[0]);
+  const patches = [];
+  cellNodes(state.node).forEach((node,i) => {
+    if (!node.sourceCodeLocation || state.changed.has(node) ||
+        state.originalAttrs.get(node) !== JSON.stringify(node.attrs)) return;
+    const old = node.sourceCodeLocation, loc = rendered[i].sourceCodeLocation;
+    patches.push({start:loc.startOffset, end:loc.endOffset, content:html.slice(old.startOffset,old.endOffset)});
+  });
+  return patchSource(body, patches);
+}
+
+export function editDocumentTables(html, operations) {
+  if (!Array.isArray(operations) || !operations.length) throw Error("请提供非空的表格操作数组");
+  const {tables,blocks,appendAt} = documentIndex(html);
+  const states = new Map(), patches = [], results = [];
+  for (const {table, ...op} of operations) {
+    const report = {op:op.op, ...(table && {table})};
+    results.push(report);
+    if (op.op === "create_table") {
+      let at = appendAt;
+      if (op.anchor) {
+        const node = op.anchor.startsWith("T") ? required(tables,op.anchor,"表格").node : required(blocks,op.anchor,"正文块");
+        if (op.side !== "before" && op.side !== "after") throw Error("请用 side 指定在定位点的 before 或 after 插入表格");
+        const loc = node.sourceCodeLocation;
+        at = op.side === "before" ? loc.startOffset : loc.endOffset;
+      } else if (op.side) throw Error("指定 side 时还需提供现有 B 或 T 编号作为 anchor");
+      patches.push({start:at,end:at,content:newTable(op)});
+      continue;
+    }
+    const {node} = required(tables, table, "表格");
+    if (!states.has(node)) states.set(node, {node,changed:new Set()});
+    const state = states.get(node);
+    if (state.deleted) throw Error(table + " 已在本批操作中删除");
+    if (op.op === "delete_table") {
+      state.deleted = true;
+      continue;
+    }
+    const grid = tableGrid(node);
+    if (isCellEdit(op)) {
+      const entries = Array.from(grid.cells, ([address,cell]) => ({address,...cell}));
+      const changed = updateCells(entries, op, report);
+      for (const cell of changed) state.changed.add(cell);
+      report.changed ??= changed.size ?? changed.length;
+    } else {
+      state.originalAttrs ??= new Map(cellNodes(node).map(cell => [cell,JSON.stringify(cell.attrs)]));
+      applyTableStructure(node, new Set(grid.byNode.keys()), op);
+      if (op.op === "merge_cells") state.changed.add(grid.cells.get(op.cell).node);
+    }
+  }
+  for (const state of states.values()) {
+    if (state.deleted || state.originalAttrs) {
+      const loc = state.node.sourceCodeLocation;
+      patches.push({start:loc.startOffset, end:loc.endOffset, content:state.deleted ? "" : renderStructure(state,html)});
+    } else {
+      for (const cell of state.changed) {
+        const loc = cell.sourceCodeLocation;
+        patches.push({start:loc.startOffset,end:loc.endOffset,content:serializeOuter(cell)});
+      }
+    }
+  }
+  return {html:patchSource(html,patches),results};
+}

@@ -11,7 +11,7 @@ export function targetEdits(targets, changes, before = "") {
   return changes.map(({target, old_text, new_text}) => {
     const field = targets.find(t => t.key === target);
     if (!field || seen.has(target) || typeof old_text !== "string" ||
-        typeof new_text !== "string" || new_text.length > targetChars) throw RangeError("补全位置或内容无效");
+        typeof new_text !== "string") throw RangeError("补全位置或内容无效");
     seen.add(target);
     const atCaret = !field.append && (target === "L1" || target === "p1");
     const prefix = atCaret ? before.slice(before.lastIndexOf("\n") + 1) : "";

@@ -7,6 +7,7 @@ export function drawCanvasTool(workspace) {
   return onlineBatchTool(workspace, {
     name: "draw_online_canvas",
     description: toolDescriptions.draw_online_canvas,
+    addressHint: "传画布 id；修改图元可传 elements:[{id,type,text}]。卡片或箭头的标题写在所属图元的 text。",
     parameters: obj({
       id: str({ pattern: "\\S", description: "目标画布的在线文件 ID" }),
       elements: opt(

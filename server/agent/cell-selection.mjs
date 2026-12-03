@@ -1,17 +1,13 @@
-import { parseFragment, serializeOuter } from "parse5";
+import { serializeOuter } from "parse5";
 import { fault } from "../storage.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 import { selectionImageIds } from "./cell-images.mjs";
 import { cellText, describeCells, isCellEdit, updateCells } from "./cell-content.mjs";
+import { tableId } from "../../shared/table-cells.mjs";
+import { documentTableAt } from "./document-tables.mjs";
 
 function tableAt(html, index) {
-  const nodes = parseFragment(html, { sourceCodeLocationInfo:true }).childNodes.slice().reverse();
-  while (nodes.length) {
-    const node = nodes.pop();
-    if (node.tagName === "table" && index-- === 0) return node;
-    if (node.childNodes) for (let i = node.childNodes.length - 1; i >= 0; i--) nodes.push(node.childNodes[i]);
-  }
-  mismatch();
+  return documentTableAt(html,index) ?? mismatch();
 }
 
 function mismatch() {
@@ -78,10 +74,19 @@ export function cellSelectionScope(ref, source) {
     if (state.gaps.some((s,i) => s !== gaps[i])) mismatch();
     return state;
   }
-  function replaceCells(html,operations) {
-    const {entries,gaps} = current(html);
+  function applyCells(table,entries,op,report) {
+    const formula = op.op === "calculate_column" || op.cells?.some(c => c.calc);
+    const references = formula ? Array.from(tableGrid(table).cells, ([address,cell]) => ({address,...cell})) : entries;
+    const changed = updateCells(entries,op,report,references);
+    report.changed ??= changed.size ?? changed.length;
+    return changed;
+  }
+  function replaceCells(html,operations,reports) {
+    const {table,entries,gaps} = current(html);
     const changed = new Set();
-    for (const op of operations) for (const node of updateCells(entries,op)) changed.add(node);
+    operations.forEach((op,i) => {
+      for (const node of applyCells(table,entries,op,reports[i])) changed.add(node);
+    });
     if (!changed.size) return html;
     return entries.map(({node},i) => {
       const loc = node.sourceCodeLocation;
@@ -89,7 +94,7 @@ export function cellSelectionScope(ref, source) {
     }).join("") + gaps.at(-1);
   }
   return {
-    fileId:ref.id, fragment:JSON.stringify(describeCells(base.entries)), cells:true,
+    fileId:ref.id, table:tableId(ref.tableIndex), fragment:JSON.stringify(describeCells(base.entries)), cells:true,
     imageIds: base.entries.flatMap(({node}) => selectionImageIds(node)),
     read(html) {
       const state = current(html);
@@ -113,13 +118,7 @@ export function cellSelectionScope(ref, source) {
       gaps = locate(html).gaps;
       structural = true;
     },
-    replace(html, content) {
-      let changes;
-      try { changes = JSON.parse(content); } catch { fault("content 须为单元格修改数组的 JSON 字符串"); }
-      return replaceCells(html,[{op:"set_cells", cells:changes}]);
-    },
-    async structure(html, operations, save) {
-      if (!Array.isArray(operations) || !operations.length) fault("table_ops 须为非空操作数组");
+    async structure(html, operations, save, reports) {
       if (pending) fault("前一次表格修改仍在保存，请稍后重试", 409);
       if (operations.some(op => op?.op === "delete_table")) {
         if (operations.length !== 1) fault("删除整张表时仅传一个 delete_table 操作");
@@ -136,7 +135,7 @@ export function cellSelectionScope(ref, source) {
         } finally { pending = undefined; }
       }
       if (deleted) fault("选中的表格已删除，请重新选择要编辑的表格");
-      if (operations.every(isCellEdit)) return save(replaceCells(html,operations));
+      if (operations.every(isCellEdit)) return save(replaceCells(html,operations,reports));
       const {table,entries} = current(html);
       const grid = tableGrid(table);
       if (entries.some(e => grid.cells.get(e.address)?.node !== e.node)) mismatch();
@@ -144,8 +143,8 @@ export function cellSelectionScope(ref, source) {
       function writable(grid) {
         return Array.from(grid.cells, ([address,cell]) => selected.has(cell.node) ? {address,...cell} : null).filter(Boolean);
       }
-      for (const op of operations) {
-        if (isCellEdit(op)) updateCells(writable(tableGrid(table)),op);
+      for (const [i,op] of operations.entries()) {
+        if (isCellEdit(op)) applyCells(table,writable(tableGrid(table)),op,reports[i]);
         else applyTableStructure(table,selected,op);
       }
       const coordinates = gridPlaces(tableGrid(table),selected);

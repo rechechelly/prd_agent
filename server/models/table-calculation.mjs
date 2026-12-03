@@ -44,7 +44,7 @@ export function calculateCell(plan, grid, target, editExisting = false) {
   return calculateReferences(plan, grid, namespace, editExisting ? undefined : targetKey);
 }
 
-function* referenceCells(ref, namespace) {
+export function* referenceCells(ref, namespace = "") {
   if (typeof ref !== "string" || ref.length > 32) invalid();
   const parts = ref.split(":");
   if (parts.length > 2) invalid();
@@ -119,6 +119,10 @@ export function calculateReferences(plan, grid, namespace = "", excluded) {
   return result.decimalPlaces(8).toFixed() + (suffix ? (suffix === "%" ? "" : " ") + suffix : "");
 }
 
+export const isSubtotalLabel = value => /小计$|^(?:合计|总计|总合计|总结|subtotal|total)$/i.test(value?.trim());
+export const isAdditiveHeader = header => /(合计|金额|成本|费用|数量|收入|支出|销量|总额)/.test(header) &&
+  !/平均|占比|单价|率|单位成本/.test(header);
+
 // Recognize an explicit grand-total row only when every preceding detail is
 // available and every intermediate subtotal reconciles with those details.
 export function columnTotal(table, grid) {
@@ -128,8 +132,7 @@ export function columnTotal(table, grid) {
   const {row, column} = target;
   const label = r => grid.cells["A" + r]?.trim();
   if (!/^(总结|总计|合计|总合计|总额)$/.test(label(row)) ||
-      !/(合计|金额|成本|费用|数量|收入|支出|销量|总额)/.test(target.header) ||
-      /平均|占比|单价|率|单位成本/.test(target.header)) return;
+      !isAdditiveHeader(target.header)) return;
   if (grid.cells[cellAddress(row, column)] !== "") return;
   let total = new BigNumber(0), group = new BigNumber(0), unit = "", groupRows = 0;
   for (let r = 2; r < row; r++) {
@@ -139,7 +142,7 @@ export function columnTotal(table, grid) {
     const amount = parseAmount(grid.cells[key]);
     if (!amount || (unit && amount.unit && unit !== amount.unit)) return null;
     unit ||= amount.unit;
-    if (/小计$|^(合计|总计|总合计|总结)$/.test(heading)) {
+    if (isSubtotalLabel(heading)) {
       if (!groupRows || !amount.value.eq(group)) return null;
       group = new BigNumber(0);
       groupRows = 0;
@@ -150,34 +153,4 @@ export function columnTotal(table, grid) {
     }
   }
   return total.toFixed() + (unit ? " " + unit : "");
-}
-
-// Confirm the horizontal monthly-sum rule against an existing example first.
-export function monthlyTotals(table, grid, targets, limit) {
-  if (!table?.target) return;
-  const {row, column, header} = table.target;
-  if (!Number.isInteger(column) || column < 3 || column > 13 || !Number.isInteger(row) || row < 3 ||
-      !/^(合计|总计)$/.test(header) || targets[0]?.key !== cellAddress(row,column)) return;
-  const months = new Set();
-  for (let c = 1; c < column; c++) {
-    const m = /^(0?[1-9]|1[0-2])月$/.exec(grid.cells[cellAddress(1,c)] || "");
-    if (!m || months.has(+m[1])) return;
-    months.add(+m[1]);
-  }
-  const sum = (r, existing) => calculateCell({op:"sum",refs:[cellAddress(r,1) + ":" + cellAddress(r,column-1)]},
-    grid, cellAddress(r,column), existing);
-  try {
-    const example = parseAmount(grid.cells[cellAddress(row-1,column)]);
-    const computed = parseAmount(sum(row-1,true));
-    if (!example || !computed || !example.value.eq(computed.value) || example.unit !== computed.unit) return;
-    const changes = [];
-    const writable = new Set(targets.map(t => t.key));
-    for (let r = row; changes.length < limit; r++) {
-      const target = cellAddress(r,column);
-      if (!writable.has(target) || grid.cells[target] !== "") break;
-      try { changes.push({target, old_text:"", new_text:sum(r,false)}); }
-      catch { break; }
-    }
-    return changes.length ? changes : undefined;
-  } catch { return; }
 }

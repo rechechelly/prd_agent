@@ -164,7 +164,33 @@ export function applyTableStructure(table, selected, op) {
   if (!entry || !selected.has(entry.node)) throw Error("请使用当前选区中的单元格坐标，合并格使用左上角坐标");
   const columns = Array.from({length:width}, (_, i) => i);
   const {row, column, rowspan, colspan} = entry;
-  if (op.op === "split_cell") {
+  if (op.op === "merge_cells") {
+    const end = grid.cells.get(op.end);
+    if (!end || end.row < row || end.column < column)
+      throw Error("合并范围请用左上格 cell 和右下格 end 指定");
+    const bottom = end.row + end.rowspan, right = end.column + end.colspan;
+    if (grid.rows[row].parentNode !== grid.rows[bottom - 1].parentNode)
+      throw Error("合并单元格不能跨越表头、表体或表尾分区");
+    const merged = new Set();
+    for (let r = row; r < bottom; r++) {
+      for (let c = column; c < right; c++) {
+        const node = matrix[r][c], cell = grid.byNode.get(node);
+        if (!selected.has(node) || cell.row < row || cell.column < column ||
+            cell.row + cell.rowspan > bottom || cell.column + cell.colspan > right)
+          throw Error("请选中完整的矩形范围，包含其中的所有合并格");
+        merged.add(node);
+        matrix[r][c] = entry.node;
+      }
+    }
+    if (merged.size < 2) throw Error("合并至少需要两个单元格");
+    for (const node of merged) {
+      if (node === entry.node) continue;
+      for (const child of [...node.childNodes]) {
+        dom.detachNode(child);
+        dom.appendChild(entry.node, child);
+      }
+    }
+  } else if (op.op === "split_cell") {
     if (Object.keys(op).some(k => !["op","cell"].includes(k))) throw Error("split_cell 仅接受 cell");
     if (rowspan === 1 && colspan === 1)
       throw Error("该格未合并。要将内容拆成两列，先用 insert_columns 插列，再用 set_cells 分别填写");

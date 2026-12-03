@@ -1,6 +1,6 @@
 import { fault } from "../storage.mjs";
 
-export async function complete(p, messages, max_tokens = 100, signal, { json = false } = {}) {
+export async function complete(p, messages, max_tokens = 100, signal, { tools } = {}) {
   let r;
   const host = new URL(p.base).hostname;
   try {
@@ -16,8 +16,7 @@ export async function complete(p, messages, max_tokens = 100, signal, { json = f
         model: p.model,
         messages,
         max_tokens,
-        ...(json && ["api.deepseek.com", "api.openai.com"].includes(host)
-          ? { response_format: { type: "json_object" } } : {}),
+        ...(tools && { tools, tool_choice: "required", parallel_tool_calls: false }),
         ...(host === "api.deepseek.com"
           ? { thinking: { type: "disabled" } }
           : {}),
@@ -27,17 +26,26 @@ export async function complete(p, messages, max_tokens = 100, signal, { json = f
     signal?.throwIfAborted();
     fault("未能连接模型接口，请检查地址、网络及超时设置", 502);
   }
-  if (!r.ok)
-    fault("模型接口返回 HTTP " + r.status + "，请核对密钥、模型和余额", 502);
-  const choice = (await r.json()).choices?.[0];
+  if (!r.ok) {
+    const hint = tools && [400, 422].includes(r.status)
+      ? "，请确认模型接口支持必选工具调用" : "，请核对密钥、模型和余额";
+    fault("模型接口返回 HTTP " + r.status + hint, 502);
+  }
+  const choice = (await r.json().catch(() => null))?.choices?.[0];
   const message = choice?.message;
-  if (
-    !message ||
-    typeof message.content !== "string" ||
-    !message.content.trim()
-  )
-    fault(choice?.finish_reason === "length" && json
-      ? "补全模型已用尽单次输出预算，请切换模型后重试" : "模型没有返回可用文本", 502);
+  if (tools) {
+    if (choice?.finish_reason === "length") fault("模型输出已截断，本次补全未应用", 502);
+    if (choice?.finish_reason && !["tool_calls", "stop"].includes(choice.finish_reason))
+      fault("模型未完成本次补全工具调用", 502);
+    if (!Array.isArray(message?.tool_calls) || message.tool_calls.length !== 1)
+      fault("模型未返回单个补全工具调用，请确认模型支持工具调用", 502);
+    if (message.tool_calls[0]?.type !== "function" ||
+        !tools.some(tool => tool.function.name === message.tool_calls[0]?.function?.name))
+      fault("模型返回了当前补全不可用的工具", 502);
+    return message.tool_calls;
+  }
+  if (typeof message?.content !== "string" || !message.content.trim())
+    fault("模型没有返回可用文本", 502);
   return message.content;
 }
 

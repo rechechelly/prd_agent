@@ -16,6 +16,8 @@ const local = "127.0.0.1";
 const image = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const review = "当前只能看到「机器与网络」算力表及后续两张表，充值金额 11500000 与其余月份量级差异明显，建议先补充汇总规则，再出具体续写或修正。";
 
+const edit = (new_text, old_text = "", target = "L1") => [{target, old_text, new_text}];
+
 async function listen(server) {
   server.listen(0, local);
   await once(server, "listening");
@@ -26,6 +28,7 @@ async function listen(server) {
 async function fixture(t) {
   const data = await mkdtemp(path.join(tmpdir(), "xuye-completion-"));
   const calls = [];
+  let expectedRequests = 0;
   let reply;
   const model = createServer(async (req, res) => {
     let raw = "";
@@ -33,7 +36,7 @@ async function fixture(t) {
     const body = JSON.parse(raw);
     const content = body.messages.at(-1).content;
     const input = JSON.parse(Array.isArray(content) ? content[0].text : content);
-    calls.push({ input, images:Array.isArray(content) ? content.slice(1).map(part => part.image_url.url) : [], tools: body.tools });
+    calls.push({ input, images:Array.isArray(content) ? content.slice(1).map(part => part.image_url.url) : [], tools:body.tools });
     const expected = reply;
     reply = undefined;
     if (!expected || req.url !== "/v1/chat/completions") {
@@ -43,7 +46,12 @@ async function fixture(t) {
     expected.received.resolve(input);
     await expected.gate;
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(expected.output) } }] }));
+    const {output} = expected;
+    const message = Array.isArray(output)
+      ? {role:"assistant", content:null, tool_calls:[{id:"edit", type:"function", function:{
+          name:"edit_online_file", arguments:JSON.stringify({id:input.id, list:output})}}]}
+      : {role:"assistant", content:output};
+    res.end(JSON.stringify({choices:[{message, finish_reason:message.tool_calls ? "tool_calls" : "stop"}]}));
   });
   let app, chrome;
   t.after(async () => {
@@ -59,6 +67,7 @@ async function fixture(t) {
       if (model.listening) await new Promise(resolve => model.close(resolve));
       await rm(data, { recursive: true, force: true });
     }
+    assert.equal(calls.length, expectedRequests, "Unexpected provider request outside a completion trigger");
   });
 
   const modelPort = await listen(model);
@@ -91,6 +100,7 @@ async function fixture(t) {
   return { page, calls, post,
     expect(output, gate) {
       assert.equal(reply, undefined, "Previous expected model request was not received");
+      expectedRequests++;
       const received = Promise.withResolvers();
       reply = { output, gate, received };
       return received.promise;
@@ -142,12 +152,14 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
   }
-  async function complete(output, trigger = doubleTab) {
+  async function complete(output, trigger = doubleTab, expectedStatus = 200) {
+    const before = calls.length;
     const modelInput = expect(output);
     const response = page.waitForResponse(r => r.url().endsWith("/api/agent") && r.request().method() === "POST");
     await trigger();
     const res = await response;
-    assert.ok(res.ok(), await res.text());
+    assert.equal(calls.length, before + 1, "Each trigger sends exactly one provider request, including failures");
+    assert.equal(res.status(), expectedStatus, await res.text());
     return { result: await res.json(), input: await modelInput, trigger: res.request().postDataJSON().trigger };
   }
   async function accept(editor) {
@@ -157,7 +169,8 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await added.waitFor({ state: "detached" });
   }
   async function noPreview(editor, result) {
-    assert.deepEqual(result.list, []);
+    assert.deepEqual(result.changes ?? [], []);
+    assert.deepEqual(result.tables ?? [], []);
     assert.equal(result.advice, undefined);
     await page.locator(".completionPending").waitFor({ state:"detached" });
     assert.equal(await editor.locator("[data-inline-delta]").count(), 0);
@@ -187,7 +200,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     // The workspace save debounce is longer than the autocomplete debounce.
     assert.ok((await saved(doc.id)).includes(first + "。"));
     assert.equal(calls.length, 0);
-    const { input, trigger } = await complete({ insert: "\n\n**变更点**：支持分期。" });
+    const { input, trigger } = await complete(edit("\n\n**变更点**：支持分期。"));
     assert.equal(trigger, "manual");
     assert.ok(input.before.endsWith(first + "。"));
     assert.equal(input.after, "");
@@ -201,12 +214,10 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
   await t.test("keep the image boundary and leave prose untouched on invalid, empty or advice-only replies", async () => {
     await caret(prose, "支持分期。", "支持分期。".length);
     const before = await saved(doc.id);
-    const { result } = await complete({ list: [{ old_text: second, new_text: "另一个标题" }] });
-    await noPreview(prose, result);
-    const empty = await complete({ insert: "" });
-    await noPreview(prose, empty.result);
-    await noPreview(prose, (await complete({ advice:review })).result);
-    await noPreview(prose, (await complete({ insert:review })).result);
+    await noPreview(prose, (await complete(edit("另一个标题", second), doubleTab, 502)).result);
+    await noPreview(prose, (await complete([])).result);
+    await noPreview(prose, (await complete(review, doubleTab, 502)).result);
+    await noPreview(prose, (await complete(edit(review))).result);
     assert.equal(await page.getByText(review, {exact:true}).count(), 0);
     assert.equal(await saved(doc.id), before);
   });
@@ -214,7 +225,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
   await t.test("auto completion after the image; send image as a separate model input", async () => {
     await toggle.click();
     await caret(prose, last, last.length);
-    const { input, trigger } = await complete({ insert: "建议在月底核对账单。" }, () => page.keyboard.insertText("另："));
+    const { input, trigger } = await complete(edit("建议在月底核对账单。"), () => page.keyboard.insertText("另："));
     assert.equal(trigger, "auto");
     assert.ok(input.before.includes("［图片］"));
     assert.deepEqual(calls.at(-1).images, [image]);
@@ -228,7 +239,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
   await t.test("paragraph start insertion and a mid-paragraph correction after Chinese IME commit", async () => {
     await prose.getByText(first + "。", { exact: true }).click();
     await page.keyboard.press("Home");
-    const start = await complete({ insert: "1. 【旧版】" });
+    const start = await complete(edit("1. 【旧版】"));
     assert.equal(start.input.cursorAt, "start", JSON.stringify(start.input));
     assert.equal(start.input.before, "");
     await accept(prose);
@@ -239,7 +250,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await caret(prose, "全额还款", 0);
     const ime = await page.context().newCDPSession(page);
     try {
-      const correction = await complete({ list: [{ old_text: "全额还款", new_text: "期还款" }] }, async () => {
+      const correction = await complete(edit("期还款", "全额还款"), async () => {
         const count = calls.length;
         await ime.send("Input.imeSetComposition", { text: "an", selectionStart: 2, selectionEnd: 2 });
         await page.waitForTimeout(500); // Hold preedit beyond the automatic completion debounce.
@@ -265,7 +276,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await page.locator("#sourceMode").click();
     await code.waitFor();
     await caret(code, "<title", 6);
-    const { input, trigger } = await complete({ insert: ">测试</title>" });
+    const { input, trigger } = await complete(edit(">测试</title>"));
     assert.equal(trigger, "manual");
     assert.equal(input.codeLanguage, "html");
     assert.ok(input.before.endsWith("<title"));
@@ -278,7 +289,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
   await t.test("insert at the start of the first source line and at the end of the file", async () => {
     await caret(code, "<!doctype", 0);
     const opening = "<!-- 示例 -->\n";
-    const start = await complete({ insert: opening });
+    const start = await complete(edit(opening));
     assert.equal(start.input.cursorAt, "start");
     assert.equal(start.input.before, "");
     await accept(code);
@@ -287,7 +298,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
 
     await caret(code, "</style>", "</style>".length);
     const closing = "\n<main></main>";
-    const end = await complete({ insert: closing });
+    const end = await complete(edit(closing));
     assert.equal(end.input.cursorAt, "end");
     assert.equal(end.input.atFileEnd, true);
     assert.equal(end.input.after, "");
@@ -298,13 +309,13 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
 
   await t.test("reject a duplicate source anchor, then apply a unique correction after typing", async () => {
     await caret(code, ".item", 0);
-    const bad = await complete({ list: [{ old_text: ".item", new_text: ".card" }] });
+    const bad = await complete(edit(".card", ".item"), doubleTab, 502);
     await noPreview(code, bad.result);
-    await noPreview(code, (await complete({advice:"请确认选择器的用途。"})).result);
+    await noPreview(code, (await complete("请确认选择器的用途。", doubleTab, 502)).result);
     assert.equal(await saved(source.id), html);
     await toggle.click();
     await caret(code, "greeen", 0);
-    const fix = await complete({ advice:"建议检查颜色拼写。", list: [{ old_text: "greeen", new_text: "green" }] },
+    const fix = await complete(edit("green", "greeen"),
       () => page.keyboard.insertText(" "));
     assert.equal(fix.trigger, "auto");
     await accept(code);
@@ -315,7 +326,7 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
   await t.test("cancel an outstanding suggestion when the caret moves", async () => {
     await caret(code, "color", 2);
     const release = Promise.withResolvers();
-    const arrived = expect({ insert: "STALE" }, release.promise);
+    const arrived = expect(edit("STALE"), release.promise);
     const cancelled = page.waitForEvent("requestfailed", req => req.url().endsWith("/api/agent"));
     try {
       await doubleTab();
@@ -336,8 +347,11 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     if (await toggle.getAttribute("aria-pressed") === "true") await toggle.click();
     await cell(2,3).click();
     const original = await saved(costs.id);
-    const noteOnly = {advice:review};
-    await complete(noteOnly);
+    await noPreview(prose, (await complete(review, doubleTab, 502)).result);
+    const fill = [
+      {target:"C2",calc:{op:"product",refs:["A2","B2"]}}, {target:"C3",missing:["B3"]},
+    ];
+    await complete(fill);
     const additions = prose.locator(".completionAddition");
     await additions.first().waitFor();
     assert.deepEqual(await additions.allTextContents(), ["24", "数据缺失"]);
@@ -346,32 +360,31 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await additions.first().waitFor({state:"detached"});
     assert.equal(await saved(costs.id), original);
 
-    await complete(noteOnly);
+    await complete(fill);
     await accept(prose);
     assert.equal(await cell(2,3).textContent(), "24");
     assert.equal(await cell(3,3).textContent(), "数据缺失");
     await cell(3,2).click();
     await page.keyboard.insertText("4");
-    await complete({changes:[{target:"C3", calc:{op:"product",refs:["A3","B3"]}}]});
+    await complete([{target:"C3",calc:{op:"product",refs:["A3","B3"]}}]);
     await accept(prose);
     const html = await saved(costs.id);
     const amounts = await page.evaluate(html => [...new DOMParser().parseFromString(html, "text/html")
       .querySelectorAll("tr td:last-child")].map(el => el.textContent), html);
     assert.deepEqual(amounts, ["24", "40", "11500000"]);
     await cell(4,3).click();
-    await noPreview(prose, (await complete({changes:[{target:"pAfter",insert:review}]})).result);
+    await noPreview(prose, (await complete(edit(review, "", "pAfter"))).result);
     assert.equal(await saved(costs.id), html);
     assert.ok(!html.includes(review));
 
     await toggle.click();
     const rule = "保留已填数字。";
     await caret(prose, rule, rule.length);
-    const auto = await complete(noteOnly, () => page.keyboard.insertText(" "));
+    const auto = await complete(review, () => page.keyboard.insertText(" "), 502);
     assert.equal(auto.trigger, "auto");
     await noPreview(prose, auto.result);
-    assert.equal(await toggle.textContent(), "自动补全 · 开");
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
     assert.ok(!(await saved(costs.id)).includes(review));
   });
-  assert.equal(calls.length, 20, "One provider call per trigger");
-  assert.ok(calls.every(call => call.tools === undefined));
+  assert.ok(calls.every(call => call.tools.some(tool => tool.function.name === "edit_online_file")));
 });

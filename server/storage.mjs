@@ -63,17 +63,6 @@ if (!setting("password")) {
   set("password", passwordRecord(password));
 }
 
-export function setOwnerCredentials(username, password) {
-  username = username.trim();
-  if (!username || !password) fault("请输入账号和密码");
-  const record = passwordRecord(password);
-  transaction(() => {
-    set("username", username);
-    set("password", record);
-    db.exec("DELETE FROM sessions");
-  });
-}
-
 export function login(username, password, remember) {
   if (
     typeof username !== "string" ||

@@ -16,7 +16,7 @@ import {
 import { agentHistory, pausedRequest, pauseKind, transcriptPath, sessionStore, submittedUserEntry } from "./history.mjs";
 import { diagnostic, toolProgress } from "./stream.mjs";
 import { requestTokenMeter } from "./token-usage.mjs";
-import { onlineWorkspace } from "../workspace/online-files.mjs";
+import { contentVersion, onlineWorkspace } from "../workspace/online-files.mjs";
 import { toolReply } from "./text-tool.mjs";
 import { discoverSkills, skillRuntime } from "../skills.mjs";
 import { boardType } from "../../shared/workspace-files.mjs";
@@ -141,6 +141,7 @@ export async function runAgent(
         if (scope.cells && continuing && saved?.tableSelection) scope.restore(projected, saved.tableSelection);
         scope.fragment = scope.read(projected);
       }
+      if (scope?.cells) scope.contentVersion = contentVersion(images.projectHtml(currentHtml));
     } catch (error) {
       if (req.queued && error.status) {
         await messageQueue(identity, "rejectSelection", { requestId });
@@ -322,7 +323,7 @@ export async function runAgent(
               correctionCount++;
               progress?.({ label: "正在核对工具结果并修正" });
               return {
-                continue: scope ? "核对工具结果。答疑直接回答，修改用 edit_online_file 按本轮选区的参数提交。" : correctToolResult,
+                continue: scope ? "核对工具结果。答疑直接回答，修改按本轮选区绑定的编辑工具提交。" : correctToolResult,
               };
             }
           },
