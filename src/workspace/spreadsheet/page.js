@@ -32,7 +32,7 @@ export function installSheetImport() {
   return () => imported || createWorkbook();
 }
 
-export function spreadsheetPage({ changed, refresh, quote }) {
+export function spreadsheetPage({ changed, refresh, quote, completion }) {
   let entry, grid, displayed, editable;
   function close() {
     grid?.dispose();
@@ -62,6 +62,10 @@ export function spreadsheetPage({ changed, refresh, quote }) {
       editable = !proposal;
       grid = mountSpreadsheet($("sheetMount"), book, {
         readOnly: !editable,
+        completion: completion && {
+          ...completion,
+          request: (input, signal) => completion.request(file, input, signal),
+        },
         onAskAgent: editable ? quote : undefined,
         onChange(next) {
           displayed = file.workbook = next;
@@ -91,5 +95,5 @@ export function spreadsheetPage({ changed, refresh, quote }) {
       bar.append(button);
     }
   }
-  return { render, close };
+  return { render, close, clearCompletion: () => grid?.clearCompletion() };
 }

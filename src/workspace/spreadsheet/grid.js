@@ -91,8 +91,25 @@ export function createGrid(el, events, readOnly) {
         (rect) => rect.top <= row && rect.bottom >= row && rect.left <= column && rect.right >= column,
       );
       cell.setAttribute("aria-selected", String(selected));
-      paintCell(cell, style);
-      if (!style?.align && typeof view.value(sheet.id, key) === "number") cell.style.textAlign = "right";
+      const proposal = view.proposals?.get(key);
+      const shownStyle = proposal ? proposal.style : style;
+      paintCell(cell, shownStyle);
+      if (proposal) {
+        const before = cell.textContent,
+          added = document.createElement("ins");
+        added.textContent = proposal.display;
+        if (shownStyle?.color) added.style.color = shownStyle.color;
+        if (shownStyle?.background) added.style.backgroundColor = shownStyle.background;
+        cell.classList.add("ss-proposed");
+        cell.title = proposal.raw;
+        cell.replaceChildren(added);
+        if (before && before !== proposal.display) {
+          const removed = document.createElement("del");
+          removed.textContent = before;
+          cell.append(removed);
+        }
+      }
+      if (!shownStyle?.align && typeof view.value(sheet.id, key) === "number") cell.style.textAlign = "right";
     }
     for (const m of visibleMerges) {
       const topRank = geo.rank(m.top);
@@ -291,6 +308,7 @@ export function createGrid(el, events, readOnly) {
       e.preventDefault();
       finish(e.key !== "Escape");
       el.focus({ preventScroll: true });
+      if (e.key === "Tab" && events.completionKey?.(e)) return;
       if (e.key !== "Escape")
         events.move(
           e.key === "Enter" ? (e.shiftKey ? -1 : 1) : 0,

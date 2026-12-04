@@ -209,6 +209,27 @@
   pointer-events: none;
   background: #7261b114;
 }
+.ss-cell.ss-proposed {
+  box-shadow: inset 0 -2px #7863b3;
+}
+.ss-cell.ss-proposed ins,
+.ss-formula input.ss-proposed-formula {
+  color: #574286;
+  background: #f3efff;
+}
+.ss-cell.ss-proposed ins {
+  padding: 1px 3px;
+  border-radius: 2px;
+  text-decoration: none;
+}
+.ss-cell.ss-proposed del {
+  margin-left: 5px;
+  color: #78737e;
+  font-size: 0.85em;
+}
+.ss-cell.ss-proposed > * {
+  pointer-events: none;
+}
 .ss-head {
   display: grid;
   place-items: center;

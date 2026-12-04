@@ -18,6 +18,7 @@ export function targetEdits(targets, changes, before = "") {
     const [edit] = cursorEdits(field.text, [{old_text, new_text}], prefix);
     if (!edit) return null;
     if (old_text === "" && field.append) edit.from = edit.to = field.text.length;
+    if (old_text === "" && field.caretOffset != null) edit.from = edit.to = field.caretOffset;
     return {target, ...edit};
   }).filter(Boolean);
 }

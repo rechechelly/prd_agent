@@ -12,6 +12,7 @@ import { checkSize, clipboardAxes, rangeLabel, selectedChanges } from "./ranges"
 import { filterMenu } from "./filter";
 import { fillCells } from "./fill";
 import { createGrid } from "./grid";
+import { sheetCompletion } from "./completion";
 import { control, makeToolbar } from "./toolbar";
 import "./spreadsheet.css";
 
@@ -81,15 +82,37 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     b = { ...b, row: end };
   }
   const display = (key) => formatValue(value(sheet.id, key), sheet.cells[key]?.style, !!book.date1904);
+  const completion =
+    !readOnly && options.completion?.request
+      ? sheetCompletion({
+          ...options.completion,
+          redraw: () => redraw(),
+          apply,
+          move: () => adjust(0, 1),
+          snapshot: () =>
+            !stopped &&
+            document.activeElement === gridEl && {
+              book,
+              sheet,
+              cursor: address(a.row, a.column),
+              range: selection().ranges.join(","),
+            },
+        })
+      : undefined;
   function redraw(scrollTo, announce = false) {
     if (stopped) return;
     const key = address(a.row, a.column),
       current = sheet.cells[key];
-    grid.update({ sheet, a, b, areas: areas(), geo, value, display, filters: filters(), uid }, scrollTo);
+    const proposals = completion?.cells;
+    grid.update(
+      { sheet, a, b, areas: areas(), geo, value, display, proposals, filters: filters(), uid },
+      scrollTo,
+    );
     if (document.activeElement !== posBox) posBox.value = selection().ranges.join(", ");
     posBox.title = posBox.value + " · Ctrl / ⌘ 可追加选区";
     posBox.style.setProperty("--ss-ref-width", Math.min(33, Math.max(12, posBox.value.length + 3)) + "ch");
-    if (document.activeElement !== formula) formula.value = cellText(current);
+    if (document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
+    formula.classList.toggle("ss-proposed-formula", !!proposals?.has(key));
     toolbar(current?.style || {}, undo.length > 0, redo.length > 0, Object.keys(filters()).length > 0);
     if (announce) onSelection?.(selection());
   }
@@ -107,10 +130,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     secondary = keep;
     a = start;
     b = end;
+    completion?.schedule();
     redraw(scrollTo, true);
   }
   function apply(next, remember = true) {
     if (readOnly || book === next) return;
+    completion?.clear();
     if (remember) {
       undo.push(book);
       if (undo.length > 40) undo.shift();
@@ -134,6 +159,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     const key = address(p.row, p.column);
     if (cellText(sheet.cells[key]) === raw) return;
     set([{ address: key, ...cellFromText(raw) }]);
+    completion?.schedule();
   }
   function adjust(dr, dc, extend = false) {
     let pos = extend ? b : a;
@@ -181,6 +207,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   }
   function edit(text) {
     if (readOnly) return;
+    completion?.clear();
     const start = text ?? cellText(sheet.cells[address(a.row, a.column)]);
     grid.edit(a, start, true);
   }
@@ -197,6 +224,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   }
   function switchSheet(id) {
     if (sheet.id === id) return;
+    completion?.clear();
     selections.set(sheet.id, { a, b, secondary });
     sheet = book.sheets.find((s) => s.id === id);
     ({ a, b, secondary } = selections.get(id) || {
@@ -308,6 +336,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       edit,
       commit,
       move: adjust,
+      completionKey: (event) => completion?.keydown(event),
       selectAll: () => select({ row: 0, column: 0 }, { row: geo.lastRow, column: geo.lastCol }),
       axis: selectAxis,
       fillTo: (dest) => attempt(() => fill(null, dest)),
@@ -353,11 +382,20 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   formula.onblur = () => {
     if (!readOnly) commit(a, formula.value);
   };
+  formula.onfocus = () => {
+    completion?.clear();
+    formula.value = cellText(sheet.cells[address(a.row, a.column)]);
+  };
+  gridEl.addEventListener("blur", () => completion?.clear());
   root.onpointerdown = (e) => {
     if (!menu.hidden && !menu.contains(e.target) && !bar.contains(e.target)) menu.hidden = true;
   };
   gridEl.addEventListener("keydown", (e) => {
     if (e.target !== gridEl || e.isComposing) return;
+    if (completion?.keydown(e)) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Escape" && secondary.length) {
       e.preventDefault();
       select(a, b);
@@ -496,8 +534,10 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   return {
     getWorkbook: () => book,
     getSelection: selection,
+    clearCompletion: () => completion?.clear(),
     update(next) {
       if (book === next) return;
+      completion?.clear();
       book = next;
       sheet = book.sheets.find((s) => s.id === sheet.id) || book.sheets[0];
       undo.length = redo.length = 0;
@@ -507,6 +547,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     },
     dispose() {
       stopped = true;
+      completion?.clear();
       grid.dispose();
       clearTimeout(timer);
       root.remove();

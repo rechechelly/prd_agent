@@ -96,15 +96,15 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const offset = $from.parentOffset, block = $from.parent;
     const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
     const ends = offset === block.content.size || (code && block.textBetween(offset, offset + 1) === "\n");
-    const {targets, table, tables, tableSpans, documentLayout} = gap ?
+    const {targets, table, tables, tableSpans, documentLayout, cellContext} = gap ?
       {targets:[{key:"L1",text:"",start:from}]} : code ? {targets:forwardTargets($from)} : documentCompletionRange($from);
     const context = {
-      cursor: {position:from, blockOffset:offset, target:targets.find(t => t.start === from)?.key},
+      cursor: {position:from, blockOffset:offset, target:targets.find(t => t.start + (t.caretOffset || 0) === from)?.key},
       structureTables: tableSpans?.filter(t => t.complete).map(t => t.id),
       before: base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
       after: suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
-      table, tables, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
+      table, tables, cellContext, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
       boundary: gap ? ($from.nodeBefore?.type.name || $from.nodeAfter?.type.name) : suffix.boundary,
       editableAfter: suffix.text, blockPath: blockPathAt($from),
       cursorAt: gap ? "empty" : starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",

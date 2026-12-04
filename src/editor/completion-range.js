@@ -1,6 +1,7 @@
 import { targetCount, targetChars } from "../../shared/completion-targets.mjs";
 import { cellAddress, completionTableLimit, tableCellLimit, tableCellTextLimit, tableId, tableTextLimit } from "../../shared/table-cells.mjs";
 import { TableMap } from "@tiptap/pm/tables";
+import { sparseCellContext } from "../../shared/table-completion-context.mjs";
 import { DOMSerializer, Slice } from "@tiptap/pm/model";
 
 // Expose nearby editable text up to the first embedded object or container boundary.
@@ -56,6 +57,24 @@ function* tableEntries(node, map, indexes) {
   }
 }
 
+function documentCellContext(node, map, focus, table) {
+  const cells = Object.create(null);
+  node.forEach((row, rowStart, r) => {
+    let col = 0;
+    row.forEach((cell, offset) => {
+      const pos = rowStart + 1 + offset;
+      while (col < map.width && map.map[r * map.width + col] !== pos) col++;
+      if (col >= map.width) return;
+      if (col <= focus.left + 4 && cell.children.every(child => child.isTextblock)) {
+        const text = cell.textBetween(0, cell.content.size, " ");
+        if (text.trim()) cells[cellAddress(r + 1, col + 1)] = text;
+      }
+      col += cell.attrs.colspan;
+    });
+  });
+  return { ...sparseCellContext(cells, cellAddress(focus.top + 1, focus.left + 1)), table };
+}
+
 function tableContext(span, focus, leadIn, id) {
   const map = TableMap.get(span.node);
   const columns = Array.from({length:Math.min(map.width, 32)}, (_, i) => i);
@@ -67,7 +86,7 @@ function tableContext(span, focus, leadIn, id) {
   };
   const entries = tableEntries(span.node, map, tableIndexes(map, focus, columns));
   return {
-    entries, start:span.start,
+    entries, start:span.start, cellContext:focus && documentCellContext(span.node, map, focus, id),
     grid: { id, leadIn, height:map.height, width:map.width, cells:Object.create(null),
       ...(focus && {target:{row:focus.top + 1, column:focus.left + 1, header:value(0, focus.left)},
         fields:columns.map(col => [value(0, col), value(focus.top, col)])}) },
@@ -141,8 +160,8 @@ export function documentCompletionRange($from) {
         cell.firstChild.children.some(child => !child.isText) || contentStart + text.length < $from.pos) continue;
     const atCursor = contentStart <= $from.pos;
     const offset = atCursor ? $from.pos - contentStart : 0;
-    available.push({key:multi ? context.grid.id + "." + key : key, text:text.slice(offset),
-      start:contentStart + offset, append:!atCursor});
+    available.push({key:multi ? context.grid.id + "." + key : key, text,
+      start:contentStart, append:!atCursor, ...(atCursor && {caretOffset:offset})});
   }
   const tables = contexts.map(context => context.grid);
   const after = spans.at(-1).after, next = doc.nodeAt(after);
@@ -162,7 +181,7 @@ export function documentCompletionRange($from) {
     return {start, after, id, complete};
   });
   return {...(multi ? {tables} : {table:{...tables[0], standalone:!!standalone}}), targets, documentLayout:true,
-    tableSpans};
+    tableSpans, cellContext:contexts[0].cellContext};
 }
 
 // Local positions never leave the editor. Stop at embedded objects and at container boundaries.

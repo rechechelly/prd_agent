@@ -520,7 +520,8 @@ function header() {
       : $(page).querySelector(".pagehead") || $(page);
   if ($("assistantToggle").parentNode !== mount)
     mount.append($("assistantToggle"));
-  mountCompletionControls(mount, isDoc || (page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden));
+  const editableSheet = page === "sheetPage" && online && !doc.externalReviews?.some(r => r.workbook && !r.resolved);
+  mountCompletionControls(mount, isDoc || editableSheet || (page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden));
   const comments = $("commentsToggle");
   if (doc && comments.parentNode !== mount) mount.insertBefore(comments, $("assistantToggle"));
   const share = $("share");
@@ -553,6 +554,7 @@ function show(p) {
   }
   if (page === "sheetPage" && p !== page) workbookPage.close();
   page = p;
+  completionStatus();
   switchComposer(selectedSession(doc));
   for (const id of ["work", "boardPage", "sheetPage", "result", "emptyPage"])
     $(id).hidden = p !== id;
@@ -755,7 +757,8 @@ function create(parent = "") {
 let completionEnabled = true;
 function completionStatus(message = "", error) {
   const button = $("completionToggle");
-  button.textContent = message || (completionEnabled ? "自动补全 · 开" : "自动补全 · 关");
+  const label = page === "sheetPage" ? "单元格自动补全" : "自动补全";
+  button.textContent = message || label + (completionEnabled ? " · 开" : " · 关");
   button.setAttribute("aria-pressed", String(completionEnabled));
   button.title = error || "开启后在输入停顿时自动补全。随时双按 Tab 获取或更换建议，单按 Tab 采纳，Esc 取消。";
 }
@@ -776,7 +779,7 @@ const codeCompletion = editorCompletion({
   ...commonCompletion,
   isActive: () => page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden,
 });
-function hideSuggestion() { completion.clear(); codeCompletion.clear(); }
+function hideSuggestion() { completion.clear(); codeCompletion.clear(); workbookPage?.clearCompletion(); }
 function documentBody(html) {
   const body = new DOMParser().parseFromString(html, "text/html").body;
   body.querySelectorAll("style,script,noscript").forEach((el) => el.remove());
@@ -1689,6 +1692,13 @@ async function setup() {
   closeDirectoryDrawer = installLayout();
   workbookPage = spreadsheetPage({
     changed, refresh: chat,
+    completion: online && {
+      autoEnabled: commonCompletion.autoEnabled,
+      status: completionStatus,
+      request: (file, input, signal) => api("agent", {
+        mode: "complete", doc: file.id, title: file.title, modelId: selectedModel("completion"), ...input,
+      }, { signal }),
+    },
     async quote({ sheetId, sheetName, ranges }) {
       if (!online) return toast("请在登录版工作台引用工作表选区");
       const file = doc, session = composerSession, book = file.workbook;
