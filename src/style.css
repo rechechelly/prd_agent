@@ -217,9 +217,8 @@ button.primary:hover,
   margin-bottom: var(--block-menu-reserve, 0px);
 }
 #paper {
-  max-width: 810px;
-  margin: auto;
-  padding: 24px clamp(22px, 4vw, 66px) 75px;
+  /* Leave room on the left for block handles and table controls. */
+  padding: 24px clamp(10px, 3%, 32px) 75px clamp(42px, 6%, 58px);
 }
 #title {
   display: block;
@@ -749,9 +748,6 @@ dialog textarea {
   #agent {
     width: 246px;
   }
-  #paper {
-    padding-inline: 26px;
-  }
 }
 @media (max-width: 820px) {
   #layout {
@@ -795,7 +791,7 @@ dialog textarea {
     overflow-x: auto;
   }
   #paper {
-    padding: 24px 19px;
+    padding-bottom: 24px;
   }
 }
 
@@ -1305,9 +1301,6 @@ button.danger:hover {
   text-align: left;
 }
 @media (max-width: 760px) {
-  #paper {
-    padding-left: 34px;
-  }
   .tiptap {
     overflow: visible;
   }
