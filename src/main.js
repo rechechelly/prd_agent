@@ -49,7 +49,9 @@ import {
   changed,
   flush,
   forkChat,
+  hasNewWorkspace,
   online,
+  refreshSavedWorkspace,
   streamChat,
 } from "./service";
 import { openDiscussion, stopReview } from "./review/review";
@@ -1008,8 +1010,9 @@ function chat(focusIndex) {
   if (pending) messages.push(pending);
   if (online) {
     const state = queueState(session);
-    const blocked = hasProposal(file, session);
-    renderQueue(session, pending, blocked, item => prioritize(file, session, item));
+    const hold = hasProposal(file, session) ? "处理待采纳修改后继续发送" :
+      turns.some(t => t.control === "ready") ? "取回已生成的回复后继续发送" : "";
+    renderQueue(session, pending, hold, item => prioritize(file, session, item));
     if (!state.initialized) {
       state.initialized = true;
       state.stopped = !!session.pausedQuestion;
@@ -1017,7 +1020,7 @@ function chat(focusIndex) {
         refreshChat(file, session);
         drainQueue(file, session);
       }).catch(error => toast(error.message));
-    } else if (!blocked) queueMicrotask(() => drainQueue(file, session));
+    } else queueMicrotask(() => drainQueue(file, session));
   }
   renderTabs(file, session);
   if (!messages.length) {
@@ -1230,7 +1233,7 @@ function chat(focusIndex) {
     }
   }
   if (pending) updateChatProgress(pending);
-  else if (session.lastAgentFailure && !failures.length) {
+  else if (session.lastAgentFailure && !failures.length && !queueState(session).running) {
     const failure = document.createElement("div");
     failure.className = "agentFailure";
     failure.setAttribute("role", "status");
@@ -1258,36 +1261,95 @@ function interrupt(pending) {
   updateChatProgress(pending);
   if (pending.canPause) pending.sendPause();
 }
+async function refreshChatWorkspace(revision) {
+  const file = doc, html = file?.html, scene = file?.scene;
+  const index = await refreshSavedWorkspace(revision);
+  if (!index) return;
+  completionEnabled = index.completionEnabled !== false;
+  completionStatus();
+  if (doc && !docs.includes(doc) && !folders.includes(doc)) {
+    await openDoc(firstDocument() || folders[0], true);
+  } else if (file && doc === file) {
+    if (page === "work" && html !== file.html) editor.commands.setContent(file.html || "<p></p>", { emitUpdate: false });
+    if (page === "boardPage" && scene !== file.scene) mountedBoard = null;
+    if (page === "work") $("title").value = file.title;
+    switchComposer(selectedSession(file));
+    tree();
+    header();
+  }
+}
 async function prioritize(file, session, item) {
   const state = queueState(session);
   if (state.promoting) return;
   state.promoting = true;
   const current = sending.get(session);
+  const remote = !current && state.running;
   refreshChat(file, session);
   try {
     await current?.admission;
     await syncQueue(file, session, "prioritize", { requestId: item.requestId });
     state.stopped = false;
     if (current && sending.get(session) === current) interrupt(current);
+    if (remote && state.running?.attemptId === remote.attemptId) {
+      try {
+        await api("agent/pause", { doc: remote.fileId, chatId: session.id, attemptId: remote.attemptId });
+      } catch (error) {
+        if (error.status !== 409) throw error;
+      }
+    }
   } catch (error) {
     toast(error.message);
   } finally {
+    if (remote) {
+      try {
+        await syncQueue(file, session, "list");
+      } catch (error) { toast(error.message); }
+    }
     state.promoting = false;
     refreshChat(file, session);
     drainQueue(file, session);
   }
 }
+function watchQueue(file, session) {
+  const state = queueState(session);
+  if (state.watching || (!state.items.length && composerSession !== session)) return;
+  state.watching = true;
+  setTimeout(async () => {
+    try {
+      const attempt = state.running?.attemptId;
+      if (sending.has(session) || state.promoting || !chats.includes(session)) return;
+      const before = state.items;
+      await syncQueue(file, session, "list");
+      if (!state.running) {
+        await refreshChatWorkspace(state.workspaceRevision);
+        if (chats.includes(session)) await loadTranscript(file, session);
+        state.refreshHistory = false;
+      }
+      state.pollDelay = 0;
+      if (state.running?.attemptId !== attempt || before.length !== state.items.length ||
+          before.some((item,i) => item.requestId !== state.items[i]?.requestId)) refreshChat(file, session);
+    } catch {
+      state.pollDelay = Math.min(30000, (state.pollDelay || 2000) * 2);
+    } finally {
+      state.watching = false;
+      drainQueue(file, session);
+    }
+  }, state.pollDelay || (state.running ? 2000 : 0));
+}
 function drainQueue(file, session) {
   const state = queueState(session);
+  if (sending.has(session) || state.loading || state.promoting || state.watching ||
+      !chats.includes(session) || (!docs.includes(file) && !folders.includes(file))) return;
+  if (state.running || state.refreshHistory || hasNewWorkspace(state.workspaceRevision)) return watchQueue(file, session);
   const transcript = transcripts.get(session);
-  if (!transcript?.loaded || transcript.turns.some(t => t.control === "ready")) return;
-  if (sending.has(session) || state.loading || state.promoting || state.stopped ||
-      !state.items.length || (!docs.includes(file) && !folders.includes(file))) return;
+  if (state.stopped || !state.items.length || !transcript?.loaded) return;
+  const ready = transcript.turns.find(t => t.control === "ready");
   const item = state.items[0];
-  const target = directory().entries.get(item.doc || session.sourceId)?.item;
+  const target = directory().entries.get((ready ? ready.fileId : item.doc) || session.sourceId)?.item;
   if (!target) { state.stopped = true; return; }
   if (target.deferred) { loadFile(target).then(() => drainQueue(target, session)).catch(e => toast(e.message)); return; }
   if (hasProposal(target, session)) return;
+  if (ready) return runQuestion(target, session, ready.q, ready.editIndex, ready.refsUsed || [], ready);
   runQuestion(target, session, item.question, undefined, item.refs, undefined, item);
 }
 async function ask(q, editIndex, editRefs, resume) {
@@ -1296,7 +1358,6 @@ async function ask(q, editIndex, editRefs, resume) {
   if (pendingUploads.get(session)) return toast("附件解析完成后即可发送");
   if ((editRefs ?? quoted).some(ref => ref.kind === "range" && ref.id !== file.id))
     return toast("选区属于其他文件，请回原文件提问或移除选区");
-  session.lastAskedAt = Date.now();
   if (!online || editIndex !== undefined || resume) {
     if (sending.has(session)) return;
     if (resume) queueState(session).stopped = false;
@@ -1312,7 +1373,6 @@ async function ask(q, editIndex, editRefs, resume) {
     renderQuotes();
   }
   try {
-    changed();
     await syncQueue(file, session, "add", item);
   } catch (error) {
     // Keep a rejected submission accessible even if another draft was typed.
@@ -1366,6 +1426,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       editIndex === undefined ? 0 : session.messages.length - editIndex,
       msg,
     );
+    session.lastAskedAt = msg.createdAt;
     session.updatedAt = Date.now();
     changed();
   }
@@ -1391,7 +1452,6 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       const bookmark = transcripts.get(session)?.turns.findLast(t => t.control === "paused");
       pending.resumeFrom = bookmark?.requestId;
       if (bookmark && targetsFile(bookmark, session, owner)) editIndex = pending.editIndex = bookmark.editIndex;
-      changed();
       await flush();
       renderQuotes();
       const r = await streamChat(
@@ -1473,6 +1533,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
         await flush();
       }
     } catch (e) {
+      if ((queued || resume?.control === "ready") && !pending.canPause && (e.code === "agent_busy" || e.code === "queue_changed")) return;
       const error = pending.controller.signal.reason?.message || e.message;
       queueState(session).stopped = !e.selectionExpired;
       if (!queued || pending.canPause || e.selectionExpired)
@@ -1485,9 +1546,9 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       pending.ending = true;
       admit();
       clearInterval(timer);
-      await loadTranscript(owner, session);
       try { await syncQueue(owner, session, "list"); }
       catch (error) { queueState(session).stopped = true; toast(error.message); }
+      if (!queueState(session).running) await loadTranscript(owner, session);
       sending.delete(session);
       refreshChat(owner, session);
       drainQueue(owner, session);

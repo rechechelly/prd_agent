@@ -40,8 +40,14 @@ export const set = (k, v) =>
   db.prepare("INSERT OR REPLACE INTO config VALUES(?,?)").run(k, v);
 export const token = () => randomBytes(32).toString("base64url");
 const hash = (v) => createHash("sha256").update(v).digest("hex");
-export function fault(message, status = 400) {
-  throw Object.assign(new Error(message), { status });
+export function fault(message, status = 400, clientCode) {
+  throw Object.assign(new Error(message), { status, clientCode });
+}
+export function faultBody(error) {
+  return {
+    error: error.status ? error.message : "服务执行失败，请检查服务状态后重试",
+    ...(error.clientCode && { code: error.clientCode }),
+  };
 }
 const passwordRecord = (password) => {
   const salt = token();

@@ -47,6 +47,7 @@ import { readWorkspaceCheckpoint, workspaceCheckpoints } from "./workspace-check
 import { directory, fault, seal, unseal } from "../storage.mjs";
 const active = new Map();
 export const isSessionRunning = session => active.has(sessionStore(session));
+export const runningRequest = identity => active.get(identity)?.request ?? null;
 const validId = (id) => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id);
 const paused = Symbol("paused");
 export async function pauseAgent(docId, sessionId, attemptId) {
@@ -54,7 +55,7 @@ export async function pauseAgent(docId, sessionId, attemptId) {
   const run = active.get(identity);
   if (!run && validId(attemptId) && pausedRequest(identity)?.attemptId === attemptId)
     return { status: "paused" };
-  if (!validId(attemptId) || !run || run.attemptId !== attemptId)
+  if (!validId(attemptId) || !run || run.request.attemptId !== attemptId)
     fault("这次请求已结束或已切换，请查看会话记录", 409);
   run.pause.abort();
   return run.finished;
@@ -74,13 +75,13 @@ export async function runAgent(
   const ownerId = doc.id;
   const storeDoc = session.storeDoc ?? session.sourceId, storeChat = session.storeChat ?? session.id;
   const identity = transcriptPath(storeDoc, storeChat);
-  if (active.has(identity)) fault("这篇文档的助手正在运行", 409);
+  if (active.has(identity)) fault("这篇文档的助手正在运行", 409, "agent_busy");
   const requestId = validId(req.requestId) ? req.requestId : randomUUID();
   const attemptId = validId(req.attemptId) ? req.attemptId : requestId;
   const pause = new AbortController();
   let finish;
   active.set(identity, {
-    attemptId,
+    request: { requestId, attemptId, fileId: ownerId },
     pause,
     disconnected: () => signal?.aborted,
     finished: new Promise((resolve) => {
@@ -752,9 +753,9 @@ export async function runAgent(
     try {
       if (h) await closeChatHarness(identity, h);
     } finally {
-      network?.close();
       active.delete(identity);
       finish({ status: didPause ? "paused" : "ended" });
+      network?.close();
       if (stage && !keepStage)
         await fs.rm(stage, { recursive: true, force: true });
     }

@@ -1,12 +1,13 @@
 import { generatedFiles, generatedId } from "../../shared/workspace-files.mjs";
 import { suggestCompletion } from "../models/completion.mjs";
 import { modelConfig } from "../models/providers.mjs";
-import { fault } from "../storage.mjs";
+import { fault, faultBody } from "../storage.mjs";
 import { recordWorkspaceFiles } from "../workspace/generation-log.mjs";
+import { workspaceRow } from "../workspace/state.mjs";
 import { relatedFiles, targetsFile } from "../../shared/chat-sessions.mjs";
 import { agentHistory, transcriptPath } from "./history.mjs";
 import { messageQueue } from "./queue.mjs";
-import { pauseAgent, recoverableRequest, runAgent } from "./run.mjs";
+import { pauseAgent, recoverableRequest, runAgent, runningRequest } from "./run.mjs";
 import { agentStream } from "./stream.mjs";
 
 function requireFileId(fields, id) {
@@ -104,14 +105,17 @@ export async function agentRoute(url, req, res, files, chats, input) {
   if (path === "/api/agent/pause") return pauseAgent(storeId, storeChat, input.attemptId);
   if (path === "/api/agent/queue" || input.queued) {
     const store = transcriptPath(storeId, storeChat);
-    if (path === "/api/agent/queue") return { items: await queueCommand(store, { ...input, doc: file.id }) };
+    if (path === "/api/agent/queue")
+      return { items: await queueCommand(store, { ...input, doc: file.id }), running: runningRequest(store),
+        workspaceRevision: workspaceRow().revision };
     const [head] = await messageQueue(store);
     if (head?.requestId === input.requestId) {
       if ((head.doc || session.sourceId) !== file.id) fault("排队消息与目标文件不符", 409);
       Object.assign(input, { question: head.question, refs: head.refs, modelId: head.modelId });
+    } else if (runningRequest(store)?.requestId !== input.requestId) {
+      const stored = await recoverableRequest(store);
+      if (stored?.requestId !== input.requestId) fault("消息队列已更新", 409, "queue_changed");
     }
-    else if ((await recoverableRequest(store))?.requestId !== input.requestId)
-      fault("消息队列已更新", 409);
   }
   if (input.editIndex !== undefined) {
     if (!Number.isSafeInteger(input.editIndex) || input.editIndex < 0 || input.editIndex >= session.messages.length)
@@ -129,7 +133,7 @@ export async function agentRoute(url, req, res, files, chats, input) {
   } catch (error) {
     if (!live) throw error;
     live.end("error", {
-      error: error.status ? error.message : "服务执行失败，请检查服务状态后重试",
+      ...faultBody(error),
       ...(error.tokenUsage && { tokenUsage: error.tokenUsage }),
       ...(error.selectionExpired && { selectionExpired: true }),
     });

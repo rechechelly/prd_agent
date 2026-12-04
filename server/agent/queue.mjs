@@ -70,7 +70,7 @@ export async function messageQueue(path, action = "list", input = {}) {
         } else if (action === "rejectSelection") {
           if (index >= 0) queue.items.splice(index, 1);
         } else if (action === "prioritize") {
-          if (index < 0) fault("这条消息已离开队列", 409);
+          if (index < 0) fault("这条消息已离开队列", 409, "queue_changed");
           if (index > 0) {
             const item = JSON.parse(JSON.stringify(queue.items[index]));
             queue.items.splice(index, 1);
@@ -84,7 +84,7 @@ export async function messageQueue(path, action = "list", input = {}) {
 }
 export async function consumeQueued(tx, id) {
   const queue = await tx.doc(Queue);
-  if (queue.items[0]?.requestId !== id) fault("消息队列已更新，请重试", 409);
+  if (queue.items[0]?.requestId !== id) fault("消息队列已更新，请重试", 409, "queue_changed");
   queue.items.shift();
 }
 

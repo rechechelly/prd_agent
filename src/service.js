@@ -1,4 +1,4 @@
-import { packWorkspace } from "./workspace/save-records";
+import { packWorkspace, rememberChat, rememberFile, updateSavedRecords } from "./workspace/save-records";
 import { $, toast } from "./shared";
 export const online =
   location.protocol === "http:" || location.protocol === "https:";
@@ -19,6 +19,7 @@ export async function api(path, body, options) {
     if (res.status === 401 && path !== "login") location.reload();
     throw Object.assign(new Error(data?.error || "请求失败（HTTP " + res.status + "）"), {
       status: res.status,
+      code: data?.code,
     });
   }
   return res.json();
@@ -49,7 +50,7 @@ export async function streamChat(body, controller, onProgress) {
       !response.headers.get("content-type")?.includes("application/x-ndjson")
     ) {
       const data = await response.json();
-      if (!response.ok) throw Error(data.error || "请求失败");
+      if (!response.ok) throw Object.assign(Error(data.error || "请求失败"), { status: response.status, code: data.code });
       return data;
     }
     const reader = response.body.getReader(),
@@ -68,6 +69,7 @@ export async function streamChat(body, controller, onProgress) {
         const packet = JSON.parse(line);
         if (packet.type === "result") return packet.data;
         if (packet.type === "error") throw Object.assign(Error(packet.data.error), {
+          code: packet.data.code,
           selectionExpired: !!packet.data.selectionExpired,
           tokenUsage: packet.data.tokenUsage,
         });
@@ -151,6 +153,31 @@ export async function readFileDetail(id) {
   if (result.revision !== expected && result.revision !== revision)
     throw Error("工作区已在其他窗口更新，请刷新后继续");
   return result;
+}
+
+export function hasNewWorkspace(remoteRevision) {
+  return remoteRevision > revision;
+}
+export async function refreshSavedWorkspace(remoteRevision) {
+  if (!hasNewWorkspace(remoteRevision)) return;
+  await flush();
+  const expected = revision;
+  const latest = await api("workspace");
+  if (latest.revision === expected) return;
+  const local = readState(), files = [...local.docs, ...local.folders];
+  const loaded = new Set(files.filter(f => !f.deferred).map(f => f.id));
+  const index = latest.data;
+  const details = await Promise.all([...index.docs, ...index.folders].filter(f => loaded.has(f.id))
+    .map(f => api("workspace/file?id=" + encodeURIComponent(f.id))));
+  if (dirty || pending || conflict || revision !== expected || details.some(d => d.revision !== latest.revision))
+    throw Error("工作区正在更新，请在保存完成后重试");
+  const bodies = new Map(details.map(d => [d.file.id, d.file]));
+  const sessions = new Map(details.flatMap(d => d.chats.map(s => [s.id, s])));
+  for (const group of ["docs", "folders"])
+    updateSavedRecords(local[group], index[group].map(f => bodies.get(f.id) || f), rememberFile);
+  updateSavedRecords(local.chats, index.chats.map(s => sessions.get(s.id) || s), rememberChat);
+  revision = latest.revision;
+  return index;
 }
 
 export async function forkChat(input, add) {

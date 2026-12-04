@@ -23,7 +23,7 @@ import http from "node:http";
 import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
-import { db, session, login, fault, transaction, setting } from "./storage.mjs";
+import { db, session, login, fault, faultBody, transaction, setting } from "./storage.mjs";
 import {
   generationRuns,
   pendingDelivery,
@@ -363,7 +363,7 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent)
       send(
         res,
-        { error: e.status ? e.message : "服务执行失败，请检查服务状态后重试" },
+        faultBody(e),
         e.status || 500,
       );
     else res.end();

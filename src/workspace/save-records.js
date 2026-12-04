@@ -6,6 +6,16 @@ export function rememberFile(file) {
 export function rememberChat(chat) {
   baseline.set("chat:" + chat.id, JSON.stringify(chat));
 }
+export function updateSavedRecords(items, records, remember) {
+  const local = new Map(items.map(item => [item.id, item]));
+  items.splice(0, items.length, ...records.map(record => {
+    const item = local.get(record.id) || {};
+    for (const key of Object.keys(item)) if (!(key in record)) delete item[key];
+    Object.assign(item, record);
+    if (!item.deferred) remember(item);
+    return item;
+  }));
+}
 export function packWorkspace(data) {
   const sent = new Map();
   function pack(item, kind) {
