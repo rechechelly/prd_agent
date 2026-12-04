@@ -70,7 +70,7 @@ export function agentInstructions({
     instructions +=
       "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
   if (doc.type === "文档") instructions += "\n" + layout;
-  if (doc.type === "表格") instructions += "\n当前为独立工作簿。sheet_range 引用中的 ranges 是用户分别选中的区域，cells 含其地址、当前值和公式。按这些区域编辑或计算，保留间隔中的单元格；用户指定输出位置时将结果写到指定位置。truncated 为真时按各自的 sheet、range 用 read_online_file 定向补读，可用 list 批量读取。用 edit_online_table({id,base_version,operations}) 提交值、公式或行列变更。需要持续重算时写入以 = 开头的公式。";
+  if (doc.type === "表格") instructions += "\n当前为独立工作簿。sheet_range 引用中的 ranges 是用户分别选中的区域，cells 含其地址、当前值和公式。按这些区域编辑或计算，保留间隔中的单元格；用户指定输出位置时将结果写到指定位置。truncated 为真时按各自的 sheet、range 用 read_online_file 定向补读，可用 list 批量读取。用 edit_online_table({id,base_version,operations}) 提交值、公式或行列变更。连续区域使用同一公式时用一条 fill_range，例如 {op:\"fill_range\",sheet:\"Sheet1\",range:\"C1:C99\",formula:\"=A1+B1\"}；工具会平移引用，并回传首尾公式和结果。若用户只要补空格，传 only_empty:true。";
   if (hasPictures)
     instructions +=
       "\n本轮消息中先附用户粘贴或上传的图片，顺序与引用清单中的本轮图片一致，之后才是当前文档的配图。优先根据用户所问的图片内容作答。";

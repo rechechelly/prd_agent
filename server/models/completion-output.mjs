@@ -3,6 +3,7 @@ import { calculateCell, calculateReferences, columnTotal, missingAmountInputs, p
 import { checkedProseTotal, explicitRowCalculations, preservedTableTargets } from "./table-formulas.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { completionDateEdits } from "./table-dates.mjs";
+import { proseAnchor } from "./document-completion-tools.mjs";
 
 // Some models put a first-person account of their context limits inside an edit.
 // Require both the self-description and a reference to generating a completion.
@@ -35,11 +36,14 @@ function proposedChanges(proposals, targets, grid, input) {
   const fields = new Map(targets.map(field => [field.key, field]));
   const reasons = [];
   let incompleteCalculation = false;
+  const summaries = proposals.filter(edit => edit.calc && (edit.target === "pAfter" ||
+    input.referenceTables?.length && proseAnchor(edit.target,input)));
+  const summaryTargets = new Set(summaries.map(edit => edit.target));
   const changes = proposals.map(change => {
     const target = change?.target;
     const calculation = change.calc;
     if (change?.missing && grid && grid.cells[target]) return null;
-    if (change?.missing || (calculation && target !== "pAfter")) {
+    if (change?.missing || (calculation && !summaryTargets.has(target))) {
       const field = fields.get(target);
       try {
         if (!field || !grid || grid.cells[target] !== field.text || (field.text && !input.documentLayout))
@@ -71,15 +75,14 @@ function proposedChanges(proposals, targets, grid, input) {
     return {target, old_text, new_text:insideParagraph && !/[\r\n]/.test(new_text)
       ? new_text.replace(/^\d{1,9}[.)][ \t]+(?=\S)/, "") : new_text};
   }).filter(Boolean);
-  const resolved = targetEdits(targets, changes, input.before);
-  const summary = proposals.find(change => change.target === "pAfter" && change.calc);
-  if (!resolved.length && !summary) return;
-  if (summary && incompleteCalculation) {
-    const independent = changes.filter(change => change.target !== "pAfter");
-    return resolved.some(edit => edit.target !== "pAfter") ? {changes:independent, reason:reasons.join("；")} : undefined;
+  const resolved = targetEdits(targets, changes, input.before, input.cellContext ? targets.length : undefined);
+  if (!resolved.length && !summaries.length) return;
+  if (summaries.length && incompleteCalculation) {
+    const independent = changes.filter(change => !summaryTargets.has(change.target));
+    return resolved.some(edit => !summaryTargets.has(edit.target)) ? {changes:independent, reason:reasons.join("；")} : undefined;
   }
-  if (summary) {
-    if (!input.documentLayout || !grid)
+  if (summaries.length) {
+    if (!grid || !input.documentLayout && !input.referenceTables?.length)
       throw RangeError("汇总说明缺少数值插入位置");
     const cells = {...grid.cells};
     for (const edit of resolved) {
@@ -88,21 +91,25 @@ function proposedChanges(proposals, targets, grid, input) {
       if (!original.endsWith(field.text)) throw RangeError("单元格原文与可编辑位置不一致");
       const offset = original.length - field.text.length;
       cells[edit.target] = original.slice(0, offset + edit.from) + edit.content + original.slice(offset + edit.to);
+      if (input.table?.id && input.referenceTables?.length) cells[input.table.id + "." + edit.target] = cells[edit.target];
     }
-    const summaryChange = changes.find(change => change.target === "pAfter");
-    try {
-      const value = calculateReferences(summary.calc, {cells});
-      summaryChange.new_text = summaryText(summaryChange, value);
-    } catch (error) {
-      if (!reasons.length || !(error instanceof RangeError)) throw error;
-      changes.splice(changes.indexOf(summaryChange), 1);
+    for (const summary of summaries) {
+      const summaryChange = changes.find(change => change.target === summary.target);
+      try {
+        const value = calculateReferences(summary.calc, {cells});
+        summaryChange.new_text = summaryText(summaryChange, value);
+      } catch (error) {
+        if (!reasons.length || !(error instanceof RangeError)) throw error;
+        changes.splice(changes.indexOf(summaryChange), 1);
+      }
     }
   }
   return reasons.length ? {changes, reason:reasons.join("；")} : {changes};
 }
 
 export function completionReply(proposals, input, targets, grid, {tableEdit = false, completeTables = true} = {}) {
-  if (!Array.isArray(proposals) || proposals.length > maxCompletionChanges) throw RangeError("补全位置过多");
+  const limit = input.cellContext ? Infinity : maxCompletionChanges;
+  if (!Array.isArray(proposals) || proposals.length > limit) throw RangeError("补全位置过多");
   if (!proposals.length) return {changes:[]};
   const preserved = grid ? preservedTableTargets(input, targets, grid) : new Set();
   // Verify only the values the model actually proposed in its single tool call.
@@ -123,7 +130,7 @@ export function completionReply(proposals, input, targets, grid, {tableEdit = fa
     .map(p => verified.get(p.target) ?? p);
   const summary = edits.findIndex(p => p.target === "pAfter");
   const tail = targets.find(t => t.key === "pAfter");
-  if (tail && (summary >= 0 || tableEdit && completeTables && edits.length < maxCompletionChanges)) {
+  if (tail && (summary >= 0 || tableEdit && completeTables && edits.length < limit)) {
     const checked = checkedProseTotal(edits[summary],tail.text,input,edits,completeTables);
     if (summary >= 0) edits.splice(summary,1,...(checked ? [checked] : []));
     else if (checked) edits.push(checked);
@@ -132,7 +139,7 @@ export function completionReply(proposals, input, targets, grid, {tableEdit = fa
   const plans = proposals.filter(p => p.format === "YYYY-MM");
   if (plans.length) {
     const excluded = new Set([...preserved, ...result.changes.map(p => p.target)]);
-    const dates = completionDateEdits(plans, input, targets, grid, excluded, maxCompletionChanges - result.changes.length);
+    const dates = completionDateEdits(plans, input, targets, grid, excluded, limit - result.changes.length);
     result.changes.push(...dates);
   }
   return result;

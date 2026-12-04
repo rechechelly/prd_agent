@@ -405,14 +405,16 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     if (last.op === "set_cells" || last.op === "fill_range") {
       const sheet = workbookSheet(next, last.sheet), value = workbookValues(next);
       result.sheet = sheet.id;
+      if (last.op === "fill_range") result.range = last.range;
       const addresses = last.op === "fill_range"
         ? [...new Set(last.range.replaceAll("$", "").toUpperCase().split(":"))]
         : last.cells.slice(0, 24).map(cell => cell.address);
       result.sample = addresses.map(address => {
         const calculated = value(sheet.id, address);
-        return typeof calculated === "string" && calculated.length > 600
-          ? { address, value: calculated.slice(0, 600), truncated: true }
-          : { address, value: calculated };
+        const formula = sheet.cells[address]?.formula;
+        return {address, value:typeof calculated === "string" ? calculated.slice(0,600) : calculated,
+          ...(formula && {formula:formula.slice(0,600)}),
+          ...((typeof calculated === "string" && calculated.length > 600 || formula?.length > 600) && {truncated:true})};
       });
     }
     if (operations.some(item => item.op.endsWith("_sheet")))

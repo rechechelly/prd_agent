@@ -47,10 +47,14 @@ async function fixture(t) {
     await expected.gate;
     res.setHeader("Content-Type", "application/json");
     const {output} = expected;
-    const message = Array.isArray(output)
-      ? {role:"assistant", content:null, tool_calls:[{id:"edit", type:"function", function:{
-          name:"edit_online_file", arguments:JSON.stringify({id:input.id, list:output})}}]}
-      : {role:"assistant", content:output};
+    const message = {role:"assistant", content:typeof output === "string" ? output : null};
+    if (typeof output !== "string") {
+      const fileEdit = Array.isArray(output);
+      message.tool_calls = [{id:"edit",type:"function",function:{
+        name:fileEdit ? "edit_online_file" : "edit_online_table",
+        arguments:JSON.stringify({id:input.id,...(fileEdit ? {list:output} : output)}),
+      }}];
+    }
     res.end(JSON.stringify({choices:[{message, finish_reason:message.tool_calls ? "tool_calls" : "stop"}]}));
   });
   let app, chrome;
@@ -348,9 +352,10 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     await cell(2,3).click();
     const original = await saved(costs.id);
     await noPreview(prose, (await complete(review, doubleTab, 502)).result);
-    const fill = [
-      {target:"C2",calc:{op:"product",refs:["A2","B2"]}}, {target:"C3",missing:["B3"]},
-    ];
+    const setCells = cells => ({operations:[{op:"set_cells",table:"T1",cells}]});
+    const fill = setCells([
+      {cell:"C2",calc:{op:"product",refs:["A2","B2"]}}, {cell:"C3",missing:["B3"]},
+    ]);
     await complete(fill);
     const additions = prose.locator(".completionAddition");
     await additions.first().waitFor();
@@ -366,14 +371,15 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     assert.equal(await cell(3,3).textContent(), "数据缺失");
     await cell(3,2).click();
     await page.keyboard.insertText("4");
-    await complete([{target:"C3",calc:{op:"product",refs:["A3","B3"]}}]);
+    await cell(3,3).click();
+    await complete(setCells([{cell:"C3",calc:{op:"product",refs:["A3","B3"]}}]));
     await accept(prose);
     const html = await saved(costs.id);
     const amounts = await page.evaluate(html => [...new DOMParser().parseFromString(html, "text/html")
       .querySelectorAll("tr td:last-child")].map(el => el.textContent), html);
     assert.deepEqual(amounts, ["24", "40", "11500000"]);
     await cell(4,3).click();
-    await noPreview(prose, (await complete(edit(review, "", "pAfter"))).result);
+    await noPreview(prose, (await complete(edit(review, "", "pAfter"), doubleTab, 502)).result);
     assert.equal(await saved(costs.id), html);
     assert.ok(!html.includes(review));
 
@@ -386,5 +392,9 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     assert.equal(await toggle.getAttribute("aria-pressed"), "true");
     assert.ok(!(await saved(costs.id)).includes(review));
   });
-  assert.ok(calls.every(call => call.tools.some(tool => tool.function.name === "edit_online_file")));
+  for (const {input, tools} of calls) {
+    const names = tools.map(tool => tool.function.name);
+    if (input.cellContext) assert.deepEqual(names, ["edit_online_table"]);
+    else assert.ok(names.includes("edit_online_file"));
+  }
 });

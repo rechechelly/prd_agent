@@ -18,5 +18,7 @@ export const tableTextLimit = 18000;
 export const tableCellTextLimit = 1000;
 
 export const completionTableLimit = 3;
+export const referenceTableCellLimit = 512;
+export const referenceTableTextLimit = 12000;
 
 export const tableId = index => "T" + (index + 1);

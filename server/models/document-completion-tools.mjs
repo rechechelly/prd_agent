@@ -2,7 +2,7 @@ import { arr, compile, obj, oneOf, opt, str, union } from "@earendil-works/pi-sc
 import { maxCompletionChanges } from "../../shared/completion-targets.mjs";
 import { cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
 import { calculateCell, missingAmountInputs, parseAmount, referenceCells } from "./table-calculation.mjs";
-import { calc, cell, columnOperations, createTableOperation, structureOperations, table } from "../workspace/table-operation-schema.mjs";
+import { axisOperations, calc, cell, columnOperations, createTableOperation, structureOperations, table } from "../workspace/table-operation-schema.mjs";
 
 const text = str();
 const target = str({description:"本次快照 targets 中的标识，保留表编号前缀。"});
@@ -11,23 +11,30 @@ const change = obj({target, old_text:text, new_text:text});
 const numericChange = obj({target, calc, old_text:opt(text),
   new_text:opt(str({description:"表后汇总的正文模板，用 {{value}} 表示由公式算出的数值；单元格计算省略此字段。"}))});
 const documentChange = union([change, numericChange, obj({target, missing})]);
-const setCells = obj({op:oneOf(["set_cells"]), table, cells:arr(union([
+const cellChange = union([
   obj({cell,text}), obj({cell,calc}), obj({cell,missing}),
-]), {minItems:1,maxItems:maxCompletionChanges})});
+]);
+const setCells = (limit = {}) => obj({op:oneOf(["set_cells"]), table, cells:arr(cellChange, {minItems:1,...limit})});
 const insertValues = arr(arr(text, {maxItems:tableCellLimit}), {maxItems:tableCellLimit});
 const structures = structureOperations({values:opt(insertValues)});
+const rows = axisOperations(["rows"],{values:opt(insertValues)});
 const create = createTableOperation({
   anchor:str({pattern:"^(?:[LT][1-9]\\d*|p(?:[1-9]\\d*|After))$"}),
   side:oneOf(["before","after"]),
 }, text);
 
-function proseAnchor(key, input) {
+export function proseAnchor(key, input) {
   return (input.table || input.tables ? /^p(?:[1-9]\d*|After)$/ : /^L[1-9]\d*$/).test(key);
 }
 
 function definitions(input) {
   const code = typeof input.codeLanguage === "string";
   const id = input.doc ? str({enum:[input.doc]}) : opt(str());
+  if (input.cellContext) return [{
+    name:"edit_online_table",
+    description:"在当前表格可写范围内按坐标批量预览文字、日期格式或计算。calculate_column 以同行的列字母引用操作数。无改动时返回空 operations。",
+    parameters:obj({id,operations:arr(union([setCells(),...columnOperations,...(input.structureTables?.length ? rows : [])]))}),
+  }];
   const list = arr(code ? change : documentChange, {maxItems:maxCompletionChanges});
   const tools = [{
     name:"edit_online_file",
@@ -39,7 +46,7 @@ function definitions(input) {
   const withTable = !!(input.table || input.tables?.length);
   const structural = !!input.structureTables?.length;
   const withAnchor = input.targets?.some(t => proseAnchor(t.key,input));
-  const operations = [...(withTable ? [setCells, ...columnOperations] : []),
+  const operations = [...(withTable ? [setCells({maxItems:maxCompletionChanges}), ...columnOperations] : []),
     ...(structural ? structures : []), ...(structural || withAnchor ? [create] : [])];
   if (operations.length) tools.push({
     name:"edit_online_table",
@@ -83,7 +90,7 @@ function columnCalculations(column, calc, table, writable, prefix) {
   return proposals;
 }
 
-export function documentToolChanges(calls, input) {
+export function documentToolChanges(calls, input, resolveCell) {
   if (!Array.isArray(calls) || calls.length !== 1 || calls[0]?.type !== "function") invalid("补全需要恰好一次函数调用");
   const {name, arguments:raw} = calls[0].function ?? {};
   const definition = definitions(input).find(t => t.name === name);
@@ -91,11 +98,22 @@ export function documentToolChanges(calls, input) {
   const args = JSON.parse(raw);
   if (!compile(definition.parameters).check(args) || (input.doc && args.id !== input.doc)) invalid("补全参数或文件 id 无效");
   const fields = new Map((input.targets || []).map(t => [t.key,t]));
+  function editableCell(key) {
+    if (fields.has(key)) return fields.get(key);
+    const field = resolveCell?.(key);
+    if (field) {
+      fields.set(key,field);
+      input.targets.push(field);
+      input.table.cells[key] = field.text;
+    }
+    return field;
+  }
   const changes = [], tables = [], columnChanges = new Map();
+  let height = input.table?.height;
   for (const edit of args.list ?? args.changes ?? []) {
     if (!fields.has(edit.target)) invalid("目标超出可编辑范围");
     if (edit.calc || edit.missing) {
-      if (edit.target === "pAfter" && edit.calc)
+      if (edit.calc && (edit.target === "pAfter" || input.referenceTables?.length && proseAnchor(edit.target,input)))
         changes.push({target:edit.target,old_text:edit.old_text ?? "",new_text:edit.new_text ?? "{{value}}",calc:edit.calc});
       else {
         const [id,local] = edit.target.split(".");
@@ -121,11 +139,15 @@ export function documentToolChanges(calls, input) {
     if (!table) invalid("表格超出本次快照");
     if (op.op === "set_cells") {
       for (const {cell,text,calc,missing} of op.cells) {
-        const target = prefix + cell, field = fields.get(target);
+        const target = prefix + cell, field = editableCell(target);
         if (!field || table.cells[cell] !== field.text) invalid("单元格超出本次可编辑范围");
         changes.push(calc ? {target,calc} : missing ? {target,missing} : {target,old_text:field.text,new_text:text});
       }
     } else if (op.op === "format_dates" || op.op === "calculate_column") {
+      if (resolveCell) {
+        const populatedRows = new Set(Object.keys(input.cellContext.cells).map(key => key.match(/\d+$/)[0]));
+        for (const row of populatedRows) if (row !== "1") editableCell(op.column + row);
+      }
       const writable = Object.entries(table.cells).filter(([cell,value]) =>
         cell.replace(/\d+$/,"") === op.column && cell !== op.column + "1" && fields.get(prefix + cell)?.text === value);
       if (!writable.length) invalid("该列没有可完整编辑的数据格");
@@ -138,14 +160,23 @@ export function documentToolChanges(calls, input) {
       }
     } else {
       if (!input.structureTables?.includes(op.table)) invalid("缺少完整可预览的表格");
+      if (input.cellContext) {
+        const {row,column} = cellIndices(op.cell), count = op.count ?? 1;
+        const insert = op.op === "insert_rows", at = row + (insert && op.side === "after" ? 1 : 0);
+        if (column >= table.width || row >= height || at < input.cellContext.writable.top ||
+            (!insert && at + count > height)) invalid("只能增删光标行之后的完整行");
+        height += insert ? count : -count;
+        if (height * table.width > tableCellLimit) invalid("新增后超过可预览的表格大小");
+      }
       tables.push(op);
     }
   }
-  if (changes.length > maxCompletionChanges) invalid("补全位置过多");
+  const limit = input.cellContext ? Infinity : maxCompletionChanges;
+  if (changes.length > limit) invalid("补全位置过多");
   // Explicit edits take priority, then expand column plans in the editor's forward target order.
   for (const edit of changes) columnChanges.delete(edit.target);
   for (const key of fields.keys()) {
-    if (changes.length === maxCompletionChanges) break;
+    if (changes.length === limit) break;
     if (columnChanges.has(key)) {
       changes.push(columnChanges.get(key));
       columnChanges.delete(key);

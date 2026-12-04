@@ -254,25 +254,28 @@ function availableName(book, name, except) {
   if (book.sheets.some((s) => s !== except && s.name.toLowerCase() === name.toLowerCase()))
     throw Error("工作表名称已存在");
 }
-function rangeUpdates(operation, remaining) {
+export function workbookFillBounds(operation, remaining = WORKBOOK_LIMITS.cells) {
+  const box = workbookRange(operation.range);
+  const count = (box.bottom - box.top + 1) * (box.right - box.left + 1);
+  const chars = (operation.formula?.length || String(operation.value ?? "").length) + (operation.style ? JSON.stringify(operation.style).length : 0);
+  if (count > remaining) throw Error("填充超过工作簿单批 20 万个单元格的容量，请缩小范围");
+  if (chars * count > 12_000_000) throw Error("填充内容超过工作簿的 12 MB 容量，请缩小范围");
+  return {...box,count};
+}
+export function* workbookRangeUpdates(operation, remaining = WORKBOOK_LIMITS.cells) {
   const cell = {};
   for (const key of ["formula", "value", "style"])
     if (Object.hasOwn(operation, key)) cell[key] = operation[key];
   if (!Object.keys(cell).length) throw Error("填充范围需要 value、formula 或 style，清空值请传 value:null");
   checkCell(cell);
-  const { top, bottom, left, right } = workbookRange(operation.range);
-  const count = (bottom - top + 1) * (right - left + 1);
-  if (count > remaining || (cell.formula?.length || String(cell.value ?? "").length) * count > 12_000_000)
-    throw Error("填充范围过大，请分批处理");
-  const cells = [];
+  const { top, bottom, left, right } = workbookFillBounds(operation,remaining);
   for (let row = top; row <= bottom; row++) {
     for (let column = left; column <= right; column++) {
       const update = { ...cell, address: cellAddress(row, column) };
       if (cell.formula) update.formula = translateFormula(cell.formula, row - top, column - left);
-      cells.push(update);
+      yield update;
     }
   }
-  return cells;
 }
 export function applyWorkbookOperations(book, operations) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供工作簿操作");
@@ -289,9 +292,11 @@ export function applyWorkbookOperations(book, operations) {
     const sheet = workbookSheet({ sheets }, op.sheet);
     const index = sheets.indexOf(sheet);
     if (op.op === "set_cells" || op.op === "fill_range") {
-      const updates = op.op === "fill_range" ? rangeUpdates(op, remainingCells) : op.cells;
+      const updates = op.op === "fill_range" ? [...workbookRangeUpdates(op, remainingCells)] : op.cells;
       if (updates?.length > remainingCells) throw Error("单批操作最多修改 20 万个单元格");
-      sheets[index] = setCells(sheet, updates);
+      const writable = op.op === "fill_range" && op.only_empty ?
+        updates.filter(edit => cellText(sheet.cells[edit.address]) === "") : updates;
+      if (writable?.length || op.op === "set_cells") sheets[index] = setCells(sheet, writable);
       remainingCells -= updates.length;
       continue;
     }

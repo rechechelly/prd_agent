@@ -13,16 +13,16 @@ const name = str({ minLength: 1, maxLength: 31 });
 const value = nullable(union([str(), num(), bool()]));
 const address = str({ pattern: "^[A-Z]{1,3}[1-9]\\d*$" });
 export const workbookCellStyle = obj({
-    bold: opt(bool()),
-    italic: opt(bool()),
-    underline: opt(bool()),
-    strike: opt(bool()),
-    align: opt(oneOf(["left", "center", "right"])),
-    color: opt(str({maxLength:255})),
-    background: opt(str({maxLength:255})),
-    format: opt(oneOf(["general", "number", "currency", "percent"])),
-    numberFormat: opt(str({maxLength:255})),
-  });
+  bold: opt(bool()),
+  italic: opt(bool()),
+  underline: opt(bool()),
+  strike: opt(bool()),
+  align: opt(oneOf(["left", "center", "right"])),
+  color: opt(str({maxLength:255})),
+  background: opt(str({maxLength:255})),
+  format: opt(oneOf(["general", "number", "currency", "percent"])),
+  numberFormat: opt(str({maxLength:255})),
+});
 const entry = { value: opt(value), formula: opt(str({ pattern: "^=" })), style: opt(nullable(workbookCellStyle)) };
 export const workbookOperations = [
   obj({
@@ -37,6 +37,7 @@ export const workbookOperations = [
     op: oneOf(["fill_range"]),
     sheet,
     range: str({ description: "如 C2:C200。formula 相对于左上角，自动按行列平移。" }),
+    only_empty: opt(bool({description:"只填空格，保留区域内已有值和公式。"})),
     ...entry,
   }),
   obj({

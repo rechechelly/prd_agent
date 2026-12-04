@@ -1,4 +1,4 @@
-import { isCompletionCell, workbookCompletionContext } from "../../../shared/table-completion-context.mjs";
+import { workbookCompletionContext, workbookCompletionEdits } from "../../../shared/table-completion-context.mjs";
 import { applyWorkbookOperations, cellText, workbookValues } from "../../../shared/workbook.mjs";
 import { formatValue } from "./cell-format";
 
@@ -49,10 +49,9 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
       tell("正在补全…");
       const reply = await request({ trigger: manual ? "manual" : "auto", workbookContext }, token.signal);
       if (token.signal.aborted || !current(base)) return;
-      const edits =
-        reply?.sheet === base.sheet.id
-          ? reply.cellEdits?.filter(({ address }) => isCompletionCell(workbookContext, address))
-          : undefined;
+      const edits = reply?.sheet === base.sheet.id ?
+        await workbookCompletionEdits(workbookContext, base.sheet.cells, reply, token.signal) : undefined;
+      if (token.signal.aborted || !current(base)) return;
       if (!edits?.length) {
         tell(manual ? "暂无可采纳的补全" : "");
         return;

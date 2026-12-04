@@ -1,7 +1,7 @@
 import BigNumber from "bignumber.js";
 import { cellAddress, tableCellLimit, tableTextLimit, tableCellTextLimit } from "../../shared/table-cells.mjs";
 
-const address = /^([A-Z]{1,3})([1-9]\d{0,5})$/;
+const address = /^([A-Z]{1,3})([1-9]\d{0,6})$/;
 const number = /^([¥￥]?)([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%\p{L}/／]*)$/u;
 const invalid = () => { throw new RangeError("表格引用或计算口径不明确"); };
 
@@ -55,7 +55,7 @@ export function* referenceCells(ref, namespace = "") {
   for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) yield prefix + cellAddress(r,c);
 }
 
-// Only explicit blanks or missing-data markers within the snapshot count as evidence.
+// An absent address represents a blank only in a complete sparse snapshot of that region.
 export function missingAmountInputs(grid, target, refs, includeFilled = false) {
   if (!grid || !Object.hasOwn(grid.cells, target) || (!includeFilled && grid.cells[target] !== "") || !Array.isArray(refs) || !refs.length || refs.length > 128) return;
   const header = key => grid.cells[key.replace(/\d+$/, "1")]?.trim();
@@ -65,8 +65,10 @@ export function missingAmountInputs(grid, target, refs, includeFilled = false) {
   for (const ref of refs) {
     if (typeof ref === "number") continue;
     for (const key of referenceCells(ref, namespace)) {
-      if (++scanned > tableCellLimit || key === target || !Object.hasOwn(grid.cells,key)) return;
-      if (/^(?:|[-—–]|未知|未填(?:写)?|待补充|数据缺失|N\/A)$/i.test(grid.cells[key].trim())) {
+      if (++scanned > tableCellLimit || key === target) return;
+      const value = grid.inputValue ? grid.inputValue(key) : grid.cells[key];
+      if (typeof value !== "string") return;
+      if (/^(?:|[-—–]|未知|未填(?:写)?|待补充|数据缺失|N\/A)$/i.test(value.trim())) {
         if (missing.size < 4) missing.add(key + (header(key) ? "（" + header(key).slice(0, 40) + "）" : ""));
       }
     }

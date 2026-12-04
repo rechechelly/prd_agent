@@ -1,7 +1,8 @@
 import { targetCount, targetChars } from "../../shared/completion-targets.mjs";
-import { cellAddress, completionTableLimit, tableCellLimit, tableCellTextLimit, tableId, tableTextLimit } from "../../shared/table-cells.mjs";
+import { cellAddress, cellIndices, completionTableLimit, tableCellLimit, tableCellTextLimit, tableTextLimit } from "../../shared/table-cells.mjs";
 import { TableMap } from "@tiptap/pm/tables";
 import { sparseCellContext } from "../../shared/table-completion-context.mjs";
+import { documentTableIndex, referenceTablesAt } from "./completion-reference-tables";
 import { DOMSerializer, Slice } from "@tiptap/pm/model";
 
 // Expose nearby editable text up to the first embedded object or container boundary.
@@ -27,28 +28,12 @@ export function completionSuffix($from) {
   return { text, boundary };
 }
 
-// Use the visible header and nearby examples even when the cursor is deep in a large table.
-function* tableIndexes(map, focus, columns) {
-  if (focus) {
-    const index = focus.top * map.width + focus.left;
-    yield index;
-    for (const row of [0, Math.max(0, focus.top - 1), focus.top])
-      for (const col of columns) yield row * map.width + col;
-    for (let i = index + 1; i < map.map.length; i++) yield i;
-    for (let row = 1; row < focus.top; row++) yield row * map.width + focus.left;
-  }
-  for (let i = 0; i < map.map.length; i++) yield i;
-}
-
-function* tableEntries(node, map, indexes) {
-  const seen = new Set();
-  for (const index of indexes) {
+function* tableEntries(node, map) {
+  for (let index = 0; index < map.map.length; index++) {
     const pos = map.map[index];
-    if (seen.has(pos)) continue;
     const col = index % map.width, row = Math.floor(index / map.width);
     // Merged cells have exactly one editable address: their top-left anchor.
     if ((col && map.map[index - 1] === pos) || (row && map.map[index - map.width] === pos)) continue;
-    seen.add(pos);
     const cell = node.nodeAt(pos);
     // A nested table has its own address space. Never flatten its content into an outer cell.
     if (cell.children.some(child => !child.isTextblock)) continue;
@@ -59,37 +44,91 @@ function* tableEntries(node, map, indexes) {
 
 function documentCellContext(node, map, focus, table) {
   const cells = Object.create(null);
+  let hasUnrepresentedCells = false;
   node.forEach((row, rowStart, r) => {
     let col = 0;
     row.forEach((cell, offset) => {
       const pos = rowStart + 1 + offset;
       while (col < map.width && map.map[r * map.width + col] !== pos) col++;
       if (col >= map.width) return;
-      if (col <= focus.left + 4 && cell.children.every(child => child.isTextblock)) {
-        const text = cell.textBetween(0, cell.content.size, " ");
+      if (col <= focus.left) {
+        if (cell.attrs.rowspan > 1 || cell.attrs.colspan > 1 || !plainCell(cell)) hasUnrepresentedCells = true;
+        const text = cell.children.every(child => child.isTextblock) ?
+          cell.textBetween(0, cell.content.size, " ", child => child.type.name === "image" ? "［图片］" : " ") : "";
         if (text.trim()) cells[cellAddress(r + 1, col + 1)] = text;
       }
       col += cell.attrs.colspan;
     });
   });
-  return { ...sparseCellContext(cells, cellAddress(focus.top + 1, focus.left + 1)), table };
+  const context = sparseCellContext(cells, cellAddress(focus.top + 1, focus.left + 1));
+  return { ...context, truncated:context.truncated || hasUnrepresentedCells, table };
 }
 
-function tableContext(span, focus, leadIn, id) {
-  const map = TableMap.get(span.node);
-  const columns = Array.from({length:Math.min(map.width, 32)}, (_, i) => i);
-  if (focus && !columns.includes(focus.left)) columns.push(focus.left);
-  const value = (row, col) => {
-    const cell = span.node.nodeAt(map.map[row * map.width + col]);
-    return cell?.children.every(child => child.isTextblock) ?
-      cell.textBetween(0, cell.content.size, " ").slice(0, 200) : "";
-  };
-  const entries = tableEntries(span.node, map, tableIndexes(map, focus, columns));
+// Resolve only addresses proposed by the model, against the document that requested them.
+export function resolveCellTargets(doc, span, context, changes, caret) {
+  const table = doc.nodeAt(span.start), map = TableMap.get(table);
+  const cursor = cellIndices(context.cursor);
+  return changes.flatMap(({target, old_text}) => {
+    const {row,column} = cellIndices(target);
+    if (row < cursor.row || row >= map.height || column > cursor.column ||
+        (row === cursor.row && column < cursor.column))
+      throw Error("建议超出当前表格的补全范围");
+    const i = row * map.width + column, pos = map.map[i];
+    if ((column && map.map[i - 1] === pos) || (row && map.map[i - map.width] === pos))
+      return [];
+    const cell = table.nodeAt(pos);
+    if (!plainCell(cell)) return [];
+    const text = cell.textContent, entry = context.cells[target];
+    if (entry?.clipped || (text.trim() && (entry?.value !== text || old_text !== text)))
+      return [];
+    const start = span.start + pos + 3, atCursor = target === context.cursor;
+    return {key:target, start, text, append:!atCursor, ...(atCursor && {caretOffset:caret - start})};
+  });
+}
+
+function paragraphTargets(doc, lines, spans) {
+  const targets = lines.map((line,i) => ({...line,key:"p" + (i+1)}));
+  let chars = targets.reduce((n,t) => n + t.text.length, 0);
+  for (let i = 0; i < spans.length && targets.length < targetCount; i++) {
+    const after = spans[i].after, last = i === spans.length - 1;
+    let pos = after;
+    const end = spans[i+1]?.start ?? doc.resolve(after).end();
+    const next = doc.nodeAt(after);
+    if (last && !["paragraph","heading"].includes(next?.type.name))
+      targets.push({key:"pAfter", text:"", start:after});
+    while (pos < end && targets.length < targetCount && chars < targetChars) {
+      const node = doc.nodeAt(pos);
+      if (node.type.name === "image" && !last) { pos += node.nodeSize; continue; }
+      if (!["paragraph","heading"].includes(node.type.name)) break;
+      const group = forwardTargets(doc.resolve(pos + 1));
+      for (const line of group) {
+        if (chars + line.text.length > targetChars || targets.length === targetCount) return targets;
+        const key = last && line.start === after + 1 ? "pAfter" : "p" + (targets.length + 1);
+        targets.push({...line,key,append:true});
+        chars += line.text.length;
+      }
+      pos = doc.resolve(group.at(-1).start).after();
+    }
+  }
+  return targets;
+}
+
+function plainCell(cell) {
+  return cell?.childCount === 1 && cell.firstChild.type.name === "paragraph" &&
+    cell.firstChild.children.every(child => child.isText);
+}
+
+function activeCellRange(doc, tableNode, start, pos, caret) {
+  const map = TableMap.get(tableNode), focus = map.findCell(pos);
+  const id = documentTableIndex(doc).find(t => t.start === start).id;
+  const cellContext = documentCellContext(tableNode, map, focus, id);
+  const cell = tableNode.nodeAt(pos), contentStart = start + pos + 3;
+  const targets = plainCell(cell) && !cellContext.cells[cellContext.cursor]?.clipped ?
+    [{key:cellContext.cursor, text:cell.textContent, start:contentStart, caretOffset:caret-contentStart}] : [];
   return {
-    entries, start:span.start, cellContext:focus && documentCellContext(span.node, map, focus, id),
-    grid: { id, leadIn, height:map.height, width:map.width, cells:Object.create(null),
-      ...(focus && {target:{row:focus.top + 1, column:focus.left + 1, header:value(0, focus.left)},
-        fields:columns.map(col => [value(0, col), value(focus.top, col)])}) },
+    cellContext, documentLayout:true, targets,
+    table:{id, height:map.height, width:map.width, target:{row:focus.top+1,column:focus.left+1}},
+    tableSpans:[{id,start,after:start+tableNode.nodeSize,complete:!map.problems && map.width * map.height <= tableCellLimit}],
   };
 }
 
@@ -105,21 +144,19 @@ function nextTable(doc, pos, end) {
 }
 
 export function documentCompletionRange($from) {
-  let start, focus;
   const doc = $from.doc;
   for (let d = $from.depth; d > 0; d--) {
     if ($from.node(d).type.spec.tableRole !== "cell" && $from.node(d).type.spec.tableRole !== "header_cell") continue;
-    start = $from.before(d - 2);
-    focus = TableMap.get($from.node(d - 2)).findCell($from.before(d) - start - 1);
-    break;
+    const start = $from.before(d - 2);
+    return activeCellRange(doc, $from.node(d - 2), start, $from.before(d) - start - 1, $from.pos);
   }
-  const lines = focus ? [] : forwardTargets($from);
-  if (!focus) {
-    const last = doc.resolve(lines.at(-1).start);
-    start = nextTable(doc, last.after(), last.end(last.depth - 1));
-    if (start === undefined || last.parentOffset + lines.at(-1).text.length !== last.parent.content.size)
-      return {targets:lines};
-  }
+  if (!$from.parent.isTextblock)
+    return {targets:[{key:"L1",text:"",start:$from.pos}], referenceTables:referenceTablesAt($from)};
+  const lines = forwardTargets($from);
+  const last = doc.resolve(lines.at(-1).start);
+  const start = nextTable(doc, last.after(), last.end(last.depth - 1));
+  if (start === undefined || last.parentOffset + lines.at(-1).text.length !== last.parent.content.size)
+    return {targets:lines, referenceTables:referenceTablesAt($from)};
   const spans = [];
   const end = doc.resolve(start).end();
   let position = start;
@@ -130,16 +167,13 @@ export function documentCompletionRange($from) {
     position = nextTable(doc, after, end);
   }
   const multi = spans.length > 1;
-  const ids = new Map();
-  let index = 0;
-  doc.nodesBetween(0, spans.at(-1).start + 1, (node, pos) => {
-    if (node.type.spec.tableRole === "table") ids.set(pos, tableId(index++));
-    return !node.isTextblock;
-  });
+  const ids = new Map(documentTableIndex(doc).map(({start,id}) => [start,id]));
   const contexts = spans.map((span, i) => {
     const previous = i ? spans[i-1].after : Math.max(0, start - 1500);
     const leadIn = doc.textBetween(previous, span.start, "\n", " ").trim().slice(-1500);
-    return tableContext(span, i ? undefined : focus, leadIn, ids.get(span.start));
+    const map = TableMap.get(span.node);
+    return { entries:tableEntries(span.node, map), start:span.start,
+      grid:{id:ids.get(span.start), leadIn, height:map.height, width:map.width, cells:Object.create(null)} };
   });
   const available = [];
   // Share the snapshot budget across tables. A small table leaves its unused capacity to the rest.
@@ -156,23 +190,11 @@ export function documentCompletionRange($from) {
     charsLeft -= text.length;
     cellsLeft--;
     const contentStart = context.start + pos + 3;
-    if (cell.childCount !== 1 || cell.firstChild.type.name !== "paragraph" ||
-        cell.firstChild.children.some(child => !child.isText) || contentStart + text.length < $from.pos) continue;
-    const atCursor = contentStart <= $from.pos;
-    const offset = atCursor ? $from.pos - contentStart : 0;
-    available.push({key:multi ? context.grid.id + "." + key : key, text,
-      start:contentStart, append:!atCursor, ...(atCursor && {caretOffset:offset})});
+    if (plainCell(cell)) available.push({key:multi ? context.grid.id + "." + key : key, text,
+      start:contentStart, append:true});
   }
   const tables = contexts.map(context => context.grid);
-  const after = spans.at(-1).after, next = doc.nodeAt(after);
-  const tail = next?.type.name === "paragraph" ? forwardTargets(doc.resolve(after + 1))[0] : null;
-  const trailing = tail && tail.text.length === next.content.size ? {...tail, key:"pAfter", append:true} :
-    {key:"pAfter", text:"", start:after};
-  const leading = lines.map((line,i) => ({...line,key:"p" + (i+1)}));
-  available.sort((a,b) => a.start - b.start);
-  const targets = [...leading, ...available, trailing];
-  const standalone = focus && start === 0 && (!next || (next.type.name === "paragraph" &&
-    !next.content.size && after + next.nodeSize === doc.content.size));
+  const targets = [...paragraphTargets(doc, lines, spans), ...available].sort((a,b) => a.start - b.start);
   const tableSpans = spans.map(({start,after,node}, i) => {
     const {id,cells} = tables[i];
     const map = TableMap.get(node);
@@ -180,8 +202,8 @@ export function documentCompletionRange($from) {
       Object.keys(cells).length === new Set(map.map).size;
     return {start, after, id, complete};
   });
-  return {...(multi ? {tables} : {table:{...tables[0], standalone:!!standalone}}), targets, documentLayout:true,
-    tableSpans, cellContext:contexts[0].cellContext};
+  return {...(multi ? {tables} : {table:tables[0]}), targets, documentLayout:true, tableSpans,
+    referenceTables:referenceTablesAt($from, spans.map(span => span.start))};
 }
 
 // Local positions never leave the editor. Stop at embedded objects and at container boundaries.

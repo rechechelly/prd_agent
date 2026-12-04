@@ -16,10 +16,15 @@ export const columnOperations = [
   obj({op:oneOf(["calculate_column"]), table, column, calc}),
 ];
 
+export function axisOperations(axes, insertFields = {}) {
+  return [
+    obj({op:oneOf(axes.map(axis => "insert_" + axis)), table, cell, side, count, ...insertFields}),
+    obj({op:oneOf(axes.map(axis => "delete_" + axis)), table, cell, count}),
+  ];
+}
 export function structureOperations(insertFields = {}) {
   return [
-    obj({op:oneOf(["insert_rows","insert_columns"]), table, cell, side, count, ...insertFields}),
-    obj({op:oneOf(["delete_rows","delete_columns"]), table, cell, count}),
+    ...axisOperations(["rows","columns"], insertFields),
     obj({op:oneOf(["merge_cells"]), table, cell, end:cell}),
     obj({op:oneOf(["split_cell"]), table, cell}),
     obj({op:oneOf(["delete_table"]), table}),

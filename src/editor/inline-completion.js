@@ -1,6 +1,6 @@
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
-import { CellSelection } from "@tiptap/pm/tables";
+import { CellSelection, cellAround } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { editOnlineFileBody } from "../../shared/online-file-edit.mjs";
 import { fallbackCompletion } from "../../shared/completion-fallback.mjs";
@@ -8,7 +8,7 @@ import { targetEdits } from "../../shared/completion-targets.mjs";
 import { api, online } from "../service";
 import { selectedModel } from "../workspace/providers";
 import { toast } from "../shared";
-import { blockPathAt, completionSuffix, documentCompletionRange, forwardTargets } from "./completion-range";
+import { blockPathAt, completionSuffix, documentCompletionRange, forwardTargets, resolveCellTargets } from "./completion-range";
 import { completionImages } from "./completion-images";
 import { showCompletionIndicator } from "./completion-indicator";
 import { previewTables } from "./completion-tables";
@@ -92,19 +92,19 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const gap = !$from.parent.isTextblock;
     const fileId = file.id, fileBody = file.html;
     const suffix = gap ? {text:""} : completionSuffix($from);
-    const code = !!$from.parent.type.spec.code;
+    const code = !!$from.parent.type.spec.code && !cellAround($from);
     const offset = $from.parentOffset, block = $from.parent;
     const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
     const ends = offset === block.content.size || (code && block.textBetween(offset, offset + 1) === "\n");
-    const {targets, table, tables, tableSpans, documentLayout, cellContext} = gap ?
-      {targets:[{key:"L1",text:"",start:from}]} : code ? {targets:forwardTargets($from)} : documentCompletionRange($from);
+    const {targets, table, tables, tableSpans, documentLayout, cellContext, referenceTables} = code ?
+      {targets:forwardTargets($from)} : documentCompletionRange($from);
     const context = {
       cursor: {position:from, blockOffset:offset, target:targets.find(t => t.start + (t.caretOffset || 0) === from)?.key},
       structureTables: tableSpans?.filter(t => t.complete).map(t => t.id),
-      before: base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
-      after: suffix.boundary === "image" ? suffix.text :
+      before: cellContext ? "" : base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
+      after: cellContext ? "" : suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
-      table, tables, cellContext, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
+      table, tables, cellContext, referenceTables, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
       boundary: gap ? ($from.nodeBefore?.type.name || $from.nodeAfter?.type.name) : suffix.boundary,
       editableAfter: suffix.text, blockPath: blockPathAt($from),
       cursorAt: gap ? "empty" : starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
@@ -112,7 +112,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       codeLanguage: code ? (markdown ? $from.parent.attrs.language || "" : "html") : undefined,
       modelId: selectedModel("completion"), previous: last, trigger:manual ? "manual" : "auto",
     };
-    if (!context.before.trim() && !context.after.trim() && !table && !tables) {
+    if (!context.before.trim() && !context.after.trim() && !table && !tables && !referenceTables?.length) {
       context.contextSample = distantMaterial(base, from);
       if (!context.contextSample) {
         reset();
@@ -126,15 +126,18 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const hideIndicator = showCompletionIndicator(view, from, token.signal);
     try {
       status("正在补全…");
-      if (online && !code) context.images = await completionImages(view, from, tableSpans, token.signal);
+      if (online && !code && !cellContext) context.images = await completionImages(view, from, tableSpans, token.signal);
       if (!current()) return;
       const {changes, tables:operations, source, reason} = await requestCompletion(context, file, token.signal);
       if (!current()) {
         if (controller === token) clear();
         return;
       }
-      const matches = targetEdits(targets, changes, context.before).map(edit => {
-        const {start} = targets.find(t => t.key === edit.target);
+      const editTargets = cellContext ? resolveCellTargets(base, tableSpans[0], cellContext, changes, from) : targets;
+      const byKey = new Map(editTargets.map(t => [t.key, t]));
+      const applicable = cellContext ? changes.filter(edit => byKey.has(edit.target)) : changes;
+      const matches = targetEdits(editTargets, applicable, context.before, cellContext ? editTargets.length : undefined).map(edit => {
+        const {start} = byKey.get(edit.target);
         return { start: start + edit.from, end: start + edit.to, content: edit.content };
       });
       if (!matches.length && !operations?.length) {
@@ -164,7 +167,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         if (typeof content === "string") tr.insertText(content, start, end);
         else tr.replaceRange(start, end, content);
       });
-      const end = tr.mapping.map(Math.max(...edits.map(edit => edit.range.to)));
+      const end = tr.mapping.map(edits.reduce((end, edit) => Math.max(end, edit.range.to), from));
       tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
       candidate = { suggestion: operations?.length ? {operations,changes} : changes, tr, current };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));

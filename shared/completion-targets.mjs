@@ -5,11 +5,12 @@ export const maxCompletionChanges = 32;
 export const targetChars = 4000;
 
 // Each key belongs to the editor snapshot that requested these suggestions.
-export function targetEdits(targets, changes, before = "") {
-  if (!Array.isArray(changes) || changes.length > maxCompletionChanges) throw RangeError("补全位置过多");
+export function targetEdits(targets, changes, before = "", limit = maxCompletionChanges) {
+  if (!Array.isArray(changes) || changes.length > limit) throw RangeError("补全位置过多");
   const seen = new Set();
+  const fields = new Map(targets.map(field => [field.key, field]));
   return changes.map(({target, old_text, new_text}) => {
-    const field = targets.find(t => t.key === target);
+    const field = fields.get(target);
     if (!field || seen.has(target) || typeof old_text !== "string" ||
         typeof new_text !== "string") throw RangeError("补全位置或内容无效");
     seen.add(target);
