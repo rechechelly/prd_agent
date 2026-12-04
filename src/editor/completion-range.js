@@ -61,7 +61,9 @@ function documentCellContext(node, map, focus, table) {
     });
   });
   const context = sparseCellContext(cells, cellAddress(focus.top + 1, focus.left + 1));
-  return { ...context, truncated:context.truncated || hasUnrepresentedCells, table };
+  const cell = node.nodeAt(map.map[focus.top * map.width + focus.left]);
+  return { ...context, cursorEmpty:plainCell(cell) && !cell.textContent.trim(),
+    truncated:context.truncated || hasUnrepresentedCells, table };
 }
 
 // Resolve only addresses proposed by the model, against the document that requested them.

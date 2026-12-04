@@ -65,7 +65,7 @@ export function sparseCellContext(cells, cursor, evaluate) {
     chars += cost;
     included++;
   }
-  return { cursor, cells:result, writable:writableCellWindow(cursor),
+  return { cursor, cursorEmpty:!Object.hasOwn(result,cursor), cells:result, writable:writableCellWindow(cursor),
     truncated:clipped || included < entries.length, omittedCells:entries.length - included };
 }
 
