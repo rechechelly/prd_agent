@@ -122,7 +122,7 @@ async function saveWorkspace(input) {
     const previous = state.revision;
     for (const file of w.docs) {
       const type = file && typeof file === "object" && !Array.isArray(file) && storedDocumentType(file.type);
-      if (!type) fault("在线文件类型仅支持文档、原型画布和 HTML，文件夹请保存到文件夹列表");
+      if (!type) fault("在线文件类型无效，文件夹请保存到文件夹列表");
       file.type = type;
     }
     for (const folder of w.folders) {

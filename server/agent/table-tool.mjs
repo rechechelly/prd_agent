@@ -6,6 +6,7 @@ import { defineOnlineTool } from "../workspace/batch-tool.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 import { calc, cell, columnOperations, createTableOperation, structureOperations, table } from "../workspace/table-operation-schema.mjs";
 import { editDocumentTables } from "./document-tables.mjs";
+import { workbookOperations } from "../workspace/spreadsheet.mjs";
 
 const cellChange = obj({cell, text:opt(str()), align:opt(oneOf(["left","center","right"])), calc:opt(calc)});
 const imageId = str({pattern:imageIdPattern.source});
@@ -31,14 +32,16 @@ export function onlineTableTool(workspace, scope) {
     description:toolDescriptions.edit_online_table + (scope ? "本轮只操作引用的表格选区。" : ""),
     parameters:obj({
       id:str({minLength:1}), base_version:str({description:"读取结果的 content_version。"}),
-      operations:arr(union(scope ? operations : [...operations,create]), {minItems:1,maxItems:100}),
+      operations:arr(union(scope ? operations : [...operations,create,...workbookOperations]), {minItems:1,maxItems:100}),
     }),
     addressHint:"传 id、base_version 和 operations；表和段落编号可用 read_online_file({id,view:'tables'}) 获取。",
     async execute({id, base_version, operations}) {
       if (scope && (id !== scope.fileId || operations.some(op => op.table !== scope.table || op.op === "create_table")))
         throw Error("只能修改本轮选中的表格和单元格。");
       const node = workspace.target(id);
-      if (storedDocumentType(node.type) !== "文档") throw Error("表格操作仅用于富文本文档。HTML 源码请用 edit_online_file。");
+      if (!scope && node.type === "表格") return workspace.editWorkbook(node,base_version,operations);
+      if (storedDocumentType(node.type) !== "文档") throw Error("表格操作用于文档内表格或独立工作簿。HTML 源码请用 edit_online_file。");
+      if (operations.some(op=>op.sheet !== undefined || op.op.endsWith("_sheet"))) throw Error("文档内表格使用 table 编号。工作表操作需要独立表格文件的 ID。");
       const html = node.html || "";
       if (contentVersion(html) !== base_version) throw Error("正文版本已变化，请重新读取当前表格位置和 content_version 后重试。");
       const save = next => workspace.edit({id, base_version, content:next, replace_all:true});

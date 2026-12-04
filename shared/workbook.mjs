@@ -1,0 +1,309 @@
+import { cellAddress } from "./table-cells.mjs";
+import {
+  coordinate,
+  MAX_ROWS,
+  MAX_COLS,
+  moveInterval,
+  restructureFormula,
+  translateFormula,
+} from "./workbook-formulas.mjs";
+export { workbookValues, translateFormula } from "./workbook-formulas.mjs";
+
+export const WORKBOOK_LIMITS = { sheets: 100, cells: 200000, rows: MAX_ROWS, columns: MAX_COLS };
+export const createWorkbook = () => ({ sheets: [{ id: "sheet-1", name: "Sheet1", cells: {} }] });
+export const cellText = (cell) => String(cell?.formula ?? cell?.value ?? "");
+export function cellFromText(input) {
+  const text = String(input ?? "");
+  if (!text) return {};
+  if (text.startsWith("=")) return { formula: text };
+  if (text.startsWith("'")) return { value: text.slice(1) };
+  if (/^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text)))
+    return { value: Number(text) };
+  if (/^(true|false)$/i.test(text)) return { value: text.toLowerCase() === "true" };
+  return { value: text };
+}
+
+const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+function checkName(name) {
+  if (typeof name !== "string" || !name.trim() || name.length > 31 || /[\[\]:*?/\\\u0000-\u001f]/.test(name))
+    throw Error("工作表名称需为 1–31 个字符，不能包含方括号、冒号、斜杠、星号或问号");
+  if (name === "History" || name.startsWith("'") || name.endsWith("'"))
+    throw Error("此名称不能用作 Excel 工作表名称");
+}
+export function workbookSheet(book, selector) {
+  if (typeof selector !== "string") throw Error("请提供工作表 ID 或名称");
+  const sheet =
+    book.sheets.find((s) => s.id === selector) ??
+    book.sheets.find((s) => s.name.toLowerCase() === selector.toLowerCase());
+  if (!sheet) throw Error("工作表不存在，请先按在线文件 ID 读取工作簿");
+  return sheet;
+}
+function checkCell(cell) {
+  if (
+    !plain(cell) ||
+    (cell.value != null && !["string", "number", "boolean"].includes(typeof cell.value)) ||
+    (typeof cell.value === "number" && !Number.isFinite(cell.value))
+  )
+    throw Error("单元格值需要文本、有限数字或布尔值");
+  if (
+    Object.hasOwn(cell, "formula") &&
+    (typeof cell.formula !== "string" ||
+      !cell.formula.startsWith("=") ||
+      cell.formula.length > 8192 ||
+      cell.value != null)
+  )
+    throw Error("公式请单独存储，以 = 开头，最多 8192 字符");
+  if (cell.style != null && !plain(cell.style)) throw Error("单元格样式需为对象");
+  for (const [key, val] of Object.entries(cell.style ?? {})) {
+    if (val == null) continue;
+    if (["bold", "italic", "underline", "strike"].includes(key) && typeof val !== "boolean")
+      throw Error("字体样式开关应为布尔值");
+    if (["color", "background", "align", "format", "numberFormat"].includes(key) && typeof val !== "string")
+      throw Error("颜色、对齐和数值格式应为文本");
+  }
+}
+export function validateWorkbook(book) {
+  if (!Array.isArray(book?.sheets) || !book.sheets.length || book.sheets.length > WORKBOOK_LIMITS.sheets)
+    throw Error("工作簿需要 1–100 张工作表");
+  const selectors = new Set();
+  let cells = 0,
+    mergedCells = 0;
+  if (book.excelStyles !== undefined && (!Array.isArray(book.excelStyles) || !book.excelStyles.every(plain)))
+    throw Error("工作簿样式表格式无效");
+  for (const sheet of book.sheets) {
+    checkName(sheet?.name);
+    if (typeof sheet.id !== "string" || !sheet.id.trim() || sheet.id.length > 128)
+      throw Error("工作表 ID 无效");
+    for (const key of new Set([sheet.id.toLowerCase(), sheet.name.toLowerCase()])) {
+      if (selectors.has(key)) throw Error("工作表 ID 或名称与另一张工作表重复");
+      selectors.add(key);
+    }
+    if (!plain(sheet.cells)) throw Error("工作表缺少单元格");
+    if (sheet.merges !== undefined) {
+      if (!Array.isArray(sheet.merges)) throw Error("合并区域需为坐标范围列表");
+      const occupied = new Set();
+      for (const range of sheet.merges) {
+        if (typeof range !== "string" || !/^[A-Z]{1,3}[1-9]\d*:[A-Z]{1,3}[1-9]\d*$/.test(range))
+          throw Error("合并范围需为 A1:B2 格式");
+        const { top, bottom, left, right } = workbookRange(range);
+        if (
+          range !== cellAddress(top, left) + ":" + cellAddress(bottom, right) ||
+          (top === bottom && left === right)
+        )
+          throw Error("合并范围应从左上角到右下角并包含多个单元格");
+        mergedCells += (right - left + 1) * (bottom - top + 1);
+        if (mergedCells > WORKBOOK_LIMITS.cells) throw Error("合并区域展开后超过 20 万个单元格");
+        for (let r = top; r <= bottom; r++)
+          for (let c = left; c <= right; c++) {
+            const index = (r - 1) * MAX_COLS + c;
+            if (occupied.has(index)) throw Error("工作表的合并区域不能重叠");
+            occupied.add(index);
+          }
+      }
+    }
+    for (const field of ["rowHeights", "columnWidths", "filters"]) {
+      if (sheet[field] === undefined) continue;
+      if (!plain(sheet[field])) throw Error("工作表的行列设置格式无效");
+      for (const [key, value] of Object.entries(sheet[field])) {
+        if (field === "rowHeights") {
+          if (!/^[1-9]\d*$/.test(key)) throw Error("行高需要有效的行号");
+          coordinate("A" + key);
+        } else {
+          if (!/^[A-Z]{1,3}$/.test(key)) throw Error("列设置需要大写列名");
+          coordinate(key + "1");
+        }
+        if (field !== "filters" && (!Number.isFinite(value) || value < 0))
+          throw Error("行高和列宽应为非负数字");
+        if (field === "filters" && !["string", "number", "boolean"].includes(typeof value))
+          throw Error("筛选值需为文本、数字或布尔值");
+      }
+    }
+    for (const [address, cell] of Object.entries(sheet.cells)) {
+      if (++cells > WORKBOOK_LIMITS.cells) throw Error("每个工作簿最多 20 万个已用单元格");
+      if (!/^[A-Z]{1,3}[1-9]\d*$/.test(address)) throw Error("单元格坐标需使用大写 A1 格式");
+      coordinate(address);
+      checkCell(cell);
+      if (cell.style === null) throw Error("空单元格样式应省略 style");
+      if (
+        cell.excelStyle !== undefined &&
+        (!Number.isSafeInteger(cell.excelStyle) || !book.excelStyles?.[cell.excelStyle])
+      )
+        throw Error("单元格引用了不存在的工作簿样式");
+    }
+  }
+  return book;
+}
+export function sheetBounds(sheet) {
+  let rows = 0,
+    columns = 0;
+  for (const key of Object.keys(sheet.cells)) {
+    const { row, column } = coordinate(key);
+    rows = Math.max(rows, row);
+    columns = Math.max(columns, column);
+  }
+  return { rows, columns };
+}
+export function workbookSummary(book) {
+  return book.sheets.map(({ id, name, cells }) => ({ id, name, ...sheetBounds({ cells }) }));
+}
+export function workbookRange(range) {
+  const parts = String(range).toUpperCase().split(":");
+  if (parts.length > 2) throw Error("范围请使用 A1 或 A1:B10");
+  const a = coordinate(parts[0]),
+    b = coordinate(parts[1] ?? parts[0]);
+  return {
+    top: Math.min(a.row, b.row),
+    bottom: Math.max(a.row, b.row),
+    left: Math.min(a.column, b.column),
+    right: Math.max(a.column, b.column),
+  };
+}
+
+function setCells(sheet, changes) {
+  if (!Array.isArray(changes) || !changes.length) throw Error("set_cells 至少需要一个单元格");
+  const cells = { ...sheet.cells };
+  for (const { address, ...update } of changes) {
+    const { row, column } = coordinate(address),
+      key = cellAddress(row, column);
+    const cell = { ...cells[key] };
+    const onlyStyle =
+      Object.hasOwn(update, "style") && !Object.hasOwn(update, "value") && !Object.hasOwn(update, "formula");
+    if (!onlyStyle) {
+      checkCell(update);
+      delete cell.value;
+      delete cell.formula;
+      delete cell.excelError;
+      delete cell.excelValue;
+      if (update.formula != null) cell.formula = update.formula;
+      else if (update.value != null && update.value !== "") cell.value = update.value;
+      if (update.excelError && cell.value != null) cell.excelError = true;
+      if (update.excelValue && cell.value != null) cell.excelValue = update.excelValue;
+    }
+    if (Object.hasOwn(update, "style")) {
+      if (update.style === null) {
+        delete cell.style;
+        delete cell.excelStyle;
+      } else {
+        if (!plain(update.style)) throw Error("单元格样式需为对象");
+        cell.style = { ...cell.style, ...update.style };
+      }
+    }
+    if (Object.keys(cell).length) cells[key] = cell;
+    else delete cells[key];
+  }
+  return { ...sheet, cells };
+}
+function resizeSheet(sheet, op) {
+  const rows = op.op.endsWith("_rows"),
+    insert = op.op.startsWith("insert_");
+  const at = op.at,
+    count = op.count ?? 1,
+    limit = rows ? MAX_ROWS : MAX_COLS;
+  if (
+    !Number.isSafeInteger(at) ||
+    at < 1 ||
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    at + count - 1 > limit
+  )
+    throw Error("行列操作需提供有效的起点 at 和数量 count，二者从 1 开始");
+  function move(a, b = a) {
+    const changed = moveInterval(a, b, at, count, insert);
+    if (changed && Math.max(...changed) > limit) throw Error("插入后会超出工作表范围");
+    return changed;
+  }
+  const out = { ...sheet, cells: {} };
+  for (const [key, cell] of Object.entries(sheet.cells)) {
+    const { row, column } = coordinate(key),
+      x = move(rows ? row : column);
+    if (x) out.cells[cellAddress(rows ? x[0] : row, rows ? column : x[0])] = cell;
+  }
+  if (sheet.merges)
+    out.merges = sheet.merges.flatMap((range) => {
+      const { top, bottom, left, right } = workbookRange(range);
+      const x = rows ? move(top, bottom) : move(left, right);
+      if (!x) return [];
+      const a = cellAddress(rows ? x[0] : top, rows ? left : x[0]),
+        b = cellAddress(rows ? x[1] : bottom, rows ? right : x[1]);
+      return a === b ? [] : [a + ":" + b];
+    });
+  for (const field of rows ? ["rowHeights"] : ["columnWidths", "filters"]) {
+    if (!sheet[field]) continue;
+    out[field] = {};
+    for (const [key, value] of Object.entries(sheet[field])) {
+      const x = move(rows ? Number(key) : coordinate(key + "1").column);
+      if (x) out[field][rows ? x[0] : cellAddress(1, x[0]).slice(0, -1)] = value;
+    }
+  }
+  return out;
+}
+function rewriteSheet(sheet, target, op) {
+  let cells = sheet.cells;
+  for (const [key, cell] of Object.entries(cells)) {
+    if (!cell.formula) continue;
+    const formula = restructureFormula(cell.formula, sheet.name, target, op);
+    if (formula !== cell.formula) {
+      if (cells === sheet.cells) cells = { ...cells };
+      cells[key] = { ...cell, formula };
+    }
+  }
+  return cells === sheet.cells ? sheet : { ...sheet, cells };
+}
+function availableName(book, name, except) {
+  checkName(name);
+  if (book.sheets.some((s) => s !== except && s.name.toLowerCase() === name.toLowerCase()))
+    throw Error("工作表名称已存在");
+}
+function rangeUpdates(operation, remaining) {
+  const cell = {};
+  for (const key of ["formula", "value", "style"])
+    if (Object.hasOwn(operation, key)) cell[key] = operation[key];
+  if (!Object.keys(cell).length) throw Error("填充范围需要 value、formula 或 style，清空值请传 value:null");
+  checkCell(cell);
+  const { top, bottom, left, right } = workbookRange(operation.range);
+  const count = (bottom - top + 1) * (right - left + 1);
+  if (count > remaining || (cell.formula?.length || String(cell.value ?? "").length) * count > 12_000_000)
+    throw Error("填充范围过大，请分批处理");
+  const cells = [];
+  for (let row = top; row <= bottom; row++) {
+    for (let column = left; column <= right; column++) {
+      const update = { ...cell, address: cellAddress(row, column) };
+      if (cell.formula) update.formula = translateFormula(cell.formula, row - top, column - left);
+      cells.push(update);
+    }
+  }
+  return cells;
+}
+export function applyWorkbookOperations(book, operations) {
+  if (!Array.isArray(operations) || !operations.length) throw Error("请提供工作簿操作");
+  let sheets = [...book.sheets];
+  let remainingCells = WORKBOOK_LIMITS.cells;
+  for (const op of operations) {
+    if (op.op === "add_sheet") {
+      availableName({ sheets }, op.name);
+      let n = 1;
+      while (sheets.some((s) => [s.name.toLowerCase(), s.id.toLowerCase()].includes("sheet-" + n))) n++;
+      sheets.push({ id: "sheet-" + n, name: op.name, cells: {} });
+      continue;
+    }
+    const sheet = workbookSheet({ sheets }, op.sheet);
+    const index = sheets.indexOf(sheet);
+    if (op.op === "set_cells" || op.op === "fill_range") {
+      const updates = op.op === "fill_range" ? rangeUpdates(op, remainingCells) : op.cells;
+      if (updates?.length > remainingCells) throw Error("单批操作最多修改 20 万个单元格");
+      sheets[index] = setCells(sheet, updates);
+      remainingCells -= updates.length;
+      continue;
+    }
+    if (op.op === "rename_sheet") availableName({ sheets }, op.name, sheet);
+    else if (op.op === "delete_sheet") {
+      if (sheets.length === 1) throw Error("工作簿至少保留一张工作表");
+    } else if (["insert_rows", "insert_columns", "delete_rows", "delete_columns"].includes(op.op))
+      sheets[index] = resizeSheet(sheet, op);
+    else throw Error("未知的工作表操作 " + op.op);
+    sheets = sheets.map((s) => rewriteSheet(s, sheet.name, op));
+    if (op.op === "rename_sheet") sheets[index] = { ...sheets[index], name: op.name };
+    if (op.op === "delete_sheet") sheets.splice(index, 1);
+  }
+  return validateWorkbook({ ...book, sheets });
+}

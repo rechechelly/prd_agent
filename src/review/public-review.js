@@ -1,6 +1,7 @@
 import { createPrdDiscussion } from "./prd-discussion.mjs";
 import { installImageViewer } from "../workspace/image-viewer";
 import { bindSharedDocument } from "./shared-document";
+import { mountSpreadsheet } from "../workspace/spreadsheet/index";
 import "./prd-discussion.css";
 import "./public-review.css";
 
@@ -63,6 +64,15 @@ function show(nextPart) {
   panel.hidden = !single && part !== "prd";
   document.querySelector(".review").classList.toggle("singleFile", panel.hidden);
   const documentView = part === "prd" || part === "document";
+  const sheetView = part === "spreadsheet";
+  view.hidden = sheetView;
+  $("publicSheet").hidden = !sheetView;
+  if (sheetView) {
+    source.hidden = true;
+    const grid = mountSpreadsheet($("publicSheet"), item.workbook, { readOnly: true });
+    unbind = () => grid.dispose();
+    return;
+  }
   view.setAttribute("sandbox", documentView ? "allow-same-origin" : "allow-scripts allow-forms");
   if (documentView) {
     view.onload = () => {

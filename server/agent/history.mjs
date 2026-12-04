@@ -59,7 +59,9 @@ function userInput(text) {
   if (refsAt >= 0) {
     try {
       const list = JSON.parse(prefix.slice(prefix.indexOf("：", refsAt) + 1));
-      refsUsed = list.flatMap(({ title, file, historyOnly }) => {
+      refsUsed = list.flatMap(({ kind, id, title, sheet, sheet_name, ranges, content_version, file, historyOnly }) => {
+        if (kind === "sheet_range")
+          return [{ kind, id, title, sheet, sheetName: sheet_name, ranges, version: content_version }];
         const match = /^upload-([a-f0-9]{64})\.(png|jpeg|webp|gif)$/i.exec(
           file,
         );

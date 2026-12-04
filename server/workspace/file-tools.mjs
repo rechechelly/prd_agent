@@ -32,7 +32,7 @@ export function onlineFileTools(workspace, scope) {
       readOnly: true,
       description: toolDescriptions.read_online_file,
       parameters: obj({ id, selection: opt(bool({ description: "仅补读本轮绑定的文件选区时传 true。" })),
-        view:opt(oneOf(["tables"])), table:opt(str()), range:opt(str({description:"例如 B2:D8。"})),
+        view:opt(oneOf(["tables"])), table:opt(str()), sheet:opt(str({description:"独立工作簿的工作表 id 或名称。"})), range:opt(str({description:"例如 B2:D8。"})),
         table_offset:opt(int({minimum:0})), block_offset:opt(int({minimum:0})),
         version: opt(int()), file: opt(oneOf(["prd", "html"])), offset: opt(int()), limit: opt(int()) }),
       maxResultBytes: 256 * 1024,

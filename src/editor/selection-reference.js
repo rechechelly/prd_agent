@@ -63,13 +63,13 @@ export function documentRange(editor, source, selection) {
   return { start, end, text: doc.textBetween(first.from, last.to, "\n"), imageSources };
 }
 
+export async function contentDigest(value) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
 export async function rangeReference(file, range, source) {
-  async function digest(value) {
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
-  }
   const { imageSources, ...location } = range;
-  const imageIds = imageSources?.size ? await Promise.all([...imageSources].map(async src => "xuye-image:" + await digest(src))) : [];
+  const imageIds = imageSources?.size ? await Promise.all([...imageSources].map(async src => "xuye-image:" + await contentDigest(src))) : [];
   return { kind: "range", id: file.id, title: file.title, ...location,
-    ...(imageIds.length && { imageIds }), digest: await digest(source) };
+    ...(imageIds.length && { imageIds }), digest: await contentDigest(source) };
 }

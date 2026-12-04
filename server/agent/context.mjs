@@ -3,16 +3,17 @@ import { attachment, attachmentBytes, imageAttachment, referenceImage } from "..
 import { attachmentForModel } from "../attachments/model-images.mjs";
 import { imageDataUrl } from "../attachments/image-source.mjs";
 import { fault } from "../storage.mjs";
-export async function prepareReferences(docs, refs, files, scope, model, images) {
+export async function prepareReferences(docs, refs, files, scope, model, images, sheetReferences = []) {
   if (!Array.isArray(refs)) fault("引用格式有误");
-  const list = [],
+  const list = [...sheetReferences],
     pictures = [],
     seen = new Set();
   // Keep the initial message small. All selected sources remain readable in full.
-  let remaining = 16000,
+  let remaining = Math.max(0, 16000 - JSON.stringify(sheetReferences).length),
     pictureBytes = 0;
   for (const ref of refs) {
     if (!ref || typeof ref !== "object") fault("引用格式有误");
+    if (ref.kind === "sheet_range") continue;
     let title, content, file, originalFile;
     if (ref.kind === "range") {
       if (ref.historyOnly || !scope) continue;

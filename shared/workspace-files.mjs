@@ -1,11 +1,13 @@
 export const onlineFileTypes = Object.freeze({
   document: "文档",
+  spreadsheet: "表格",
   canvas: "画布",
   html: "交互 HTML",
   folder: "文件夹",
 });
 export const boardType = (type) => type === onlineFileTypes.canvas || type === "原型画布";
 export function storedDocumentType(type) {
+  if (type === onlineFileTypes.spreadsheet) return type;
   if (boardType(type)) return onlineFileTypes.canvas;
   if (type === onlineFileTypes.html || type === "HTML") return onlineFileTypes.html;
   if (type == null || type === "文档" || type === "需求文档" || type === "备忘录")
@@ -41,7 +43,7 @@ export function generatedFiles(owner, output) {
 export function findDelivery(docs = [], id, version) {
   const owner = docs.find((d) => d.id === id);
   if (version === 0)
-    return owner && !boardType(owner.type) && owner.type !== "交互 HTML"
+    return owner && !boardType(owner.type) && owner.type !== "交互 HTML" && owner.type !== onlineFileTypes.spreadsheet
       ? { prd: owner.html || "<p></p>", title: owner.title }
       : null;
   const previous = owner?.outputs?.find((o) => o.version === version);

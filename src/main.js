@@ -9,6 +9,7 @@ import { boardType, onlineFileTypes } from "../shared/workspace-files.mjs";
 import { markdownInsertion } from "./editor/completion-range";
 import { installSourceEditor } from "./workspace/source-editor";
 import { emptyHtml, sourceEdits } from "./workspace/html-source";
+import { installSheetImport, spreadsheetPage } from "./workspace/spreadsheet/page";
 import { createDocumentEditor } from "./editor/document-editor";
 import { sceneVersion } from "../shared/canvas-model.mjs";
 import { relatedFiles, targetsFile } from "../shared/chat-sessions.mjs";
@@ -18,7 +19,7 @@ import { chats, sessions, newSession, latestSession, chooseSession, selectedSess
 import { installComposer } from "./chat/composer";
 import { renderChatMarkdown } from "./chat/markdown";
 import { installReferenceInput } from "./chat/reference-input";
-import { documentRange, rangeReference } from "./editor/selection-reference";
+import { contentDigest, documentRange, rangeReference } from "./editor/selection-reference";
 import { installWorkspaceSettings } from "./workspace/settings";
 import { exampleWorkspace } from "./workspace/example";
 import { planEdits, wireEdits } from "./editor/edit-comparison";
@@ -84,6 +85,7 @@ const draftsBySession = new WeakMap();
 const pendingUploads = new WeakMap();
 let composerSession, composer, renderContextWindow;
 let closeDirectoryDrawer;
+let workbookPage;
 function switchComposer(target) {
   if (composerSession === target) return;
   if (composerSession)
@@ -120,6 +122,8 @@ async function quoteSelection(selection, rawSelection) {
   } catch (error) { toast(error.message); }
 }
 function referenceLabel(ref) {
+  if (ref.kind === "sheet_range")
+    return ref.title + " · " + (ref.sheetName || ref.sheet) + " · " + ref.ranges.join("、");
   if (ref.kind === "range") {
     const excerpt = ref.text.replace(/\s+/g, " ").trim();
     return "选区 · " + excerpt.slice(0, 16) + (excerpt.length > 16 ? "…" : "");
@@ -410,7 +414,7 @@ function tree() {
     createChild: create,
     selected(entry) {
       return (
-        doc === entry.item && ["work", "boardPage", "result"].includes(page)
+        doc === entry.item && ["work", "boardPage", "sheetPage", "result"].includes(page)
       );
     },
     moved(key) {
@@ -427,6 +431,7 @@ function tree() {
       if (entry.type === "doc" && entry.item === doc) {
         $("title").value = doc.title;
         $("boardTitle").textContent = doc.title;
+        if (page === "sheetPage") $("sheetTitle").textContent = doc.title;
       }
       renderQuotes();
       if (page === "result" && doc) $("resultName").textContent = doc.title;
@@ -499,7 +504,8 @@ function confirmDeletion(entry) {
 function header() {
   const isDoc = page === "work";
   $("canvasContext").hidden = page !== "boardPage";
-  $("writingContext").hidden = page === "boardPage";
+  $("sheetContext").hidden = page !== "sheetPage";
+  $("writingContext").hidden = page === "boardPage" || page === "sheetPage";
   composer.setPlaceholder(
     page === "boardPage"
       ? "描述要绘制的原型、业务流程或状态变化…"
@@ -518,7 +524,7 @@ function header() {
   const comments = $("commentsToggle");
   if (doc && comments.parentNode !== mount) mount.insertBefore(comments, $("assistantToggle"));
   const share = $("share");
-  share.hidden = !doc || (!isDoc && page !== "boardPage" && page !== "result");
+  share.hidden = !doc || page === "emptyPage";
   if (share.parentNode !== mount)
     mount.insertBefore(share, $("assistantToggle"));
   const generationRuns = $("generationRuns");
@@ -526,6 +532,7 @@ function header() {
   if (!generationRuns.hidden) mount.append(generationRuns);
   $("assistantToggle").hidden =
     !isDoc &&
+    page !== "sheetPage" &&
     page !== "boardPage" &&
     !(
       page === "result" &&
@@ -544,12 +551,13 @@ function show(p) {
     unmountBoard();
     mountedBoard = mountedPatch = null;
   }
+  if (page === "sheetPage" && p !== page) workbookPage.close();
   page = p;
   switchComposer(selectedSession(doc));
-  for (const id of ["work", "boardPage", "result", "emptyPage"])
+  for (const id of ["work", "boardPage", "sheetPage", "result", "emptyPage"])
     $(id).hidden = p !== id;
   const footer = $("editorFooter");
-  (p === "boardPage" || p === "result" ? $(p) : $("document")).append(footer);
+  (p === "work" || p === "emptyPage" ? $("document") : $(p)).append(footer);
   $("wordCount").hidden = p !== "work";
   footer.hidden = p === "result";
   closeDirectoryDrawer();
@@ -663,6 +671,11 @@ async function openDoc(d, replace = false) {
     }
     return;
   }
+  if (d.type === onlineFileTypes.spreadsheet) {
+    show("sheetPage");
+    chat();
+    return;
+  }
   if (boardType(d.type)) {
     show("boardPage");
     openDiscussion(d);
@@ -693,6 +706,7 @@ async function openDoc(d, replace = false) {
   if ($("draftPreview").hidden) $("paperScroll").scrollTop = 0;
 }
 function create(parent = "") {
+  let workbook;
   const entry = directory().entries.get(parent);
   const options = Object.entries(onlineFileTypes).map(([kind, value]) => {
     const label = kind === "canvas" ? "原型画布" : kind === "html" ? "HTML" : value;
@@ -701,6 +715,7 @@ function create(parent = "") {
   dialog(
     entry ? "新建子文件" : "新建文件",
     '<label for="kind">类型</label><select id="kind" name="kind">' + options + '</select>' +
+      '<label hidden>从 Excel 或 CSV 导入（可选）<input id="sheetImport" type="file" accept=".xlsx,.csv,.tsv"></label>' +
       '<label for="name">名称</label><input id="name" name="name" required autocomplete="off">' +
       "<p>位置：" +
       esc(
@@ -725,7 +740,8 @@ function create(parent = "") {
         type: kind,
       };
       if (parent) treeView.set(parent, true);
-      if (kind !== "文件夹")
+      if (kind === onlineFileTypes.spreadsheet) item.workbook = workbook();
+      else if (kind !== "文件夹")
         item.html = kind === "交互 HTML" ? emptyHtml(item.title) : boardType(kind) ? "" : "<p></p>";
       prependDirectoryFiles(folders, docs, [item]);
       openDoc(item);
@@ -733,6 +749,7 @@ function create(parent = "") {
     },
     "创建",
   );
+  workbook = installSheetImport();
   $("name").focus();
 }
 let completionEnabled = true;
@@ -1035,6 +1052,7 @@ function chat(focusIndex) {
           ["绘制需求评审状态流转图", "board"],
           ["设计后台列表原型", "doc"],
         ]
+      : page === "sheetPage" ? [["检查当前工作表中的公式", "table"], ["按工作表汇总数据", "list"]]
       : file?.type === "交互 HTML"
         ? [
             ["检查页面交互", "code"],
@@ -1245,6 +1263,9 @@ function chat(focusIndex) {
   if (page === "boardPage") {
     $("agentReview").hidden = true;
     updateBoard();
+  } else if (page === "sheetPage") {
+    $("agentReview").hidden = true;
+    workbookPage.render(file);
   } else reviewDraft(focusIndex);
   if (messages.length) area.scrollTop = area.scrollHeight;
 }
@@ -1253,7 +1274,7 @@ function refreshChat(file, session) {
 }
 function hasProposal(file, session, messages = session.messages) {
   return [...messages.filter(m => (m.fileId || session?.sourceId) === file.id), ...(file.externalReviews || [])]
-    .some(m => (typeof m.proposed === "string" || m.canvasPatch) && !m.resolved);
+    .some(m => (typeof m.proposed === "string" || m.canvasPatch || m.workbook) && !m.resolved);
 }
 function interrupt(pending) {
   if (pending.pausing || pending.ending) return;
@@ -1356,7 +1377,7 @@ async function ask(q, editIndex, editRefs, resume) {
   if (!doc || !q.trim()) return;
   const file = doc, session = selectedSession(file);
   if (pendingUploads.get(session)) return toast("附件解析完成后即可发送");
-  if ((editRefs ?? quoted).some(ref => ref.kind === "range" && ref.id !== file.id))
+  if ((editRefs ?? quoted).some(ref => (ref.kind === "range" || ref.kind === "sheet_range") && ref.id !== file.id))
     return toast("选区属于其他文件，请回原文件提问或移除选区");
   if (!online || editIndex !== undefined || resume) {
     if (sending.has(session)) return;
@@ -1666,6 +1687,28 @@ async function setup() {
   $("renderMode").onclick = () => setHtmlMode(false);
   $("sourceMode").onclick = () => setHtmlMode(true);
   closeDirectoryDrawer = installLayout();
+  workbookPage = spreadsheetPage({
+    changed, refresh: chat,
+    async quote({ sheetId, sheetName, ranges }) {
+      if (!online) return toast("请在登录版工作台引用工作表选区");
+      const file = doc, session = composerSession, book = file.workbook;
+      let version;
+      try { version = await contentDigest(JSON.stringify(book)); }
+      catch { return toast("暂时无法读取选区，请重新引用"); }
+      if (doc !== file || composerSession !== session) return;
+      if (book !== file.workbook) return toast("工作表内容已更新，请重新引用");
+      const existing = quoted.find(ref => ref.kind === "sheet_range" && ref.id === file.id && ref.sheet === sheetId);
+      const ref = { kind: "sheet_range", id: file.id, title: file.title, sheet: sheetId, sheetName, ranges, version };
+      if (existing) {
+        if (existing.version === version) ref.ranges = [...new Set([...existing.ranges, ...ranges])];
+        Object.assign(existing, ref);
+      } else quoted.push(ref);
+      openAgent = true;
+      header();
+      renderQuotes();
+      composer.focus();
+    },
+  });
   const addressFile = () => {
     const key = addressKey();
     return key ? [...docs, ...folders].find(f => (f.key || f.id) === key) : firstDocument() || folders[0];

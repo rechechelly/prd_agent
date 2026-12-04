@@ -7,6 +7,7 @@ import { forkSession } from "../agent/branches.mjs";
 import { removeTranscript } from "../agent/queue.mjs";
 import { chatStorageId, sessionStore } from "../agent/history.mjs";
 import { directoryExpansion } from "./directory-view.mjs";
+import { validateWorkbook } from "../../shared/workbook.mjs";
 
 export const filesOf = w => [...(w?.docs || []), ...(w?.folders || [])];
 let cached;
@@ -74,6 +75,9 @@ export function expandWorkspace(input, previous) {
     if (file.deferred) {
       if (!prior) fault("文件已变更，请刷新", 409);
       file = { ...prior, title: file.title, parent: file.parent, position: file.position };
+    } else if (file.type === "表格") {
+      try { validateWorkbook(file.workbook); }
+      catch (error) { fault(error.message); }
     }
     const key = prior?.key || (/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(file.id) ? file.id : randomUUID());
     if (keys.has(key)) fault("文件地址重复");

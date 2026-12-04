@@ -9,6 +9,7 @@ h1 { font-size: 23px; margin: 0; }
 .review { display: grid; grid-template-columns: minmax(0,1fr) 300px; height: calc(100dvh - 67px); }
 .review.singleFile { display: block; }
 .artifact { position: relative; min-width: 0; height: 100%; }
+#publicSheet { height: 100%; }
 iframe { border: 0; width: 100%; height: 100%; background: white; }
 #view[inert] { visibility: hidden; }
 #source { position: absolute; inset: 0; margin: 0; overflow: auto; padding: 16px 20px; background: #fbfcff; color: #303747; font: 13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; tab-size: 2; }

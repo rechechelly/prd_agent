@@ -274,6 +274,7 @@ export function renderDirectory(options) {
       const container = type === "folder";
       const hasChildren = index.groups.has(key);
       const glyph = container ? "folder"
+        : item.type === "表格" ? "table"
         : item.type === "画布" ? "board"
         : item.type === "交互 HTML" ? "code" : "doc";
       const activate = () => {

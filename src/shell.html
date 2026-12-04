@@ -159,6 +159,7 @@
                           提交绘图预览。引用的在线文件同样按文件 ID 读取。
                         </p>
                       </div>
+                      <div id="sheetContext" hidden><p>助手可以读取当前工作簿，按工作表和单元格范围填写数据、计算公式或增删行列。修改可预览后采纳。</p></div>
                       <div id="writingContext">
                         <p>
                           每次提问都会带上当前文件的 ID 和内容。助手按 ID 读写在线文件，也可以按你的要求处理其他文件。引用选区时随提问发送选区内的前四张不同配图；普通提问携带当前文档前四张配图中符合大小限制的图片。
@@ -198,6 +199,13 @@
         <section id="emptyPage" class="subpage" hidden>
           <h1>工作空间还没有文件</h1>
           <button class="primary" id="emptyNewDoc">新建文件</button>
+        </section>
+        <section id="sheetPage" hidden aria-labelledby="sheetTitle">
+          <div class="pagehead"><h1 id="sheetTitle"></h1><div class="actions">
+            <button id="exportWorkbook">导出 Excel</button><button id="exportWorksheet">导出 CSV</button>
+          </div></div>
+          <div id="sheetReview" hidden></div>
+          <div id="sheetMount"></div>
         </section>
         <section id="boardPage" hidden>
           <div class="pagehead">

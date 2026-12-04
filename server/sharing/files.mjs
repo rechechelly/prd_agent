@@ -18,6 +18,7 @@ function content(docs, { doc, version, file }) {
   if (!owner && file === "document") return;
   if (file === "document" && version === 0) {
     if (owner.detachedSource) return;
+    if (owner.type === "表格") return { title: owner.title, kind: "spreadsheet", workbook: owner.workbook };
     if (owner.type === "交互 HTML")
       return { title: owner.title, kind: "html", content: owner.html ?? "" };
     if (owner.type === "文件夹")

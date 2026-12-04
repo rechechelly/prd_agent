@@ -1,5 +1,6 @@
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { selectionScope } from "./selection.mjs";
+import { workbookReferences } from "./workbook-references.mjs";
 import { prepareReferences } from "./context.mjs";
 import { onlineImages } from "../workspace/online-images.mjs";
 import { conversationFor } from "./conversation.mjs";
@@ -134,8 +135,10 @@ export async function runAgent(
     const html = doc.html || "";
     let currentHtml = saved?.current ?? html;
     const images = onlineImages(), files = Object.create(null);
-    let scope;
+    let scope, sheetReferences;
     try {
+      const stagedBook = !continuing && saved?.changes?.find(change => change.id === ownerId)?.workbook;
+      sheetReferences = workbookReferences(req.refs, stagedBook ? { ...doc, workbook: stagedBook } : doc);
       scope = selectionScope(req.refs, ownerId, doc, continuing ? saved?.appendedLength : 0);
       if (scope && (currentHtml !== html || (continuing && saved?.tableSelection))) {
         const projected = images.projectHtml(currentHtml);
@@ -181,7 +184,7 @@ export async function runAgent(
               .map((r) => ({ ...r, historyOnly: true })),
           ),
       ],
-      files, scope, model, images,
+      files, scope, model, images, sheetReferences,
     );
     const { env, inputs, mountSkills } = await taskEnvironment(stage, files, skillSet, !!saved);
     network = await openTaskNetwork(stage, req.externalApi);
@@ -391,7 +394,7 @@ export async function runAgent(
     }
     const content = agentInput({
       canvas,
-      doc,
+      doc: doc.type === "表格" ? workspace.target(doc.id) : doc,
       docs,
       html: promptHtml,
       req,

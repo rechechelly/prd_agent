@@ -1,5 +1,6 @@
 import { boardType, findDelivery } from "./workspace-files.mjs";
 import { describeCanvas } from "./canvas-model.mjs";
+import { createWorkbook, workbookSummary } from "./workbook.mjs";
 export const fileLabels = { html: "交互 HTML", prd: "图文 PRD" };
 export const fileLabel = (output, key) =>
   output.fileNames?.[key] || fileLabels[key];
@@ -14,7 +15,7 @@ export function resolveFile(docs, ref) {
   if (ref.file === undefined && ref.version === undefined)
     return {
       title: doc.title,
-      content: boardType(doc.type)
+      content: doc.type === "表格" ? JSON.stringify(workbookSummary(doc.workbook ?? createWorkbook())) : boardType(doc.type)
         ? JSON.stringify(describeCanvas(doc.scene))
         : doc.html,
       type: doc.type,

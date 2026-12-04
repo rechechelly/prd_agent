@@ -51,7 +51,7 @@ function archiveResponse(file, out, input) {
   if (!delivery || finishedDelivery) return { ...chat, ...(delivery && { delivery }) };
   const summary = [];
   if (delivery.files.length) summary.push("已创建 " + delivery.files.map(f => f.title).join("、"));
-  if (delivery.changes.length) summary.push("已处理 " + delivery.changes.length + " 个文件的修改，正文和画布修改可在对应文件中预览");
+  if (delivery.changes.length) summary.push("已处理 " + delivery.changes.length + " 个文件的修改，可打开对应文件预览");
   return { ...chat, answer: summary.join("。") + "。", delivery };
 }
 
@@ -85,7 +85,7 @@ export async function agentRoute(url, req, res, files, chats, input) {
   requireFileId(input, input.doc);
   if (Array.isArray(input.refs)) {
     for (const ref of input.refs) {
-      if (ref?.kind === "file" || ref?.kind === "range") requireFileId(ref, ref.id);
+      if (["file", "range", "sheet_range"].includes(ref?.kind)) requireFileId(ref, ref.id);
     }
   }
   // Old bookmarks may still carry task-scoped API credentials. New callers use their message.

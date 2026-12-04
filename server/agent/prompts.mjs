@@ -1,9 +1,15 @@
 import { boardType } from "../../shared/workspace-files.mjs";
 import { describeCanvas } from "../../shared/canvas-model.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
+import { createWorkbook, workbookSummary } from "../../shared/workbook.mjs";
 function fileContext(doc, docs, html) {
   const owner = docs.find(node => node.id === doc.id) || doc;
   const type = doc.type || owner.type;
+  if (type === "表格") {
+    const book=doc.workbook ?? createWorkbook();
+    return "本轮当前在线文件："+JSON.stringify({id:doc.id,title:doc.title,type,parent_id:owner.parent || null,
+      sheets:workbookSummary(book),content_version:contentVersion(JSON.stringify(book))});
+  }
   const body = boardType(type)
     ? JSON.stringify(describeCanvas(doc.scene))
     : type === "文件夹"
@@ -64,6 +70,7 @@ export function agentInstructions({
     instructions +=
       "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
   if (doc.type === "文档") instructions += "\n" + layout;
+  if (doc.type === "表格") instructions += "\n当前为独立工作簿。sheet_range 引用中的 ranges 是用户分别选中的区域，cells 含其地址、当前值和公式。按这些区域编辑或计算，保留间隔中的单元格；用户指定输出位置时将结果写到指定位置。truncated 为真时按各自的 sheet、range 用 read_online_file 定向补读，可用 list 批量读取。用 edit_online_table({id,base_version,operations}) 提交值、公式或行列变更。需要持续重算时写入以 = 开头的公式。";
   if (hasPictures)
     instructions +=
       "\n本轮消息中先附用户粘贴或上传的图片，顺序与引用清单中的本轮图片一致，之后才是当前文档的配图。优先根据用户所问的图片内容作答。";
@@ -90,6 +97,7 @@ export function agentInput({
   const scoped = req.refs?.some(ref => ref.kind === "range");
   const taskPrompt = scoped
     ? "引用：" + JSON.stringify(references.list) + "\n用户：" + req.question
+    : doc.type === "表格" ? "本轮按用户要求处理工作簿。\n引用："+JSON.stringify(references.list)+"\n用户："+req.question
     : canvas
     ? "当前画布：" +
       doc.title +

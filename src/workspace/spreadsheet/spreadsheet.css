@@ -1,0 +1,333 @@
+.sheet-editor {
+  --ss-ink: #292838;
+  --ss-edge: #dfdfe8;
+  --ss-active: #6250ac;
+  --ss-tint: #efecfa;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: #fff;
+  color: var(--ss-ink);
+  font:
+    14px/1.4 "PingFang SC",
+    "Microsoft YaHei",
+    Arial,
+    sans-serif;
+}
+.sheet-editor *,
+.sheet-editor *::after {
+  box-sizing: border-box;
+}
+.sheet-editor [hidden] {
+  display: none !important;
+}
+.sheet-editor button,
+.sheet-editor select,
+.sheet-editor input {
+  font: inherit;
+  color: inherit;
+}
+.sheet-editor button,
+.sheet-editor select {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  padding: 4px 7px;
+}
+.sheet-editor button:focus-visible,
+.sheet-editor select:focus-visible {
+  outline: 2px solid var(--ss-active);
+}
+.sheet-editor button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sheet-editor button:hover:enabled,
+.sheet-editor select:hover,
+.sheet-editor label.ss-color:hover {
+  background: #f1eff6;
+}
+.ss-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 9px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--ss-edge);
+  white-space: nowrap;
+}
+.ss-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.ss-group + .ss-group {
+  padding-left: 6px;
+  border-left: 1px solid var(--ss-edge);
+}
+.ss-group button {
+  min-width: 27px;
+  min-height: 27px;
+  line-height: 1;
+}
+.ss-group button[aria-pressed="true"] {
+  color: #4f3d99;
+  background: var(--ss-tint);
+}
+.sheet-editor i[data-ico],
+.sheet-editor i[data-ico] svg {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+.ss-redo svg {
+  transform: scaleX(-1);
+}
+.sheet-editor .ss-bold {
+  font-weight: 750;
+}
+.sheet-editor .ss-italic {
+  font-style: italic;
+}
+.sheet-editor .ss-underline {
+  text-decoration: underline;
+}
+.sheet-editor .ss-strike {
+  text-decoration: line-through;
+}
+.ss-color {
+  position: relative;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  line-height: 18px;
+}
+.ss-color span {
+  border-bottom: 3px solid;
+}
+.ss-color input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  cursor: pointer;
+}
+.ss-formula {
+  display: flex;
+  align-items: stretch;
+  height: 35px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--ss-edge);
+}
+.ss-formula input,
+.sheet-editor .ss-editor {
+  border: 0;
+  background: #fff;
+  border-radius: 0;
+  margin: 0;
+  padding: 3px 8px;
+  outline: 0;
+}
+.sheet-editor .ss-address {
+  width: var(--ss-ref-width, 100px);
+  max-width: 45%;
+  flex: none;
+  border-right: 1px solid var(--ss-edge);
+}
+.ss-formula label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  padding-left: 12px;
+}
+.ss-formula label i {
+  color: #72717e;
+  font:
+    italic 16px Georgia,
+    serif;
+}
+.ss-formula label input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.ss-formula input:focus {
+  box-shadow: inset 0 -2px var(--ss-active);
+}
+.ss-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  position: relative;
+  outline: none;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+}
+.ss-stage,
+.ss-layer {
+  position: relative;
+}
+.ss-cell,
+.ss-head,
+.ss-outline,
+.ss-handle,
+.ss-editor {
+  position: absolute;
+}
+.ss-cell,
+.ss-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+.ss-cell {
+  border: solid var(--ss-edge);
+  border-width: 0 1px 1px 0;
+  padding: 4px 7px;
+  line-height: 20px;
+  background: white;
+}
+.ss-cell[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #7261b114;
+}
+.ss-head {
+  display: grid;
+  place-items: center;
+  padding: 1px 3px;
+  background: #f6f6f9;
+  color: #626170;
+  border: solid var(--ss-edge);
+  border-width: 0 1px 1px 0;
+  font-size: 12px;
+}
+.ss-col,
+.ss-row {
+  z-index: 4;
+  cursor: pointer;
+}
+.ss-corner {
+  z-index: 5;
+  color: #908b9b;
+  justify-items: end;
+  align-items: end;
+  cursor: pointer;
+}
+.ss-filtered {
+  background: #e8e3fa;
+  color: #51408e;
+}
+.ss-outline {
+  pointer-events: none;
+  border: 2px solid var(--ss-active);
+  z-index: 2;
+}
+.ss-handle {
+  z-index: 3;
+  background: var(--ss-active);
+  border: 1px solid white;
+  cursor: crosshair;
+}
+.sheet-editor .ss-editor {
+  z-index: 6;
+  background: white;
+  border: 2px solid var(--ss-active);
+}
+.ss-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px;
+  gap: 7px;
+  border-top: 1px solid var(--ss-edge);
+  background: #faf9fc;
+}
+.ss-tabs {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+}
+.ss-tabs button {
+  flex: none;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.ss-tabs button[aria-selected="true"] {
+  color: var(--ss-active);
+  font-weight: 600;
+  border-bottom-color: var(--ss-active);
+  background: white;
+}
+.ss-sheet-actions {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.ss-sheet-actions:empty {
+  display: none;
+}
+.ss-pop,
+.ss-notice {
+  position: absolute;
+  z-index: 10;
+  background: white;
+  border: 1px solid var(--ss-edge);
+  box-shadow: 0 5px 18px #28243e22;
+  border-radius: 8px;
+}
+.ss-pop {
+  right: 12px;
+  top: 38px;
+  padding: 12px;
+  display: flex;
+  align-items: end;
+  gap: 9px;
+}
+.ss-pop label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+.ss-pop select {
+  border: 1px solid var(--ss-edge);
+  max-width: min(260px, 50vw);
+}
+.ss-pop button {
+  background: var(--ss-active);
+  color: white;
+}
+.ss-notice {
+  bottom: 40px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  padding: 7px 11px;
+}
+
+.ss-fill-preview {
+  border-style: dashed;
+}
+
+.ss-secondary {
+  border-color: #9484c4;
+}

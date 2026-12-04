@@ -628,6 +628,7 @@ button.primary:hover,
   color: #514380;
 }
 #boardPage,
+#sheetPage,
 #result {
   flex: 1;
   display: flex;
@@ -680,11 +681,15 @@ dialog select {
   height: 290px;
   margin-bottom: 13px;
 }
-#boardMount {
+#sheetMount, #boardMount {
   flex: 1;
   min-height: 0;
   border-top: 1px solid var(--line);
 }
+#sheetPage > .pagehead { flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+#sheetPage .pagehead h1 { font-size: 17px; margin-right: auto; overflow-wrap: anywhere; }
+#sheetReview { padding: 6px 16px; background: #f0edf9; }
+#sheetReview button { margin-left: 8px; }
 .switch {
   display: flex;
   gap: 5px;
@@ -896,7 +901,7 @@ dialog textarea {
 }
 #layout.closed-dir #sidebar > :not(.treelabel),
 #layout.closed-dir #newDoc { display: none; }
-#layout.closed-dir :is(#workRail, #resultRail, #boardPage > .pagehead) {
+#layout.closed-dir :is(#workRail, #resultRail, #boardPage > .pagehead, #sheetPage > .pagehead) {
   padding-inline-start: 52px;
 }
 #layout.closed-dir #emptyPage { padding-top: clamp(44px, 5vw, 70px); }

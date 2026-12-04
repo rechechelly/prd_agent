@@ -30,6 +30,7 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
       f.title !== c.base.title ||
       (f.parent || "") !== c.base.parent ||
       (editsBody(c) && c.base.html !== undefined && (f.html || "") !== c.base.html) ||
+      (c.workbook && JSON.stringify(f.workbook) !== JSON.stringify(c.base.workbook)) ||
       (c.base.scene !== undefined && sceneVersion(f.scene) !== c.base.scene)
     )
       throw Error("目标文件在任务期间已变更，请刷新并核对：" + c.base.title);
@@ -67,10 +68,11 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
     if (c.parent !== undefined) f.parent = c.parent;
     // Older deliveries may contain an unchanged body alongside metadata.
     const bodyChanged = editsBody(c) && c.html !== (f.html || "");
-    if (bodyChanged || c.drawing) {
+    if (bodyChanged || c.drawing || c.workbook) {
       (f.externalReviews ||= []).push({
         ...(bodyChanged && { proposed: c.html, base: f.html }),
         ...(c.drawing && { canvasPatch: c.drawing, canvasBase: c.base.scene }),
+        ...(c.workbook && { workbook: c.workbook, workbookBase: c.base.workbook }),
       });
     }
     f.workspaceChangeRun = output.runId;
