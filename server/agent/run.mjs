@@ -245,6 +245,7 @@ export async function runAgent(
       imageTool: images.readTool(workspace, model),
       restoreImages: images.restoreHtml,
       scope,
+      sheetReferences,
       skillSet,
       mountSkills,
       inputs,
@@ -351,6 +352,7 @@ export async function runAgent(
       await root.abort(ctx);
       await root.waitForIdle(ctx);
     }
+    const workbookReferenced = references.list.some(ref => ref.type === "表格");
     const config = {
       model: { provider: "workspace", modelId: p.model },
       compaction: compactionSettings(session.contextWindow),
@@ -363,6 +365,7 @@ export async function runAgent(
         skills: skillSet.instructions,
         doc,
         scoped: !!scope,
+        workbookReferenced,
         hasPictures: !!references.pictures.length,
         externalApi: req.externalApi,
       }),
@@ -371,9 +374,13 @@ export async function runAgent(
       req.question || "",
     )?.[1];
     if (named && !catalog.skills.has(named)) fault("未安装技能：" + named);
+    const analysisSkill = catalog.skills.get("workbook-analysis");
+    const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced) &&
+      /统计|汇总|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
+    const selectedSkill = named || (isWorkbookAnalysis && !analysisSkill?.manual && analysisSkill?.name);
     let skillContext = "";
-    if (named) {
-      skillContext = skillSet.load(named, { explicit: true }) + "\n";
+    if (selectedSkill) {
+      skillContext = skillSet.load(selectedSkill, { explicit: !!named }) + "\n";
       await mountSkills();
     }
     await root.configure(config, ctx);

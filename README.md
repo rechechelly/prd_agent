@@ -43,7 +43,7 @@ npm start
 - **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。无论开关状态，双按 Tab 都能在光标处生成建议或换一版，单按 Tab 采纳，Esc 取消。光标在正文时，前后的表格可以为续写提供依据，一次补全可同时预览光标后的正文和表格改动。光标定位和所有预览都绑定当前文件的同一份快照。点击正文、表格或对话附件中的图片，可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
 - **文档中的表格**支持沿左侧拖选连续行、沿顶部拖选连续列，也可先点起点，再按住 Shift 点击终点。点击表格删除图标右侧的全选按钮，再点悬浮工具栏的下载按钮，即可导出整表 CSV。选区工具栏可调整水平和垂直对齐、应用文字样式、合并或拆分单元格、下载所选范围为 CSV，或引用该选区向 Agent 提问。Agent 可以在选区所在的表格中增删行列、拆开合并格，或将一列的内容拆进两列。表格结构改动作为一组预览，点击 Keep 后保存。
 - **独立表格文件**可以空白新建或导入 XLSX、CSV、TSV。一个文件可包含多张工作表。选中范围后可以设置样式、筛选、向下或向右填充，或引用选区向 Agent 提问。按住 Ctrl（Mac 用 ⌘）拖选多块区域，也可在名称框输入 `A2:A10,C2:C10`，点击「询问 Agent」即可一起引用。模型会收到所选区域的坐标、值和公式。工作表与文档内表格支持双向复制粘贴。Excel 导出整个工作簿，CSV 导出当前工作表的计算结果。访客可通过分享链接切换工作表和复制数据。
-- **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表 A 至 C 列的非空值和表头。C5 以及随后各行的 A、B、C 格都可获得建议。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，独立工作表保留会重算的公式，文档表格显示计算结果。单按 Tab 采纳整批预览，Esc 取消。关闭自动补全仍可双按 Tab。
+- **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表 A 至 C 列的非空值和表头。C5 以及随后各行的 A、B、C 格都可获得建议。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。关闭自动补全仍可双按 Tab。
 - **HTML** 是单文件原型。Raw Text 支持双击选中当前源码行，提供语法高亮、划词悬浮工具栏和行内代码补全，与文档共用补全开关、模型和快捷键。Agent 提议的源码修改可在渲染模式下预览。可以逐处保留或放弃修改。
 - **原型画布**支持编辑图形和连线。Agent 通过文件 ID 定位画布，修改内容可在工作台预览。
 - **Agent 对话**默认携带当前文件上下文。“给这个页面加字段”“继续写这一节”等请求优先在当前文件上提出修改。需要独立交付时，可以明确要求创建新的 PRD、HTML 或画布。对话可以粘贴图片，或点击回形针一次上传多个图片、PDF、Word、Excel 附件。在文件目录点击文件旁的引用按钮或将文件拖入对话，可将其作为当前会话的引用。外部 API 的请求地址和要求可直接写在消息中。工具执行详情可展开查看。正在处理时仍可发送消息，待发送队列显示在输入框上方。默认按发送顺序执行。点击任一条的「立即发送」会中断当前执行，保留工具记录并优先处理该条消息。其余消息保持原有顺序。若产生待采纳修改，处理后队列继续。
@@ -94,11 +94,21 @@ npm start
 | 操作对象 | 工具 | 标识和用途 |
 | --- | --- | --- |
 | 在线工作区 | `list_online_files`、`read_online_file`、`write_online_file`、`edit_online_file` | 列目录和创建文件时显式传 `parent_id`，根节点用 `null`。读取和修改时必传目标 `id`。每次提问都会带上本轮当前文件 ID，也可以使用引用或目录中的其他 ID。 |
-| 富文本文档表格 | `read_online_file`、`edit_online_table` | 用 `view:"tables"` 获取当前版本的表编号、表头和正文块编号。传 `id`、`base_version` 和 `operations` 可一次编辑多张表。在正文中间插表，用 `create_table` 指定 `anchor` 和 `side`。 |
-| 独立表格文件 | `read_online_file`、`edit_online_table` | 读取文件 ID 得到工作表与版本。用 `sheet` 和 `range` 读取指定区域，写入时带上 `base_version`。相同公式用 `fill_range`，例如 `{op:'fill_range',sheet:'Sheet1',range:'C1:C99',formula:'=A1+B1'}`。公式随位置平移，修改输入后会重算。 |
+| 单元格读写 | `read_online_file`、`edit_online_cell` | 文档传表号 `table:"T2"`，工作簿传 `sheet`。读取传 `range:"C2"`，返回类型、显示文本、原始值，有公式时附原式、计算状态或错误码。写入传版本、格地址和 `value` 或 `formula`。各格内容不同可在 `cells` 中一次指定多个地址。 |
+| 区域填充 | `fill_online_range` | 相同规则传范围和一个起始公式，例如 `range:"C1:C99", formula:"=A1+B1"`。相对引用随位置平移，`$H$1` 固定。也可重复指定值或按步长、循环列表填充。 |
+| 表格结构与组合操作 | `edit_online_table` | 在文档内插表、增删行列、合并拆分，或在工作簿中增删工作表。一次操作涉及结构和数据时，可将多项变动作为一个事务提交。文档的表编号和锚点取自 `read_online_file({id,view:"tables"})`。 |
+| 工作簿统计 | `read_online_file` 的 `query` | 按范围筛选和分组，返回可核对的汇总、排名与占比。 |
 | 在线画布和 PRD | `draw_online_canvas`、`embed_view_screenshots` | 绘图传画布 `id`。嵌入截图时同时传 PRD 的 `document_id` 和配套原型的 `html_id`。 |
 | 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
 | 工作台技能与会话 | `skill_load`、`compact_context` | 前者按名称加载技能入口。后者是工作台为模型提供的操作，调用 Pi 的 `Conversation.compact`。Pi 自带的阈值压缩和上下文溢出恢复也会自动运行。 |
+
+两类表格共用 [xlcalc](https://github.com/drakosha/xlcalc) 公式引擎。工作簿中的公式可以引用其他工作表；文档中的公式按当前表的坐标计算。`formula_status:"ok"` 表示算式可求值。业务上是否选对期间、范围或分母，需要对照源数据核算。显示小数位由单元格数字格式决定。
+
+以下示例在同一张文档表内一次写入三个不同的值。查工作簿时把 `table` 换成对应的 `sheet`。
+
+```json
+{"id":"文件ID","table":"T2","base_version":"读取时的content_version","cells":[{"cell":"A2","value":"001"},{"cell":"B4","value":500},{"cell":"D4","formula":"=B4*$H$1"}]}
+```
 
 工作区使用数据库保存文件树。用 `list_online_files({parent_id:null})` 查树，根据文件名及 `parent_id` 区分同名文件，再用目标 ID 调用 `read_online_file({id})`。在「需求」下另建文档时，用该目录的 ID 调用 `write_online_file({parent_id:folderId,title:"验收",type:"document",content:"<p>正文</p>"})`。要先新建父目录时，创建后取其返回 ID 作为下一次调用的 `parent_id`。Pi 的 `read({path:"upload-….txt"})` 则按任务目录路径读取附件。
 
@@ -126,11 +136,33 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 | 工具 | 一次调用可以完成的操作 |
 | --- | --- |
-| `read_online_file` | 用 `list` 读取多个文件或同一文件的多个区段。每项带目标 `id` 和可选的 `offset`、`limit`，用返回的 `next_offset` 续读 |
+| `read_online_file` | 用 `list` 读取多个文件或区段。正文用 `offset`、`limit` 分页，文档内表格用 `view:"tables"`。独立工作簿用 `sheet`、`range` 读格值和公式，加 `query` 读取汇总、排名与占比 |
 | `read_online_image` | 用所属文件的 `id` 和正文里的 `image_id` 读取内嵌原图 |
 | `write_online_file` | 用 `list` 创建多份文件，每项提供 `parent_id`、单个文件名 `title`、`type` 和可选正文 `content`。返回顺序与输入一致 |
 | `draw_online_canvas` | 用 `elements` 和 `remove` 一次提交同一画布的节点、连线和删除。涉及多个画布时使用 `list`，每项带画布 `id` |
 | `embed_view_screenshots` | 每对文档与原型一次处理全部截图标记。多组文件使用 `list:[{document_id,html_id},…]` |
+
+例如，工作簿 A 列是日期、B 列是供应商、D 列是成本，调用一次 `read_online_file` 可统计上半年各供应商的季度成本。查询范围首行为表头，日期筛选覆盖 1 月 1 日至 6 月 30 日。返回的 `columns` 与 `rows` 对应分组明细，`row_counts` 给出每组记录数，`totals` 给出整次查询的合计。
+
+```json
+{
+  "id": "工作簿ID", "sheet": "Sheet1", "range": "A1:D55",
+  "query": {
+    "where": [
+      {"column": "A", "op": "gte", "value": "2026-01-01"},
+      {"column": "A", "op": "lt", "value": "2026-07-01"}
+    ],
+    "group_by": [{"column": "B"}, {"column": "A", "period": "quarter"}],
+    "metrics": [{"name": "成本", "column": "D", "op": "sum"}]
+  }
+}
+```
+
+要将这份统计存入当前工作簿的一张新表，可在 `edit_online_table` 的单个 operation 中传 `op:"query_to_sheet"`、源 `sheet`、`range`、新表 `name`，以及包含上述 `where`、`group_by`、`metrics` 的 `query` 对象。在 operation 中加 `pivot_column:"A"`，便可按供应商分行、按季度分列。
+
+查询供应商排名时，只按供应商分组，在 `read_online_file` 的 `query` 中用 `top:{"metric":"成本","limit":3}` 选择按“成本”指标降序排列的前三名（指标名应与 `metrics` 一致）。`rows` 和 `top.row_share_percent` 按同一顺序列出，`top.subtotal` 是入选金额，`top.total` 是同口径全部组的金额。`top.cumulative` 给出截至每一名的累计金额和占全部的百分比，最后一项占比也是 `top.share_percent`。百分比按所选舍入口径对应的金额直接计算。
+
+工作簿区域填充用同一个 `fill_range`。传 `value:"待核"` 可整段重复文本，传 `series:{"start":100,"step":-2}` 可按步长递减，传 `series:{"values":["初审","复核","归档"]}` 可循环分配。公式只需传一次，例如将 `formula:"=D2*$M$1"` 填入 `L2:L55`，最后一格为 `=D55*$M$1`。序列默认沿单行向右或多行向下，矩形也可在 `series` 内用 `axis` 指定方向。`only_empty:true` 跳过已有内容并保留各格在序列中的位置。
 
 从 v1.0.x 升级到 v2.0.0 时，如果自定义技能使用旧工具名，请将 `read_file`、`write_file`、`edit_file`、`list_file`、`draw_canvas` 分别改为 `read_online_file`、`write_online_file`、`edit_online_file`、`list_online_files`、`draw_online_canvas`。已有会话的执行记录保留当时的工具名。
 
@@ -148,7 +180,7 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 ### 添加技能
 
-每个技能以 `SKILL.md` 为入口，YAML frontmatter 至少包含与目录名一致的 `name` 和说明用途的 `description`。发现阶段只提供元数据。匹配后，`skill_load` 返回入口正文和基准路径。Agent 可按入口说明用 `read` 打开 `references/` 中的资料，用 `bash` 执行 `scripts/` 中的脚本。显式指定 `/skill:名称` 会随当前请求加载入口。也可直接在「工作区设置 → Agent 工具与技能」导入整个文件夹。额外技能搜索路径通过 `XUYE_SKILL_DIRS` 配置。
+每个技能以 `SKILL.md` 为入口，YAML frontmatter 至少包含与目录名一致的 `name` 和说明用途的 `description`。发现阶段只提供元数据。匹配后，`skill_load` 通过 `name` 加载单项技能，也可通过 `names` 一次加载最多 8 项。返回入口正文和基准路径，总长最多 32,000 字符。Agent 可按入口说明用 `read` 打开 `references/` 中的资料，用 `bash` 执行 `scripts/` 中的脚本。显式指定 `/skill:名称` 会随当前请求加载入口。也可直接在「工作区设置 → Agent 工具与技能」导入整个文件夹。额外技能搜索路径通过 `XUYE_SKILL_DIRS` 配置。
 
 要在对话中编写可复用技能，可以直接让 Agent 用 Pi 的 `write` 创建 `.agents/skills/review-prd/SKILL.md`，再写入同目录的 `references/checklist.md` 和 `scripts/check.py`。这个目录对应本工作区数据目录的 `skills/`，服务重启后仍可使用。每次向 Agent 发送新消息时，服务都会重新发现技能，把最新的名称和描述放入本次模型请求。创建、修改或删除技能后，继续在同一会话发送消息即可。已发出的请求使用发起时的技能目录。
 

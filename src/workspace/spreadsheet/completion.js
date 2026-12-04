@@ -2,6 +2,18 @@ import { workbookCompletionContext, workbookCompletionEdits } from "../../../sha
 import { applyWorkbookOperations, cellText, workbookValues } from "../../../shared/workbook.mjs";
 import { formatValue } from "./cell-format";
 
+function completionWorkbook(base, edits) {
+  const set = cells => applyWorkbookOperations(base.book,[{op:"set_cells",sheet:base.sheet.id,cells}]);
+  const proposed = set(edits), value = workbookValues(proposed);
+  const accepted = edits.flatMap(edit => {
+    const original = base.sheet.cells[edit.address];
+    if (!edit.formula || typeof original?.value !== "number" || original.value !== value(base.sheet.id,edit.address)) return [edit];
+    return edit.style ? [{address:edit.address,style:edit.style}] : [];
+  });
+  if (!accepted.length) return base.book;
+  return accepted.length === edits.length && accepted.every((edit,i) => edit === edits[i]) ? proposed : set(accepted);
+}
+
 export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw, apply, move }) {
   let debounce,
     tab,
@@ -56,9 +68,7 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
         tell(manual ? "暂无可采纳的补全" : "");
         return;
       }
-      const next = applyWorkbookOperations(base.book, [
-        { op: "set_cells", sheet: base.sheet.id, cells: edits },
-      ]);
+      const next = completionWorkbook(base,edits);
       const after = next.sheets.find((s) => s.id === base.sheet.id),
         values = workbookValues(next);
       const cells = new Map();

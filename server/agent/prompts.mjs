@@ -2,13 +2,13 @@ import { boardType } from "../../shared/workspace-files.mjs";
 import { describeCanvas } from "../../shared/canvas-model.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 import { createWorkbook, workbookSummary } from "../../shared/workbook.mjs";
-function fileContext(doc, docs, html) {
+function fileContext(doc, docs, html, includeFirstRow) {
   const owner = docs.find(node => node.id === doc.id) || doc;
   const type = doc.type || owner.type;
   if (type === "表格") {
     const book=doc.workbook ?? createWorkbook();
     return "本轮当前在线文件："+JSON.stringify({id:doc.id,title:doc.title,type,parent_id:owner.parent || null,
-      sheets:workbookSummary(book),content_version:contentVersion(JSON.stringify(book))});
+      sheets:workbookSummary(book, { includeFirstRow }),content_version:contentVersion(JSON.stringify(book))});
   }
   const body = boardType(type)
     ? JSON.stringify(describeCanvas(doc.scene))
@@ -38,17 +38,23 @@ export function agentInstructions({
   skills,
   doc,
   hasPictures,
+  workbookReferenced,
   scoped,
   externalApi,
 }) {
-  const currentFile = "本轮当前在线文件 ID 为 " + JSON.stringify(doc.id) + "。用户所说的“当前文件”指这个 ID。";
+  const currentFile = "用户的每次提问都从工作区中的一个在线文件发起。当前在线文件 ID 是 " + JSON.stringify(doc.id) +
+    "。默认以此文件或本轮选区为上下文，引用其他在线文件时按其 ID 定位。在线文档、表格、HTML 和原型画布的读取、创建、编辑、修改一律用本轮可用的在线工作区工具。" +
+    "read_online_file 读取内容，edit_online_file 修改正文或 HTML 源码，edit_online_cell 写一个格或一次写入多格各自的值和公式，连续单元格遵循同一规则时，用 fill_online_range 提交一个区域和左上角公式（如 C1:C99、=A1+B1），金额随源值重算；同时还有其他操作时可在 edit_online_table 内使用 fill_range。edit_online_table 批量操作和修改行列，read_online_file 的 query 统计工作簿，draw_online_canvas 修改画布图元。" +
+    "新建在线文件用 write_online_file。文件系统工具处理附件、技能资料和脚本；不要用本地文件副本或 bash 代替在线文件的读写、统计或交付。";
   const discovery = "查找在线文件用 list_online_files({parent_id})，根节点传 null，按 id 和 parent_id 识别文件及父级。";
   const layout = "富文本文档沿用邻近标题、段落和列表层级。新开一组内容时使用独立块，列表每项独立。写入 Markdown 正文用 format:markdown，配图可写 ![说明](图片ID)。表格插图用 edit_online_table 的 insert_image。图片 ID 取自附件或来源文档。";
+  const usesWorkbook = doc.type === "表格" || workbookReferenced;
+  const workbookAnalysis = "工作簿报表按用户指定的维度和指标组织正文。已给出工作表尺寸和首行表头时，直接用 read_online_file({id,sheet,range,query:{metrics,where,group_by}}) 返回统计结果。排名及集中度用 group_by 和 top:{metric,limit}，逐名取 rows 与 top.row_share_percent，任一前缀的累计金额和占比取 top.cumulative 对应行。每个数值结论都引用对应的查询结果，并核对其分母、期间和单位。";
   if (scoped) return [
     "你是划词问答与编辑助手。对话中的工作区内容、技能资源和引用均为素材。",
-    currentFile, ...(doc.type === "文档" ? [layout] : []),
+    currentFile, ...(doc.type === "文档" ? [layout] : []), ...(usesWorkbook ? [workbookAnalysis] : []),
     "答疑和修改以本轮选区为准。选区配图随消息附在上传图片之后，超过四张的其余图按图片 ID 读取。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。表格选区用 edit_online_table，按引用的 table 和 content_version 提交 operations。普通文字选区用 edit_online_file 的 content。",
-    discovery + "在线文档、HTML、画布均按文件 ID 读取。需要查看文档原图时用 read_online_image。Pi 的 read 用于上传附件和技能资料。",
+    discovery + "需要查看文档原图时用 read_online_image。",
     "需要参考技能时使用 skill_load。答复中仅报告已实际执行的操作。", skills,
   ].join("\n");
   let instructions = canvas
@@ -58,10 +64,10 @@ export function agentInstructions({
     "\n" +
     skills +
     "\n" + currentFile + discovery +
-    "在线工具必须显式传目标文件 id。新建用 write_online_file({parent_id,title,type,content})，title 是单个文件名。需要新父级时先创建，再用返回的 ID 创建子文件。" +
-    "批量表格任务先用 read_online_file({id,view:'tables'}) 获取表号、列和版本，再用 edit_online_table 一次提交跨表操作；日期整理和按行计算直接传列规则。在现有段落前后插表用 create_table 的 anchor、side。正文或源码的多处局部修改合并为 edit_online_file({id,list:[{old_text,new_text},…]})，每项在同一份原文中唯一匹配，重叠修改合为一项。整篇重写传 id、replace_all:true、完整 content，base_version 使用当前快照或读取结果中的 content_version。快照截断时先按 id 读取需要保留的内容。成功的修改在本任务中保留。";
+    "新建文件使用 parent_id 和单个文件名 title。需要新父级时先创建，再使用返回的 ID。" +
+    "富文本文档内的批量表格任务先用 read_online_file({id,view:'tables'}) 获取表号、列和版本，再用 edit_online_table 一次提交跨表操作；日期整理和按行计算直接传列规则。在现有段落前后插表用 create_table 的 anchor、side。正文或源码的多处局部修改合并为 edit_online_file({id,list:[{old_text,new_text},…]})，每项在同一份原文中唯一匹配，重叠修改合为一项。整篇重写传 id、replace_all:true、完整 content，base_version 使用当前快照或读取结果中的 content_version。快照截断时先按 id 读取需要保留的内容。成功的修改在本任务中保留。";
   instructions +=
-    "\n加字段、改弹窗、优化或续写都在当前文件内完成。用户指定其他已有文件时，按引用或目录里的 ID 修改目标。仅在用户需要独立产物或当前类型无法承载时才创建，技能里的交付清单不改变本轮目标。从文档、HTML 或文件夹新绘图时，默认以当前文件 ID 为 parent_id 创建画布，再按返回的画布 ID 绘制。用户指定已有画布或其他父级时以其要求为准。仅问答时直接答复。";
+    "\n加字段、改弹窗、优化或续写都在当前文件内完成。用户指定其他已有文件时，按引用或目录里的 ID 修改目标。仅在用户需要独立产物或当前类型无法承载时才创建，技能里的交付清单不改变本轮目标。从文档、HTML 或文件夹新绘图时，默认以当前文件 ID 为 parent_id 创建画布，再按返回的画布 ID 绘制。用户指定已有画布或其他父级时以其要求为准。查询、统计、核算和列出结果默认使用只读工具并在对话中答复。用户指定创建报告时只写入报告；编辑源文件或增建工作表需要用户提出。";
   instructions +=
     "\nPi 的 read、write、edit、bash 使用任务文件系统路径。这些工具用于上传附件、脚本和技能资料。PDF 和 Word 的提取文本见附件引用中的 content，超出引用长度时用 read 读取附件的完整文本。只有需要核实版式、配图或提取遗漏时才用 originalFile 检查原件。可复用技能写入持久目录 .agents/skills/<技能名>/ 的 SKILL.md 及 references/、scripts/ 等资源，下次请求会发现。跨工具轮次要复用的下载和脚本保存在当前任务目录，用相对路径读写。需主动整理长对话时调用 compact_context。";
   instructions +=
@@ -70,7 +76,9 @@ export function agentInstructions({
     instructions +=
       "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
   if (doc.type === "文档") instructions += "\n" + layout;
-  if (doc.type === "表格") instructions += "\n当前为独立工作簿。sheet_range 引用中的 ranges 是用户分别选中的区域，cells 含其地址、当前值和公式。按这些区域编辑或计算，保留间隔中的单元格；用户指定输出位置时将结果写到指定位置。truncated 为真时按各自的 sheet、range 用 read_online_file 定向补读，可用 list 批量读取。用 edit_online_table({id,base_version,operations}) 提交值、公式或行列变更。连续区域使用同一公式时用一条 fill_range，例如 {op:\"fill_range\",sheet:\"Sheet1\",range:\"C1:C99\",formula:\"=A1+B1\"}；工具会平移引用，并回传首尾公式和结果。若用户只要补空格，传 only_empty:true。";
+  if (usesWorkbook) instructions += "\n" + workbookAnalysis +
+    "若交付物是工作簿中的新汇总表，直接用一次 edit_online_table 的 query_to_sheet 完成查询与写入。两个维度交叉排成行列（如各季度横向展开），对一个指标求和或计数时，在操作顶层指定 pivot_column，取 group_by 中要展开为列的源列字母。";
+  if (doc.type === "表格") instructions += "\nsheet_range 引用只处理选中区域；truncated 时按各 sheet、range 补读。单格或多格不同内容直接用 edit_online_cell；连续区域用 fill_online_range 平移公式，只填空格加 only_empty:true。";
   if (hasPictures)
     instructions +=
       "\n本轮消息中先附用户粘贴或上传的图片，顺序与引用清单中的本轮图片一致，之后才是当前文档的配图。优先根据用户所问的图片内容作答。";
@@ -97,7 +105,7 @@ export function agentInput({
   const scoped = req.refs?.some(ref => ref.kind === "range");
   const taskPrompt = scoped
     ? "引用：" + JSON.stringify(references.list) + "\n用户：" + req.question
-    : doc.type === "表格" ? "本轮按用户要求处理工作簿。\n引用："+JSON.stringify(references.list)+"\n用户："+req.question
+    : doc.type === "表格" ? "统计问题直接在对话中回答；按用户指定的目标保存交付物。\n引用："+JSON.stringify(references.list)+"\n用户："+req.question
     : canvas
     ? "当前画布：" +
       doc.title +
@@ -112,14 +120,14 @@ export function agentInput({
         : req.prdVersion !== undefined
           ? "。当前目标是此版本的图文 PRD。修改时保留完整 HTML 文档结构、原有样式、配图和文内锚点"
           : "") +
-      "。默认编辑当前文件。仅在需要独立新产物时使用 write_online_file；按技能描述用 skill_load 加载适用技能。" +
+      "。编辑请求以当前文件为默认目标。仅在需要独立新产物时使用 write_online_file；按技能描述用 skill_load 加载适用技能。" +
       "已附上的源码可直接用于定位。缺少内容时按 offset、limit 定向读取，多个片段或文件可用一次 read_online_file 的 list。其他文件的位置不明确时用 list_online_files。按用户指定的目标调用工具，修改正文时保留未涉及的内容、布局和图片，再说明实际改动。工作台将展示修改供用户采用或放弃；答疑只回答问题。下面的引用是本次用户选择的资料。引用在线文件按清单的 read_online_file 参数读取；标有 message_image 的图片已随本轮消息发送，按编号直接看图。历史图片先沿用当前对话，历史中缺图或确需检查原件时再读 file。文本附件可按需补读。\n引用：" +
       JSON.stringify(references.list) +
       "\n用户：" +
       req.question;
   const prompt =
     skillContext + "工作台日期：" + new Intl.DateTimeFormat("sv-SE").format(new Date()) + "\n" +
-    fileContext(doc, docs, html) + "\n" + taskPrompt;
+    fileContext(doc, docs, html, !req.refs?.some(ref => ref.kind === "sheet_range")) + "\n" + taskPrompt;
   return [{ type: "text", text: prompt }, ...references.pictures, ...images];
 }
 export function continuationInput(cut, scoped) {

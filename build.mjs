@@ -59,7 +59,7 @@ for (const name of Object.keys(bundle.metafile.inputs)) {
     .readdirSync(dir)
     .filter(
       (f) =>
-        /^(license|licence|copying)([.-].*)?$/i.test(f) &&
+        /^(license|licence|copying|third[_-]party)([.-].*)?$/i.test(f) &&
         fs.statSync(path.join(dir, f)).isFile(),
     );
   if (files.length)

@@ -73,7 +73,7 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       const imageIds = new Set();
       content = images.projectHtml(source.content || "", id => imageIds.add(id));
       const reader = { id: ref.id, ...(ref.version !== undefined && { version: ref.version, file: ref.file }) };
-      const reference = { title, read_online_file: reader };
+      const reference = { title, type: source.type, read_online_file: reader };
       if (imageIds.size) reference.image_ids = [...imageIds];
       if (!ref.historyOnly && content.length <= remaining) {
         reference.content = content;

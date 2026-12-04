@@ -1,6 +1,7 @@
-import { arr, compile, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, compile, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { maxCompletionChanges } from "../../shared/completion-targets.mjs";
 import { cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
+import { workbookRangeUpdates } from "../../shared/workbook.mjs";
 import { calculateCell, missingAmountInputs, parseAmount, referenceCells } from "./table-calculation.mjs";
 import { axisOperations, calc, cell, columnOperations, createTableOperation, structureOperations, table } from "../workspace/table-operation-schema.mjs";
 
@@ -11,10 +12,11 @@ const change = obj({target, old_text:text, new_text:text});
 const numericChange = obj({target, calc, old_text:opt(text),
   new_text:opt(str({description:"表后汇总的正文模板，用 {{value}} 表示由公式算出的数值；单元格计算省略此字段。"}))});
 const documentChange = union([change, numericChange, obj({target, missing})]);
-const cellChange = union([
-  obj({cell,text}), obj({cell,calc}), obj({cell,missing}),
-]);
-const setCells = (limit = {}) => obj({op:oneOf(["set_cells"]), table, cells:arr(cellChange, {minItems:1,...limit})});
+const formula = str({pattern:"^=", minLength:2, maxLength:8192});
+const fillFormula = obj({op:oneOf(["fill_range"]), table, range:str(), formula, only_empty:opt(bool())});
+const cellChanges = [obj({cell,text}), obj({cell,calc}), obj({cell,missing})];
+const setCells = (limit = {}, formulas = false) => obj({op:oneOf(["set_cells"]), table,
+  cells:arr(union(formulas ? [...cellChanges,obj({cell,formula})] : cellChanges), {minItems:1,...limit})});
 const insertValues = arr(arr(text, {maxItems:tableCellLimit}), {maxItems:tableCellLimit});
 const structures = structureOperations({values:opt(insertValues)});
 const rows = axisOperations(["rows"],{values:opt(insertValues)});
@@ -32,8 +34,8 @@ function definitions(input) {
   const id = input.doc ? str({enum:[input.doc]}) : opt(str());
   if (input.cellContext) return [{
     name:"edit_online_table",
-    description:"在当前表格可写范围内按坐标批量预览文字、日期格式或计算。calculate_column 以同行的列字母引用操作数。无改动时返回空 operations。",
-    parameters:obj({id,operations:arr(union([setCells(),...columnOperations,...(input.structureTables?.length ? rows : [])]))}),
+    description:"在本表可写范围内预览编辑。可重算的金额、汇总等用 set_cells 的 formula；相邻格共享公式用 fill_range，formula 是左上格的 Excel 公式，相对引用自动平移，only_empty:true 保留已填格。静态结果可用 calc 或 calculate_column。无改动时返回空 operations。",
+    parameters:obj({id,operations:arr(union([setCells({},true),fillFormula,...columnOperations,...(input.structureTables?.length ? rows : [])]))}),
   }];
   const list = arr(code ? change : documentChange, {maxItems:maxCompletionChanges});
   const tools = [{
@@ -108,7 +110,17 @@ export function documentToolChanges(calls, input, resolveCell) {
     }
     return field;
   }
-  const changes = [], tables = [], columnChanges = new Map();
+  const changes = [], tables = [], formulas = new Map(), columnChanges = new Map();
+  let formulaBudget = tableCellLimit;
+  function proposeFormula(address, expression, onlyEmpty) {
+    if (--formulaBudget < 0) invalid("公式补全超过单次可预览的单元格数量");
+    const field = editableCell(address);
+    if (!field) invalid("公式位置超出本次可编辑范围");
+    const entry = input.cellContext.cells[address];
+    if (onlyEmpty && (field.text || entry?.formula) || entry?.formula === expression) return;
+    if (formulas.has(address)) invalid("同一单元格存在多项公式修改");
+    formulas.set(address, {target:address,old_text:field.text,formula:expression});
+  }
   let height = input.table?.height;
   for (const edit of args.list ?? args.changes ?? []) {
     if (!fields.has(edit.target)) invalid("目标超出可编辑范围");
@@ -138,11 +150,14 @@ export function documentToolChanges(calls, input, resolveCell) {
     }
     if (!table) invalid("表格超出本次快照");
     if (op.op === "set_cells") {
-      for (const {cell,text,calc,missing} of op.cells) {
+      for (const {cell,text,calc,missing,formula} of op.cells) {
         const target = prefix + cell, field = editableCell(target);
         if (!field || table.cells[cell] !== field.text) invalid("单元格超出本次可编辑范围");
-        changes.push(calc ? {target,calc} : missing ? {target,missing} : {target,old_text:field.text,new_text:text});
+        if (formula) proposeFormula(cell,formula,false);
+        else changes.push(calc ? {target,calc} : missing ? {target,missing} : {target,old_text:field.text,new_text:text});
       }
+    } else if (op.op === "fill_range") {
+      for (const item of workbookRangeUpdates(op,formulaBudget)) proposeFormula(item.address,item.formula,op.only_empty);
     } else if (op.op === "format_dates" || op.op === "calculate_column") {
       if (resolveCell) {
         const populatedRows = new Set(Object.keys(input.cellContext.cells).map(key => key.match(/\d+$/)[0]));
@@ -188,5 +203,6 @@ export function documentToolChanges(calls, input, resolveCell) {
       edit.calc.refs.some(ref => typeof ref === "string" && Array.from(referenceCells(ref)).some(key => columnChanges.has(key)))));
     if (summary >= 0) changes.splice(summary,1);
   }
-  return {changes, ...(tables.length && {tables}), partialColumns:columnChanges.size > 0};
+  if (changes.some(edit => formulas.has(edit.target))) invalid("同一单元格同时指定了公式和文字");
+  return {changes, ...(formulas.size && {formulas:[...formulas.values()]}), ...(tables.length && {tables}), partialColumns:columnChanges.size > 0};
 }

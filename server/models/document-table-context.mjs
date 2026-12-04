@@ -29,6 +29,18 @@ export function activeTableSnapshot(input) {
   if (!inside(table,focus.cursor) || (cursor && cursor !== focus.cursor)) fault("表格光标与快照不一致");
   focus.table = id;
   if (!input.cellContext) focus.writable = writableCellWindow(focus.cursor,table);
+  const selection = input.cellContext?.selection;
+  if (selection) {
+    const {top,left,bottom,right} = selection, {row,column} = cellIndices(focus.cursor);
+    if (![top,left,bottom,right].every(Number.isSafeInteger) || top !== row + 1 || right !== column + 1 ||
+        left < 1 || left > right || bottom < top || bottom > table.height) fault("表格选区与光标不一致");
+    focus.selection = focus.writable = {top,left,bottom,right};
+  }
+  function writable(key) {
+    if (!selection) return isCompletionCell(focus,key);
+    const {row,column} = cellIndices(key);
+    return row >= selection.top-1 && row < selection.bottom && column >= selection.left-1 && column < selection.right && !focus.cells[key]?.clipped;
+  }
   const cells = Object.create(null);
   for (const [key,entry] of Object.entries(focus.cells)) {
     if (!inside(table,key)) fault("引用的单元格超出当前表格");
@@ -38,7 +50,7 @@ export function activeTableSnapshot(input) {
   for (const field of Array.isArray(input.targets) ? input.targets : []) {
     if (typeof field?.key !== "string" || typeof field.text !== "string") continue;
     const key = field.key.startsWith(id + ".") ? field.key.slice(id.length + 1) : field.key;
-    if (!inside(table,key) || aliases.has(key) || !isCompletionCell(focus,key)) continue;
+    if (!inside(table,key) || aliases.has(key) || !writable(key)) continue;
     // An omitted populated cell must never be mistaken for an empty edit target.
     if (field.text !== (cells[key] ?? "") || table.cells?.[key] !== undefined && table.cells[key] !== field.text) continue;
     aliases.set(key,field.key);
@@ -52,14 +64,14 @@ export function activeTableSnapshot(input) {
   const inputValue = key => Object.hasOwn(observed,key) ? observed[key] :
     complete && inside(visible,key) ? "" : undefined;
   function resolveCell(key) {
-    if (!input.cellContext || key === focus.cursor || !inside(table,key) || !isCompletionCell(focus,key)) return;
+    if (!input.cellContext || key === focus.cursor || !inside(table,key) || !writable(key)) return;
     const text = cells[key] ?? "";
     if (table.cells?.[key] !== undefined && table.cells[key] !== text) return;
     aliases.set(key,Array.isArray(input.tables) ? id + "." + key : key);
     return {key,text,append:true};
   }
   return { aliases, resolveCell, snapshot:{ doc:input.doc, trigger:input.trigger, documentLayout:true, cellContext:focus,
-    structureTables:complete && visible.width === table.width && table.width * table.height <= tableCellLimit && Array.isArray(input.structureTables) &&
+    structureTables:!selection && complete && visible.width === table.width && table.width * table.height <= tableCellLimit && Array.isArray(input.structureTables) &&
       input.structureTables.includes(id) ? [id] : [], table:{id,width:table.width,height:table.height,cells,inputValue}, targets } };
 }
 

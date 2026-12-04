@@ -1,11 +1,11 @@
 import { defineTextTool } from "./text-tool.mjs";
 import { onlineBatchTool } from "../workspace/batch-tool.mjs";
 import { selectionEditTool } from "./selection-tool.mjs";
-import { onlineTableTool } from "./table-tool.mjs";
+import { onlineCellTools, onlineTableTool } from "./table-tool.mjs";
 import { onlineFileTools } from "../workspace/file-tools.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import { obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { drawCanvasTool } from "../workspace/canvas-tools.mjs";
@@ -40,6 +40,7 @@ export function createAgentTools({
   restoreImages,
   imageTool,
   scope,
+  sheetReferences,
   skillSet,
   mountSkills,
   inputs,
@@ -71,16 +72,20 @@ export function createAgentTools({
           prd: document.html,
           html: restoreImages(page.html),
         });
-        const status = await draft.edit({ id: document.id, replace_all: true, base_version: contentVersion(document.html), content: result.prd });
+        const status = await draft.saveDocumentHtml(document.id, contentVersion(document.html), result.prd);
         return { document_id, html_id, captured_views: result.views, status };
       },
     }),
     defineTextTool({
       name: "skill_load",
       description: toolDescriptions.skill_load,
-      parameters: obj({ name: str() }),
-      async execute({ name }) {
-        const instructions = skillSet.load(name);
+      parameters: obj({
+        name: opt(str({ minLength: 1, maxLength: 64 })),
+        names: opt(arr(str({ minLength: 1, maxLength: 64 }), { minItems: 1, maxItems: 8 })),
+      }),
+      async execute({ name, names }) {
+        if ((name === undefined) === (names === undefined)) throw Error("用 name 指定一个技能，或用 names 指定多个技能。");
+        const instructions = skillSet.load(names ?? name);
         await mountSkills();
         return instructions;
       },
@@ -89,10 +94,11 @@ export function createAgentTools({
     drawCanvasTool(workspace),
     compactTool,
   ];
-  if (!scope) return [...availableTools, onlineTableTool(workspace)];
+  const tableTools = [onlineTableTool(workspace, scope, sheetReferences), ...onlineCellTools(workspace, scope, sheetReferences)];
+  if (!scope) return [...availableTools, ...tableTools];
   const scopedTools = availableTools.filter(tool =>
     ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name)
   );
-  scopedTools.push(scope.cells ? onlineTableTool(workspace, scope) : selectionEditTool(workspace, scope));
+  scopedTools.push(...(scope.cells ? tableTools : [selectionEditTool(workspace, scope)]));
   return scopedTools;
 }

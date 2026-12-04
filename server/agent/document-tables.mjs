@@ -1,7 +1,7 @@
 import { parse, parseFragment, serializeOuter } from "parse5";
 import { cellAddress, cellIndices, tableId } from "../../shared/table-cells.mjs";
 import { maxTableSlots } from "../../shared/table-grid.mjs";
-import { describeCells, isCellEdit, updateCells } from "./cell-content.mjs";
+import { describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 
 const locationOptions = {sourceCodeLocationInfo:true};
@@ -85,7 +85,7 @@ function rangeCells(node, range) {
       entries.push({node:cell, address:cellAddress(row + 1,column + 1), header:excerpt(grid.matrix[0][column],100)});
     }
   }
-  const cells = describeCells(entries);
+  const cells = describeCells(entries,tableEntries(grid));
   if (JSON.stringify(cells).length > 30000) throw Error("选定范围内容过长，请缩小 range 或按字符读取原文");
   return cells;
 }
@@ -182,17 +182,20 @@ export function editDocumentTables(html, operations) {
       state.deleted = true;
       continue;
     }
-    const grid = tableGrid(node);
+    let entries, structuralEdit;
     if (isCellEdit(op)) {
-      const entries = Array.from(grid.cells, ([address,cell]) => ({address,...cell}));
+      entries = tableEntries(tableGrid(node));
       const changed = updateCells(entries, op, report);
       for (const cell of changed) state.changed.add(cell);
       report.changed ??= changed.size ?? changed.length;
     } else {
+      const grid = tableGrid(node);
       state.originalAttrs ??= new Map(cellNodes(node).map(cell => [cell,JSON.stringify(cell.attrs)]));
-      applyTableStructure(node, new Set(grid.byNode.keys()), op);
+      structuralEdit = applyTableStructure(node, new Set(grid.byNode.keys()), op);
       if (op.op === "merge_cells") state.changed.add(grid.cells.get(op.cell).node);
+      entries = tableEntries(tableGrid(node));
     }
+    recalculateCells(entries,state.changed,structuralEdit);
   }
   for (const state of states.values()) {
     if (state.deleted || state.originalAttrs) {

@@ -55,14 +55,16 @@ function documentCellContext(node, map, focus, table) {
         if (cell.attrs.rowspan > 1 || cell.attrs.colspan > 1 || !plainCell(cell)) hasUnrepresentedCells = true;
         const text = cell.children.every(child => child.isTextblock) ?
           cell.textBetween(0, cell.content.size, " ", child => child.type.name === "image" ? "［图片］" : " ") : "";
-        if (text.trim()) cells[cellAddress(r + 1, col + 1)] = text;
+        if (cell.attrs.formula || text.trim()) cells[cellAddress(r + 1, col + 1)] = {
+          value:text, ...(cell.attrs.formula && {formula:cell.attrs.formula}),
+        };
       }
       col += cell.attrs.colspan;
     });
   });
   const context = sparseCellContext(cells, cellAddress(focus.top + 1, focus.left + 1));
   const cell = node.nodeAt(map.map[focus.top * map.width + focus.left]);
-  return { ...context, cursorEmpty:plainCell(cell) && !cell.textContent.trim(),
+  return { ...context, cursorEmpty:plainCell(cell) && !cell.attrs.formula && !cell.textContent.trim(),
     truncated:context.truncated || hasUnrepresentedCells, table };
 }
 
@@ -72,8 +74,9 @@ export function resolveCellTargets(doc, span, context, changes, caret) {
   const cursor = cellIndices(context.cursor);
   return changes.flatMap(({target, old_text}) => {
     const {row,column} = cellIndices(target);
+    const scope = context.selection;
     if (row < cursor.row || row >= map.height || column > cursor.column ||
-        (row === cursor.row && column < cursor.column))
+        (scope ? row + 1 > scope.bottom || column + 1 < scope.left : row === cursor.row && column < cursor.column))
       throw Error("建议超出当前表格的补全范围");
     const i = row * map.width + column, pos = map.map[i];
     if ((column && map.map[i - 1] === pos) || (row && map.map[i - map.width] === pos))
@@ -81,7 +84,7 @@ export function resolveCellTargets(doc, span, context, changes, caret) {
     const cell = table.nodeAt(pos);
     if (!plainCell(cell)) return [];
     const text = cell.textContent, entry = context.cells[target];
-    if (entry?.clipped || (text.trim() && (entry?.value !== text || old_text !== text)))
+    if (entry?.clipped || ((cell.attrs.formula || text.trim()) && (entry?.value !== text || old_text !== text)))
       return [];
     const start = span.start + pos + 3, atCursor = target === context.cursor;
     return {key:target, start, text, append:!atCursor, ...(atCursor && {caretOffset:caret - start})};

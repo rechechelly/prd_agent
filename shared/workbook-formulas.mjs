@@ -1,3 +1,5 @@
+import { compute, errorText } from "xlcalc";
+import { engineFormula } from "./excel-formula-syntax.mjs";
 import { cellAddress, cellIndices } from "./table-cells.mjs";
 
 export const MAX_ROWS = 1048576,
@@ -122,270 +124,100 @@ export function restructureFormula(formula, owner, target, op) {
 }
 
 class FormulaError extends Error {}
-const fail = (code) => {
-  throw new FormulaError(code);
-};
-const precedence = {
-  "=": 1,
-  "<>": 1,
-  "<": 1,
-  ">": 1,
-  "<=": 1,
-  ">=": 1,
-  "&": 2,
-  "+": 3,
-  "-": 3,
-  "*": 4,
-  "/": 4,
-  "^": 5,
-};
-const token =
-  /\s+|"(?:[^"]|"")*"|#(?:REF!|DIV\/0!|VALUE!|NAME\?|NUM!|N\/A|CYCLE!)|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[\p{L}_][\p{L}\p{N}_.]*|<>|<=|>=|[=<>+*/^&%():,;-]/iuy;
-function parseFormula(source) {
-  if (source.length > 8192) fail("#NUM!");
-  let i = 1,
-    t;
-  function next() {
-    while (i < source.length) {
-      const ref = refAt(source, i);
-      if (ref) {
-        i = ref.end;
-        return (t = { ref });
-      }
-      token.lastIndex = i;
-      const m = token.exec(source);
-      if (!m) fail("#VALUE!");
-      i = token.lastIndex;
-      if (!/^\s/.test(m[0])) return (t = m[0]);
+
+const calcLimits = { formulas: 200000, cells: 100000, spill: 100000 };
+const excelError = /^#(?:DIV\/0!|N\/A|NAME\?|VALUE!|REF!|NUM!|NULL!|SPILL!|CALC!)$/;
+
+function formulaResults(book) {
+  const sheets = book.sheets.map(sheet => {
+    const cells = Object.create(null);
+    for (const [key, cell] of Object.entries(sheet.cells)) {
+      if (cell.formula) cells[key] = { formula: engineFormula(cell.formula) };
+      else if (cell.excelError) cells[key] = { formula: excelError.test(cell.value) ? cell.value : "#VALUE!" };
+      else if (cell.value != null) cells[key] = { value: cell.value };
     }
-    t = null;
-  }
-  function take(expected) {
-    if (t !== expected) fail("#VALUE!");
-    next();
-  }
-  function atom() {
-    const v = t;
-    next();
-    if (v === null) fail("#VALUE!");
-    if (v === "(") {
-      const n = expr();
-      take(")");
-      return n;
-    }
-    if (v === "+" || v === "-") return { op: "unary" + v, arg: atom() };
-    if (v.ref) {
-      if (t !== ":") return v;
-      next();
-      if (!t?.ref) fail("#REF!");
-      const end = t.ref;
-      next();
-      return { start: v.ref, end };
-    }
-    if (/^"/.test(v)) return { value: v.slice(1, -1).replaceAll('""', '"') };
-    if (/^#/.test(v)) return { error: v.toUpperCase() };
-    if (/^[.\d]/.test(v)) return { value: Number(v) };
-    const name = v.toUpperCase();
-    if (name === "TRUE" || name === "FALSE") return { value: name === "TRUE" };
-    if (t !== "(") fail("#NAME?");
-    next();
-    const args = [];
-    if (t !== ")") {
-      args.push(expr());
-      while (t === "," || t === ";") {
-        next();
-        args.push(expr());
-      }
-    }
-    take(")");
-    return { name, args };
-  }
-  function expr(min = 1) {
-    let a = atom();
-    while (t === "%") {
-      next();
-      a = { op: "%", arg: a };
-    }
-    while (typeof t === "string" && Object.hasOwn(precedence, t) && precedence[t] >= min) {
-      const op = t;
-      next();
-      a = { op, a, b: expr(precedence[op] + 1) };
-    }
-    return a;
-  }
-  next();
-  const tree = expr();
-  if (t !== null) fail("#VALUE!");
-  return tree;
-}
-const finite = (n) => (Number.isFinite(n) ? n : fail("#NUM!"));
-function scalar(x) {
-  return Array.isArray(x) ? x[0] : x;
-}
-function number(x) {
-  const v = scalar(x);
-  if (v === null || v === "") return 0;
-  return Number.isFinite(Number(v)) ? Number(v) : fail("#VALUE!");
-}
-const stringify = (x) => String(scalar(x) ?? "");
-function binary(op, a, b) {
-  if (op === "&") return stringify(a) + stringify(b);
-  if (precedence[op] === 1) {
-    const comparable = (x) => {
-      const s = scalar(x);
-      return typeof s === "string" ? s.toLowerCase() : (s ?? 0);
-    };
-    const left = comparable(a),
-      right = comparable(b);
-    switch (op) {
-      case "=":
-        return left === right;
-      case "<>":
-        return left !== right;
-      case "<":
-        return left < right;
-      case ">":
-        return left > right;
-      case "<=":
-        return left <= right;
-      case ">=":
-        return left >= right;
-    }
-  }
-  const x = number(a),
-    y = number(b);
-  switch (op) {
-    case "+":
-      return finite(x + y);
-    case "-":
-      return finite(x - y);
-    case "*":
-      return finite(x * y);
-    case "/":
-      return y === 0 ? fail("#DIV/0!") : finite(x / y);
-    case "^":
-      return finite(x ** y);
-  }
-}
-function calculate(node, sheet, read, resolve) {
-  const calc = (n) => calculate(n, sheet, read, resolve);
-  if (Object.hasOwn(node, "value")) return node.value;
-  if (node.error) fail(node.error);
-  function source(name) {
-    return name ? (resolve(name) ?? fail("#REF!")) : sheet;
-  }
-  if (node.ref) return read(source(node.ref.sheet), cellAddress(node.ref.row, node.ref.col));
-  if (node.start) {
-    const a = node.start,
-      b = node.end,
-      target = source(a.sheet);
-    if (b.sheet && source(b.sheet) !== target) fail("#REF!");
-    const r1 = Math.min(a.row, b.row),
-      r2 = Math.max(a.row, b.row),
-      c1 = Math.min(a.col, b.col),
-      c2 = Math.max(a.col, b.col);
-    if ((r2 - r1 + 1) * (c2 - c1 + 1) > 100000) fail("#NUM!");
-    const values = [];
-    for (let r = r1; r <= r2; r++)
-      for (let c = c1; c <= c2; c++) values.push(read(target, cellAddress(r, c)));
-    return values;
-  }
-  if (node.arg) {
-    const v = number(calc(node.arg));
-    return node.op === "%" ? v / 100 : node.op === "unary-" ? -v : v;
-  }
-  if (node.op) return binary(node.op, calc(node.a), calc(node.b));
-  const { name, args } = node;
-  if (name === "IF") {
-    if (args.length < 2 || args.length > 3) fail("#VALUE!");
-    const branch = scalar(calc(args[0])) ? args[1] : args[2];
-    return branch ? calc(branch) : false;
-  }
-  if (name === "IFERROR") {
-    if (args.length !== 2) fail("#VALUE!");
+    return { name: sheet.name, cells, ...(sheet.merges?.length && { merges: sheet.merges }) };
+  });
+  const input = { dateSystem: book.date1904 ? 1904 : 1900, sheets };
+  // Excel's NOW serial represents local wall time, without a timezone offset.
+  const now = new Date();
+  const clock = { now: new Date(+now - now.getTimezoneOffset() * 60000).toISOString(), seed: Math.floor(Math.random() * 0x100000000) };
+  const options = { execution: "closures", display: false, limits: calcLimits, clock };
+  let results;
+  // A limit aborts xlcalc's whole pass. Isolate individual oversized arrays in
+  // this projection, with bounded retries for a workbook full of invalid arrays.
+  for (let attempt = 0; attempt <= 8; attempt++) {
     try {
-      return calc(args[0]);
-    } catch (e) {
-      if (!(e instanceof FormulaError) || e.message === "#CYCLE!") throw e;
-      return calc(args[1]);
+      results = compute(input, options);
+      break;
+    } catch (error) {
+      if (error.code !== "limit") throw error;
+      const location = error.cell;
+      const overBudget = location && sheets.find(s => s.name === location.sheet)?.cells[location.cell];
+      if (!overBudget?.formula || overBudget.formula === "#NUM!") break;
+      overBudget.formula = "#NUM!";
     }
   }
-  const values = args.map(calc),
-    flat = values.flat(),
-    nums = flat.filter((n) => typeof n === "number");
-  switch (name) {
-    case "SUM":
-      return finite(nums.reduce((a, b) => a + b, 0));
-    case "PRODUCT":
-      return nums.length ? finite(nums.reduce((a, b) => a * b, 1)) : 0;
-    case "AVERAGE":
-      return nums.length ? finite(nums.reduce((a, b) => a + b, 0) / nums.length) : fail("#DIV/0!");
-    case "MIN":
-      return nums.length ? nums.reduce((a, b) => Math.min(a, b)) : 0;
-    case "MAX":
-      return nums.length ? nums.reduce((a, b) => Math.max(a, b)) : 0;
-    case "COUNT":
-      return nums.length;
-    case "COUNTA":
-      return flat.filter((x) => x !== null).length;
-    case "ABS":
-      return Math.abs(number(values[0]));
-    case "ROUND": {
-      const x = number(values[0]),
-        pow = 10 ** Math.trunc(number(values[1]));
-      return finite((Math.sign(x) * Math.round(Math.abs(x) * pow)) / pow);
-    }
-    case "AND":
-      return flat.every(Boolean);
-    case "OR":
-      return flat.some(Boolean);
-    case "NOT":
-      return !scalar(values[0]);
-    default:
-      fail("#NAME?");
+  if (!results) return new Map();
+  const bySheet = new Map(results.sheets.map(s => [s.name, s.cells]));
+  for (const issue of results.diagnostics) {
+    // Excel holds the last value of stopped circular formulas. The workbench
+    // exposes the diagnostic explicitly, including in downstream dependents.
+    if (issue.kind === "cell" && (issue.error === "CYCLE" || issue.fromFile))
+      bySheet.get(issue.sheet)[issue.cell].value = { error: issue.error };
   }
+  return bySheet;
 }
-export function workbookValues(workbook) {
-  const names = new Map(workbook.sheets.map((s) => [s.name.toLowerCase(), s]));
-  const ids = new Map(workbook.sheets.map((s) => [s.id, s]));
-  const memo = new Map(),
-    active = new Set(),
-    trees = new Map();
+
+function workbookReader(workbook) {
+  const names = new Map(workbook.sheets.map(s => [s.name.toLowerCase(), s]));
+  const ids = new Map(workbook.sheets.map(s => [s.id, s]));
+  const sheetById = id => ids.get(id) ?? names.get(String(id).toLowerCase());
+  let calculated;
   function read(sheet, address) {
     const cell = sheet.cells[address];
-    if (!cell) return null;
-    if (cell.excelError) fail(String(cell.value));
-    if (!cell.formula) return cell.value ?? null;
-    const key = sheet.id + "\0" + address;
-    if (memo.has(key)) {
-      const v = memo.get(key);
-      if (v instanceof FormulaError) throw v;
-      return v;
-    }
-    if (active.has(key)) fail("#CYCLE!");
-    active.add(key);
-    try {
-      if (!trees.has(cell.formula)) trees.set(cell.formula, parseFormula(cell.formula));
-      const value =
-        scalar(calculate(trees.get(cell.formula), sheet, read, (name) => names.get(name.toLowerCase()))) ?? 0;
-      memo.set(key, value);
-      return value;
-    } catch (e) {
-      const err = e instanceof FormulaError ? e : new FormulaError("#NUM!");
-      memo.set(key, err);
-      throw err;
-    } finally {
-      active.delete(key);
-    }
+    if (cell?.excelError) throw new FormulaError(String(cell.value));
+    if (!cell?.formula) return cell?.value ?? null;
+    calculated ??= formulaResults(workbook);
+    const result = calculated.get(sheet.name)?.[address];
+    if (!result) throw new FormulaError("#NUM!");
+    if (result.value?.error) throw new FormulaError(errorText(result.value.error));
+    return result.value;
   }
+  return {sheetById, read};
+}
+
+export function workbookValues(workbook) {
+  const { sheetById, read } = workbookReader(workbook);
   return function value(sheetId, address) {
-    const sheet = ids.get(sheetId) ?? names.get(String(sheetId).toLowerCase());
+    const sheet = sheetById(sheetId);
     if (!sheet) return "#REF!";
     try {
       return read(sheet, String(address).toUpperCase()) ?? "";
     } catch (e) {
       if (e instanceof FormulaError) return e.message;
       throw e;
+    }
+  };
+}
+
+// Retain the evaluator's error channel. A valid formula may return the text "#DIV/0!".
+export function workbookCellDetails(workbook, format = value => typeof value === "boolean"
+  ? String(value).toUpperCase() : String(value ?? "")) {
+  const { sheetById, read } = workbookReader(workbook);
+  return (sheetId, address) => {
+    const sheet = sheetById(sheetId);
+    if (!sheet) throw Error("找不到工作表");
+    const key = String(address).toUpperCase(), cell = sheet.cells[key];
+    const formula = cell?.formula;
+    try {
+      const value = read(sheet, key);
+      const kind = formula ? "formula" : value === null ? "empty" : typeof value === "string" ? "text" : typeof value;
+      return { kind, ...(formula && { formula, formula_status: "ok" }), value, display: format(value, cell?.style, !!workbook.date1904) };
+    } catch (e) {
+      if (!(e instanceof FormulaError)) throw e;
+      return { kind: formula ? "formula" : "error", ...(formula && { formula, formula_status: "error" }),
+        value: null, display: e.message, error: e.message };
     }
   };
 }

@@ -112,7 +112,7 @@ export function discoverSkills() {
 export function skillRuntime(catalog, prior = []) {
   const previous = new Set(prior.filter((name) => catalog.skills.has(name)));
   const active = new Set();
-  function load(name, { explicit = false } = {}) {
+  function entry(name, explicit) {
     const skill = catalog.skills.get(name);
     if (!skill || (skill.manual && !explicit))
       throw Error("技能不可自动加载或未安装：" + name);
@@ -121,7 +121,6 @@ export function skillRuntime(catalog, prior = []) {
       : fs.readFileSync(path.join(skill.dir, "SKILL.md"), "utf8").replace(/^\uFEFF/, "");
     const body = text.replace(frontmatter, "").trim();
     if (!body) throw Error("技能正文为空：" + name);
-    active.add(name);
     const previousTools = {
       read_file: "read_online_file", write_file: "write_online_file",
       edit_file: "edit_online_file", list_file: "list_online_files", draw_canvas: "draw_online_canvas",
@@ -138,17 +137,24 @@ export function skillRuntime(catalog, prior = []) {
     const writingRules = skill.dir === bundledWritingSkill
       ? "\n\n包内 generation-prompt.txt 全文已附在此处：\n" + fs.readFileSync(path.join(skill.dir, "generation-prompt.txt"), "utf8").trim()
       : "";
-    return (
-      '<skill name="' +
-      name +
-      '" location="' +
-      skill.file +
-      '">\n包内引用相对于 ' +
-      path.posix.dirname(skill.file) +
-      "/。个人可编辑的技能存放在 .agents/skills/。\n\n" +
-      toolNote + body + writingRules +
-      "\n</skill>"
-    );
+    const header = `<skill name="${name}" location="${skill.file}">\n包内引用相对于 ${path.posix.dirname(skill.file)}/。个人可编辑的技能存放在 .agents/skills/。\n\n`;
+    return header + toolNote + body + writingRules + "\n</skill>";
+  }
+  function load(names, { explicit = false } = {}) {
+    const requested = Array.isArray(names) ? names : [names];
+    if (!requested.length || requested.length > 8) throw Error("每次可加载 1 至 8 个技能。");
+    const unique = [...new Set(requested)];
+    const entries = unique.map(name => entry(name, explicit));
+    const budget = 32_000 - 2 * (entries.length - 1);
+    if (entries.reduce((size, text) => size + text.length, 0) > budget) {
+      const limit = Math.floor(budget / entries.length);
+      const end = "\n正文已截短，可用 read 分段读取本段 location 的 SKILL.md 及其引用文件。\n</skill>";
+      entries.forEach((text, i) => {
+        if (text.length > limit) entries[i] = text.slice(0, limit - end.length) + end;
+      });
+    }
+    for (const name of unique) active.add(name);
+    return entries.join("\n\n");
   }
   function mountForShell(files, mounted) {
     for (const slug of new Set([...previous, ...active])) {
@@ -161,7 +167,7 @@ export function skillRuntime(catalog, prior = []) {
   }
   const advertised = [...catalog.skills.values()].filter((s) => !s.manual);
   const instructions =
-    "以下目录只列技能元数据。任务匹配某项描述时，调用 skill_load({name}) 获取并遵循技能正文。直接使用加载结果中已附的规则。需要额外细节时，用 read 按包内相对路径读取相应资源。显式 /skill:name 指定的技能会随任务展开。\n<available_skills>\n" +
+    "任务匹配一项技能时调用 skill_load({name})；同时确定需要多项技能时，用 skill_load({names:[...]}) 一次加载。直接使用返回的规则，按需用 read 读取包内资源。显式 /skill:name 指定的技能会随任务展开。\n<available_skills>\n" +
     advertised
       .map(
         (s) =>

@@ -2,7 +2,7 @@ import { serializeOuter } from "parse5";
 import { fault } from "../storage.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 import { selectionImageIds } from "./cell-images.mjs";
-import { cellText, describeCells, isCellEdit, updateCells } from "./cell-content.mjs";
+import { cellText, describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { tableId } from "../../shared/table-cells.mjs";
 import { documentTableAt } from "./document-tables.mjs";
 
@@ -48,15 +48,16 @@ export function cellSelectionScope(ref, source) {
   function locate(html, coordinates = places) {
     const table = tableAt(html,ref.tableIndex);
     const rows = tableRows(table);
+    const grid = tableGrid(table);
     const rowCells = new Map();
     const entries = coordinates.map(({address,row,column,header,headerCell}) => {
       if (!Number.isInteger(row) || !Number.isInteger(column) || !/^[A-Z]{1,4}[1-9]\d*$/.test(address)) mismatch();
       if (!rowCells.has(row)) rowCells.set(row,rows[row]?.childNodes.filter(isTableCell) || []);
       const node = rowCells.get(row)[column];
-      if (!node?.sourceCodeLocation) mismatch();
+      if (!node?.sourceCodeLocation || grid.cells.get(address)?.node !== node) mismatch();
       return {address,node,header,headerCell};
     }).sort((a,b) => a.node.sourceCodeLocation.startOffset - b.node.sourceCodeLocation.startOffset);
-    return {table, entries, gaps:selectionParts(html,entries)};
+    return {table, entries, references:tableEntries(grid), gaps:selectionParts(html,entries)};
   }
   const base = locate(source);
   const samples = new Map(places.map(c => [c.address,c.sample]));
@@ -74,31 +75,43 @@ export function cellSelectionScope(ref, source) {
     if (state.gaps.some((s,i) => s !== gaps[i])) mismatch();
     return state;
   }
-  function applyCells(table,entries,op,report) {
-    const formula = op.op === "calculate_column" || op.cells?.some(c => c.calc);
-    const references = formula ? Array.from(tableGrid(table).cells, ([address,cell]) => ({address,...cell})) : entries;
+  function applyCells(entries,op,report,references) {
     const changed = updateCells(entries,op,report,references);
     report.changed ??= changed.size ?? changed.length;
     return changed;
   }
-  function replaceCells(html,operations,reports) {
-    const {table,entries,gaps} = current(html);
+  async function replaceCells(html,operations,reports,save) {
+    const {entries,references} = current(html);
     const changed = new Set();
     operations.forEach((op,i) => {
-      for (const node of applyCells(table,entries,op,reports[i])) changed.add(node);
+      for (const node of applyCells(entries,op,reports[i],references)) changed.add(node);
+      recalculateCells(references,changed);
     });
-    if (!changed.size) return html;
-    return entries.map(({node},i) => {
+    if (!changed.size) return save(html);
+    const patches = [...changed].sort((a,b) => a.sourceCodeLocation.startOffset - b.sourceCodeLocation.startOffset);
+    let end = 0, output = "";
+    for (const node of patches) {
       const loc = node.sourceCodeLocation;
-      return gaps[i] + (changed.has(node) ? serializeOuter(node) : html.slice(loc.startOffset,loc.endOffset));
-    }).join("") + gaps.at(-1);
+      output += html.slice(end,loc.startOffset) + serializeOuter(node);
+      end = loc.endOffset;
+    }
+    output += html.slice(end);
+    const snapshot = locate(output);
+    const outsideSelection = snapshot.gaps.some((s,i) => s !== gaps[i]);
+    pending = {html:output,state:snapshot};
+    try {
+      const result = await save(output);
+      gaps = snapshot.gaps;
+      if (outsideSelection) structural = true;
+      return result;
+    } finally { pending = undefined; }
   }
   return {
-    fileId:ref.id, table:tableId(ref.tableIndex), fragment:JSON.stringify(describeCells(base.entries)), cells:true,
+    fileId:ref.id, table:tableId(ref.tableIndex), fragment:JSON.stringify(describeCells(base.entries,base.references)), cells:true,
     imageIds: base.entries.flatMap(({node}) => selectionImageIds(node)),
     read(html) {
       const state = current(html);
-      return JSON.stringify(describeCells(state.entries));
+      return JSON.stringify(describeCells(state.entries,state.references));
     },
     verifyWrite(html) {
       current(html);
@@ -135,7 +148,7 @@ export function cellSelectionScope(ref, source) {
         } finally { pending = undefined; }
       }
       if (deleted) fault("选中的表格已删除，请重新选择要编辑的表格");
-      if (operations.every(isCellEdit)) return save(replaceCells(html,operations,reports));
+      if (operations.every(isCellEdit)) return replaceCells(html,operations,reports,save);
       const {table,entries} = current(html);
       const grid = tableGrid(table);
       if (entries.some(e => grid.cells.get(e.address)?.node !== e.node)) mismatch();
@@ -144,8 +157,16 @@ export function cellSelectionScope(ref, source) {
         return Array.from(grid.cells, ([address,cell]) => selected.has(cell.node) ? {address,...cell} : null).filter(Boolean);
       }
       for (const [i,op] of operations.entries()) {
-        if (isCellEdit(op)) applyCells(table,writable(tableGrid(table)),op,reports[i]);
-        else applyTableStructure(table,selected,op);
+        let structuralEdit, references;
+        if (isCellEdit(op)) {
+          const grid = tableGrid(table);
+          references = tableEntries(grid);
+          applyCells(writable(grid),op,reports[i],references);
+        } else {
+          structuralEdit = applyTableStructure(table,selected,op);
+          references = tableEntries(tableGrid(table));
+        }
+        recalculateCells(references,new Set(),structuralEdit);
       }
       const coordinates = gridPlaces(tableGrid(table),selected);
       const next = coordinates.map(cell => cell.address);

@@ -3,6 +3,46 @@ import { EditorState } from "@tiptap/pm/state";
 import { addColumn, addRow, CellSelection, mergeCells, removeColumn, removeRow, splitCell, TableMap, tableNodeTypes } from "@tiptap/pm/tables";
 import { Decoration } from "@tiptap/pm/view";
 import { cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
+import { documentFormulaPlugin, rebaseTableFormulas } from "./document-cell-formulas";
+import { editOnlineFileBody } from "../../shared/online-file-edit.mjs";
+import { documentCellInput } from "../../shared/document-cell-formulas.mjs";
+
+export function previewCellFormulas(fileId, base, proposals, targets, edits, decorations) {
+  const state = EditorState.create({doc:base, plugins:[documentFormulaPlugin]});
+  const tr = state.tr;
+  editOnlineFileBody(fileId, base, edits, (from,to,content) => {
+    if (typeof content === "string") tr.insertText(content,from,to);
+    else tr.replaceRange(from,to,content);
+  });
+  const pending = [];
+  for (const {target,formula} of proposals) {
+    const field = targets.get(target);
+    if (!field) continue;
+    const pos = field.start - 2, cell = base.nodeAt(pos);
+    if (cell.attrs.formula === formula) continue;
+    const at = tr.mapping.map(pos);
+    tr.setNodeAttribute(at,"cellType",null).setNodeAttribute(at,"formula",formula);
+    pending.push({pos, cell, field, formula});
+  }
+  const result = state.applyTransaction(tr);
+  for (const {pos,cell,field,formula} of pending) {
+    const at = result.transactions.reduce((point, step) => step.mapping.map(point),pos);
+    const next = result.state.doc.nodeAt(at);
+    const prior = documentCellInput(field.text, cell.attrs.cellType, cell.attrs.formula);
+    if (typeof prior.value === "number" && prior.value === documentCellInput(next.textContent).value) continue;
+    const end = field.start + field.text.length;
+    if (end > field.start) decorations.push(Decoration.inline(field.start,end,{"data-inline-delta":"remove"}));
+    decorations.push(Decoration.widget(end, () => {
+      const added = document.createElement("span");
+      added.className = "completionAddition";
+      added.dataset.inlineDelta = "add";
+      added.textContent = next.textContent || formula;
+      added.title = formula;
+      return added;
+    }, {side:1, ignoreSelection:true}));
+    edits.push({range:{fileId,base,from:pos,to:pos+cell.nodeSize}, content:new Slice(Fragment.from(next),0,0)});
+  }
+}
 
 function cellPosition(map, address) {
   const {row,column} = cellIndices(address);
@@ -54,6 +94,7 @@ function changeTable(state, op, floor) {
   for (let i = 0; i < count; i++) {
     const tr = state.tr;
     fn(tr, grid(), at + (insert ? i : 0));
+    rebaseTableFormulas(tr, 1, {op:op.op, at:at + (insert ? i : 0) + 1});
     apply(tr);
   }
   if (op.values) {
@@ -119,7 +160,7 @@ export function previewTables({fileId, base, cursor, spans = [], targets, operat
   }
   for (const [span,ops] of pending) {
     const table = base.nodeAt(span.start);
-    let state = EditorState.create({doc:schema.topNodeType.create(null,table)});
+    let state = EditorState.create({doc:schema.topNodeType.create(null,table), plugins:[documentFormulaPlugin]});
     const inside = edits.filter(({range}) => range.from > span.start && range.to < span.after);
     // Text suggestions use the original coordinates, including when rows are subsequently inserted.
     const tr = state.tr;

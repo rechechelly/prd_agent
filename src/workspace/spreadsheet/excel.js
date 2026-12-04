@@ -1,6 +1,8 @@
 import ExcelJS from "exceljs";
 import { cellAddress } from "../../../shared/table-cells.mjs";
-import { WORKBOOK_LIMITS, workbookValues } from "../../../shared/workbook.mjs";
+import { WORKBOOK_LIMITS } from "../../../shared/workbook.mjs";
+import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
+import { fromExcelFormula, toExcelFormula } from "../../../shared/excel-formula-syntax.mjs";
 import { numberFormat } from "./cell-format";
 
 const rgb = color => /^[\da-f]{8}$/i.test(color?.argb) ? "#" + color.argb.slice(2) : undefined;
@@ -50,7 +52,7 @@ function nativeStyle(cell, book) {
 function importCell(source, date1904) {
   const v = source.value;
   if (source.type === ExcelJS.ValueType.Merge || v == null) return {};
-  if (source.type === ExcelJS.ValueType.Formula) return { formula: "=" + source.formula };
+  if (source.type === ExcelJS.ValueType.Formula) return { formula: "=" + fromExcelFormula(source.formula) };
   if (v instanceof Date) return { value: v.getTime() / 86400000 + (date1904 ? 24107 : 25569) };
   if (v.error) return { value: v.error, excelError: true };
   if (v.richText || v.hyperlink) return { value: source.text, excelValue: v };
@@ -92,7 +94,7 @@ export async function readExcel(bytes) {
 }
 const excelErrors = new Set(["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A"]);
 export async function writeExcel(book) {
-  const excel = new ExcelJS.Workbook(), valueAt = workbookValues(book);
+  const excel = new ExcelJS.Workbook(), describe = workbookCellDetails(book);
   excel.properties.date1904 = !!book.date1904;
   excel.calcProperties.fullCalcOnLoad = true;
   for (const sheet of book.sheets) {
@@ -105,9 +107,9 @@ export async function writeExcel(book) {
       native.style = nativeStyle(cell, book);
       if (native.type === ExcelJS.ValueType.Merge) continue;
       if (cell.formula) {
-        const value = valueAt(sheet.id, address);
-        const result = excelErrors.has(value) ? { error: value } : value;
-        native.value = { formula: cell.formula.slice(1), result };
+        const { value, error } = describe(sheet.id, address);
+        const result = excelErrors.has(error) ? { error } : error ?? value;
+        native.value = { formula: toExcelFormula(cell.formula), result };
       } else if (cell.excelError) native.value = { error: cell.value };
       else if (cell.excelValue && cell.value === (cell.excelValue.text ?? cell.excelValue.richText?.map(r => r.text).join("")))
         native.value = cell.excelValue;

@@ -9,6 +9,7 @@ import { installBlockSelection } from "./block-selection";
 import { installCellToolbar } from "./cell-toolbar";
 import { axisRange, axisIndexAt } from "./table-axis";
 import { installTextToolbar } from "./text-toolbar";
+import { rebaseTableFormulas } from "./document-cell-formulas";
 
 function cellInfo(editor, cell) {
   if (!cell || !editor.view.dom.contains(cell)) return;
@@ -276,12 +277,16 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
   function deleteAxis() {
     const { selection } = editor.state;
     if (!axis || !selection.eq(axis.selection)) return dismissAxis();
-    const { horizontal } = axis;
+    const { horizontal, from, to } = axis;
+    const start = selection.$anchorCell.start(-1);
     const whole = horizontal ? selection.isColSelection() : selection.isRowSelection();
     const command = whole ? "deleteTable" : horizontal ? "deleteRow" : "deleteColumn";
     dismissAxis();
     clear();
-    editor.chain().focus().command(({tr}) => { closeHistory(tr); return true; })[command]().run();
+    const chain = editor.chain().focus().command(({tr}) => { closeHistory(tr); return true; });
+    runTableCommand(chain, command, start, whole ? null : {
+      op:horizontal ? "delete_rows" : "delete_columns", at:from + 1, count:to - from + 1,
+    });
   }
   editor.on("transaction", () => {
     if (axis && (!axis.table.isConnected || !editor.state.selection.eq(axis.selection))) dismissAxis();
@@ -432,10 +437,21 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
       return true;
     });
   }
+  function runTableCommand(chain, command, start, operation) {
+    chain[command]().command(({tr}) => {
+      if (operation && tr.docChanged) rebaseTableFormulas(tr, start, operation);
+      return true;
+    }).run();
+  }
   function tableAction(operation) {
     const info = cellInfo(editor, cell);
     if (!info) return;
-    editor.chain().focus().setTextSelection(info.pos)[operation]().run();
+    const { left, right, top, bottom } = info.rect;
+    const insertion = {
+      addColumnBefore:{op:"insert_columns", at:left + 1}, addColumnAfter:{op:"insert_columns", at:right + 1},
+      addRowBefore:{op:"insert_rows", at:top + 1}, addRowAfter:{op:"insert_rows", at:bottom + 1},
+    }[operation];
+    runTableCommand(editor.chain().focus().setTextSelection(info.pos), operation, info.start, insertion);
     clear();
   }
   function addTable(rows, cols) {

@@ -6,7 +6,7 @@ import { contentVersion } from "../workspace/online-files.mjs";
 export function selectionEditTool(workspace, scope) {
   return defineOnlineTool({
     name:"edit_online_file",
-    description:"按文件 id 替换本轮划词选区。content 是完整的新选区片段。保留文档片段中的原有标签。完整文档块可用 format:markdown 替换；新开独立段落或列表用 append:true、format:markdown 和 content，接在选区所属块之后。",
+    description:"按文件 id 替换本轮划词选区。content 是完整的新选区片段，保留原有标签和文档表格。需要改表内数据时请用户选中单元格后提问。完整文档块可用 format:markdown 替换；新开独立段落或列表用 append:true、format:markdown 和 content，接在选区所属块之后。",
     parameters:obj({id:str(), content:str(), ...(scope.canAppend && {append:opt(bool()), format:documentFormat})}),
     addressHint:"请传本轮选区所属文件 id 和 content。",
     execute({id, content, append, format}) {

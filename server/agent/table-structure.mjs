@@ -164,6 +164,7 @@ export function applyTableStructure(table, selected, op) {
   if (!entry || !selected.has(entry.node)) throw Error("请使用当前选区中的单元格坐标，合并格使用左上角坐标");
   const columns = Array.from({length:width}, (_, i) => i);
   const {row, column, rowspan, colspan} = entry;
+  let structuralEdit;
   if (op.op === "merge_cells") {
     const end = grid.cells.get(op.end);
     if (!end || end.row < row || end.column < column)
@@ -183,8 +184,17 @@ export function applyTableStructure(table, selected, op) {
       }
     }
     if (merged.size < 2) throw Error("合并至少需要两个单元格");
+    // Retain typed/formula semantics when a single occupied cell survives the merge.
+    const occupied = [...merged].filter(node => node.childNodes.some(function content(child) {
+      return child.tagName === "img" || child.tagName === "table" || child.value?.trim() || child.childNodes?.some(content);
+    }) || attr(node,"data-formula"));
+    const metadata = (occupied.length === 1 ? occupied[0].attrs : [])
+      .filter(a => a.name === "data-formula" || a.name === "data-cell-type");
+    entry.node.attrs = entry.node.attrs.filter(a => a.name !== "data-formula" && a.name !== "data-cell-type").concat(metadata);
+    if (metadata.length && occupied[0] !== entry.node) entry.node.childNodes = [];
     for (const node of merged) {
       if (node === entry.node) continue;
+      if (metadata.length && node !== occupied[0]) continue;
       for (const child of [...node.childNodes]) {
         dom.detachNode(child);
         dom.appendChild(entry.node, child);
@@ -211,11 +221,12 @@ export function applyTableStructure(table, selected, op) {
     const count = op.count ?? 1;
     if (!Number.isSafeInteger(count) || count < 1) throw Error("count 须为正整数");
     const start = rows ? row : column, size = rows ? height : width;
+    const at = adding && op.side === "after" ? start + (rows ? rowspan : colspan) : start;
+    structuralEdit = {op:op.op,at:at + 1,count};
     if (adding) {
       if (!["before","after"].includes(op.side)) throw Error("插入位置 side 须为 before 或 after");
       if ((size + count) * (rows ? width : height) > maxTableSlots || count > 10000)
         throw Error("此次插入后表格过大，请减少 count");
-      const at = op.side === "before" ? start : start + (rows ? rowspan : colspan);
       const sample = op.side === "before" ? at : at - 1;
       if (rows) addRows(grid, selected, entry.node.parentNode.parentNode, at, count, sample);
       else {
@@ -241,4 +252,5 @@ export function applyTableStructure(table, selected, op) {
     }
   }
   materialize(grid, selected, columns);
+  return structuralEdit;
 }

@@ -1,17 +1,58 @@
 import { arr, bool, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+import XLSX from "xlsx";
+import { workbookCellDetails } from "../../shared/workbook-formulas.mjs";
+import { formatCellValue } from "../../shared/workbook-format.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
+import { queryWorkbook } from "./workbook-query.mjs";
 import {
   createWorkbook,
   workbookRange,
   workbookSheet,
   workbookSummary,
-  workbookValues,
 } from "../../shared/workbook.mjs";
 
 const sheet = str({ minLength: 1, description: "工作表的 id 或名称。" });
 const name = str({ minLength: 1, maxLength: 31 });
 const value = nullable(union([str(), num(), bool()]));
 const address = str({ pattern: "^[A-Z]{1,3}[1-9]\\d*$" });
+const column = str({ pattern: "^[A-Za-z]{1,3}$", description: "范围中的 Excel 绝对列字母，如 A、D。" });
+const metricName = str({ minLength: 1, maxLength: 100 });
+const operand = union([metricName, num()]);
+const condition = obj({
+  column,
+  op: oneOf(["eq", "ne", "lt", "lte", "gt", "gte"]),
+  value,
+});
+const fillAxis = opt(oneOf(["row", "column"], {
+  description: "row 向下，column 向右。单行默认向右，其余范围默认向下。矩形的另一方向重复同一序列。",
+}));
+export const workbookFillSeries = union([
+  obj({ start: num(), step: num(), axis: fillAxis }),
+  obj({ values: arr(value, { minItems: 1, maxItems: 2000 }), axis: fillAxis }),
+], { description: "等差数列用 start、step（可为负数或小数）；循环序列用 values，从范围左上角开始。" });
+export const workbookQueryFields = {
+  where: opt(arr(condition, { maxItems: 16, description: "所有条件同时满足才纳入统计；日期值传 YYYY-MM-DD。" })),
+  group_by: opt(arr(obj({ column, period: opt(oneOf(["month", "quarter", "year"])) }), { maxItems: 4 })),
+  metrics: arr(obj({
+    name: metricName,
+    column,
+    op: oneOf(["sum", "count", "avg", "min", "max"]),
+    adjustments: opt(arr(obj({
+      where: arr(condition, { minItems: 1, maxItems: 16 }),
+      multiply: num({ description: "仅对该指标匹配的行乘此系数。" }),
+    }), { maxItems: 8, description: "同一实付指标可包含多个调整；连续期间适用同一折扣时，用一个起止日期条件覆盖整段。未匹配行按原值计入该指标。" })),
+  }), { minItems: 1, maxItems: 12 }),
+  calculated: opt(arr(obj({
+    name: metricName,
+    left: operand,
+    right: operand,
+    op: oneOf(["add", "subtract", "multiply", "divide"]),
+    percent: opt(bool({ description: "仅用于 divide。设为 true 将比值乘 100，得到百分数。" })),
+  }), { maxItems: 12, description: "在每组和合计上计算。操作数使用前面定义的指标名或数值；空值和零分母返回 null。" })),
+  decimals: opt(int({ minimum: 0, maximum: 12, description: "结果保留的小数位数，默认 2。" })),
+  rounding: opt(oneOf(["final", "group"], { description: "final 按原始精度聚合再舍入；group 的 sum 合计累加已舍入的分组金额。" })),
+};
+
 export const workbookCellStyle = obj({
   bold: opt(bool()),
   italic: opt(bool()),
@@ -36,9 +77,10 @@ export const workbookOperations = [
   obj({
     op: oneOf(["fill_range"]),
     sheet,
-    range: str({ description: "如 C2:C200。formula 相对于左上角，自动按行列平移。" }),
+    range: str({ description: "如 C2:C200。value、formula、series 选择一项；style 可独立使用。公式以左上角为基准平移，$ 锁定行或列。" }),
     only_empty: opt(bool({description:"只填空格，保留区域内已有值和公式。"})),
     ...entry,
+    series: opt(workbookFillSeries),
   }),
   obj({
     op: oneOf(["insert_rows", "delete_rows", "insert_columns", "delete_columns"]),
@@ -47,35 +89,61 @@ export const workbookOperations = [
     count: opt(int({ minimum: 1 })),
   }),
   obj({ op: oneOf(["add_sheet"]), name }),
+  obj({
+    op: oneOf(["query_to_sheet"]), sheet,
+    range: str({description:"源工作表中包含表头的范围。"}), query: obj(workbookQueryFields),
+    name: str({minLength:1,maxLength:31,description:"保存统计结果的新工作表名称。"}),
+    pivot_column: opt(str({pattern:"^[A-Za-z]{1,3}$",description:"宽表的列维度，例如 A 日期列生成各季度列。group_by 需含两个不同列，仅支持一个 sum 或 count 指标。缺少的组合留空；group 按各交叉格舍入后汇总，final 按源值汇总后舍入。"})),
+  }),
   obj({ op: oneOf(["rename_sheet"]), sheet, name }),
   obj({ op: oneOf(["delete_sheet"]), sheet }),
 ];
 
-export function readWorkbook(node, sheet, range, version, maxChars) {
+export function querySheetCells(book, op, reports) {
+  if (op.query?.top !== undefined)
+    throw Error("前 N 名排名和占比请用 read_online_file 的 query.top。query_to_sheet 保存完整分组或交叉汇总。");
+  const result = queryWorkbook(book, op.sheet, op.range, op.query, op.pivot_column);
+  const groups = op.query.group_by?.length ?? 0;
+  const total = result.footer ?? result.columns.map((label, index) =>
+    index < groups ? (index === 0 ? "合计" : null) : result.totals[label]);
+  const values = [result.columns, ...(groups ? result.rows : []), total];
+  reports.push({name:op.name, matched_rows:result.matched_rows, totals:result.totals});
+  return values.flatMap((row, r) => row.flatMap((value, c) =>
+    value == null ? [] : [{address:cellAddress(r + 1, c + 1), value,
+      ...((r === 0 || (groups && r === values.length - 1)) && {style:{bold:true}})}]));
+}
+
+export function describeWorkbookCells(book) {
+  return workbookCellDetails(book, (value, style, date1904) =>
+    formatCellValue(XLSX.SSF.format, value, style, date1904));
+}
+
+export function readWorkbook(node, sheet, range, version, maxChars, query) {
   const book = node.workbook ?? createWorkbook();
   const meta = { id: node.id, title: node.title, type: node.type, content_version: version };
+  if (query !== undefined && (!sheet || !range))
+    throw Error("聚合查询需要 sheet 和含表头的 range，例如 A1:G55。");
   if (!sheet) {
     if (range) throw Error("请同时提供 sheet 和 range 来定位工作表中的范围");
     return { ...meta, sheets: workbookSummary(book) };
   }
   const tab = workbookSheet(book, sheet);
+  if (query !== undefined) {
+    const result = queryWorkbook(book, tab, range, query);
+    if (JSON.stringify(result).length > maxChars) throw Error("聚合结果超出读取预算，请减少分组或用 where 缩小范围。");
+    return { ...meta, sheet: tab.id, name: tab.name, range, ...result };
+  }
   const box = workbookRange(range ?? "A1:J15");
   if ((box.bottom - box.top + 1) * (box.right - box.left + 1) > 2000)
     throw Error("一次最多读取 2000 个格，请缩小 range");
-  const value = workbookValues(book),
-    cells = [];
+  const describe = describeWorkbookCells(book), cells = [];
   let size = 0;
   for (let row = box.top; row <= box.bottom; row++) {
     for (let col = box.left; col <= box.right; col++) {
       const address = cellAddress(row, col),
         cell = tab.cells[address];
-      if (!cell) continue;
-      const entry = {
-        address,
-        value: value(tab.id, address),
-        ...(cell.formula && { formula: cell.formula }),
-        ...(cell.style && { style: cell.style }),
-      };
+      if (!cell && (box.top !== box.bottom || box.left !== box.right)) continue;
+      const entry = { address, ...describe(tab.id, address), ...(cell?.style && { style: cell.style }) };
       size += JSON.stringify(entry).length;
       if (size > maxChars) throw Error("单元格内容超出读取预算，请缩小 range");
       cells.push(entry);
