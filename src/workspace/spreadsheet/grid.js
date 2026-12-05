@@ -1,6 +1,6 @@
 import { address, columnName, limit, ROWS, COLS, sizedAxis, selectionBounds } from "./geometry";
 import { frozenAxis } from "./frozen-axis";
-import { fillExtent } from "./fill";
+import { fillExtent } from "../../../shared/table-fill.mjs";
 import { paintCell } from "./clipboard";
 
 const gutter = 48,

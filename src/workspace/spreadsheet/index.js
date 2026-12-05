@@ -26,7 +26,7 @@ import { sheetReplacements, sheetSearchMatches } from "./sheet-search";
 import { sortedCells } from "./data-actions";
 import { filterHeaderRow } from "../../../shared/workbook-filters.mjs";
 import { filterMenu } from "./filter";
-import { adjacentFillEnd, fillCells } from "./fill";
+import { adjacentSheetFillEnd, fillCells } from "./fill";
 import { createGrid } from "./grid";
 import { sheetCompletion } from "./completion";
 import { control, makeToolbar } from "./toolbar";
@@ -526,7 +526,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       endReference: () => assist.end(),
       fillTo: (dest) => attempt(() => fill(null, dest)),
       autoFill() {
-        const dest = adjacentFillEnd(sheet, selectionBounds(a, b), geo);
+        const dest = adjacentSheetFillEnd(sheet, selectionBounds(a, b), geo);
         if (dest) attempt(() => fill(null, dest));
       },
     },

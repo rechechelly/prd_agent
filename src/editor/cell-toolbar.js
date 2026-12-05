@@ -4,6 +4,7 @@ import { cellAddress } from "../../shared/table-cells.mjs";
 import { icon } from "../shared";
 import { installAlignmentMenu } from "./cell-alignment";
 import { fillableRange, fillDocumentCells } from "./table-fill";
+import { installTableFillHandle } from "./table-fill-handle";
 import { downloadCellRange } from "./table-csv";
 import { cellMarkRanges } from "./selection-marks";
 import { floatingToolbar, placeTableToolbar } from "./floating-toolbar";
@@ -15,11 +16,12 @@ export function installCellToolbar(editor, button, quote, getFile) {
   bar.classList.add("cellToolbar");
   const root = editor.view.dom;
   const width = installTableWidthHandle(editor);
+  const positionFill = installTableFillHandle(editor);
   document.getElementById("editorFooter").before(bar);
   const merge = button("合并单元格", "合并", () => editor.chain().focus().mergeCells().run());
   const split = button("取消合并单元格", "拆分", () => editor.chain().focus().splitCell().run());
-  const fillDown = button("向下填充（以选区首行为准）", "向下填充", () => fillDocumentCells(editor, true));
-  const fillRight = button("向右填充（以选区首列为准）", "向右填充", () => fillDocumentCells(editor, false));
+  const fillDown = button("向下填充（以选区首行为准）", "向下填充", () => fillDocumentCells(editor, {direction:"down"}));
+  const fillRight = button("向右填充（以选区首列为准）", "向右填充", () => fillDocumentCells(editor, {direction:"right"}));
   bar.append(merge, split, fillDown, fillRight);
   const refreshAlign = installAlignmentMenu(bar, editor, button);
   const refreshMarks = installMarkControls(bar, editor, button, () => cellMarkRanges(editor.state));
@@ -57,6 +59,7 @@ export function installCellToolbar(editor, button, quote, getFile) {
         !isInTable(editor.state)) {
       bar.hidden = true;
       width.position(null);
+      positionFill(null);
       refreshAlign();
       refreshMarks();
       return;
@@ -72,7 +75,9 @@ export function installCellToolbar(editor, button, quote, getFile) {
     const left = Math.max(a.left, clip.left), right = Math.min(b.right, clip.right);
     // Leave the column selection rail above the table free for the next drag or Shift-click.
     const top = rect.top === 0 ? a.top - 26 : a.top;
-    const canFill = selection instanceof CellSelection && fillableRange(rect, offsets);
+    const regular = fillableRange(rect, offsets);
+    const canFill = selection instanceof CellSelection && regular;
+    positionFill(editor.isEditable && regular && !isWholeTable(selection, rect) ? rect : null, b, clip, bounds);
     width.position(isWholeTable(selection, rect) ? first.closest("table") : null);
     fillDown.hidden = !canFill || rect.bottom - rect.top < 2;
     fillRight.hidden = !canFill || rect.right - rect.left < 2;

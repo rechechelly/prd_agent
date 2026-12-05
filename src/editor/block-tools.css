@@ -291,3 +291,12 @@
 .tableCorner button:hover { color:#504197; background:#eeeafa; }
 .tableCorner .wholeTableDelete:hover { color:#b5364b; background:#fff3f3; }
 .cellToolbar.tableToolsDocked { position:static; flex:none; align-self:center; width:max-content; }
+
+.docFillHandle, .docFillPreview { position: fixed; z-index: 21; }
+.docFillHandle {
+  width: 12px; height: 12px; padding: 0; transform: translate(-60%, -60%);
+  border: 1px solid white; border-radius: 1px; background: var(--accent); color: white;
+  font: bold 10px/10px system-ui; text-align: center; cursor: crosshair;
+  touch-action: none; user-select: none;
+}
+.docFillPreview { pointer-events: none; border: 2px dashed var(--accent); box-sizing: border-box; }
