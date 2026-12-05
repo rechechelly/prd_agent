@@ -3,7 +3,7 @@ import { fault } from "../storage.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 import { selectionImageIds } from "./cell-images.mjs";
 import { cellText, describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
-import { tableId } from "../../shared/table-cells.mjs";
+import { forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
 import { documentTableAt } from "./document-tables.mjs";
 
 function tableAt(html, index) {
@@ -83,7 +83,7 @@ export function cellSelectionScope(ref, source) {
   async function replaceCells(html,operations,reports,save) {
     const {entries,references} = current(html);
     const changed = new Set();
-    operations.forEach((op,i) => {
+    forEachTableOperation(operations, (op,i) => {
       for (const node of applyCells(entries,op,reports[i],references)) changed.add(node);
       recalculateCells(references,changed);
     });
@@ -156,7 +156,7 @@ export function cellSelectionScope(ref, source) {
       function writable(grid) {
         return Array.from(grid.cells, ([address,cell]) => selected.has(cell.node) ? {address,...cell} : null).filter(Boolean);
       }
-      for (const [i,op] of operations.entries()) {
+      forEachTableOperation(operations, (op,i) => {
         let structuralEdit, references;
         if (isCellEdit(op)) {
           const grid = tableGrid(table);
@@ -167,7 +167,7 @@ export function cellSelectionScope(ref, source) {
           references = tableEntries(tableGrid(table));
         }
         recalculateCells(references,new Set(),structuralEdit);
-      }
+      });
       const coordinates = gridPlaces(tableGrid(table),selected);
       const next = coordinates.map(cell => cell.address);
       const output = prefix + serializeOuter(table) + suffix;

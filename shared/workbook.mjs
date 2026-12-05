@@ -1,4 +1,4 @@
-import { cellAddress } from "./table-cells.mjs";
+import { cellAddress, forEachTableOperation } from "./table-cells.mjs";
 import { filterHeaderRow, validFilter } from "./workbook-filters.mjs";
 import { workbookSeries } from "./workbook-series.mjs";
 import {
@@ -335,7 +335,7 @@ export function applyWorkbookOperations(book, operations, querySheetCells) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供工作簿操作");
   let sheets = [...book.sheets];
   let remainingCells = WORKBOOK_LIMITS.batchCells;
-  for (const op of operations) {
+  forEachTableOperation(operations, op => {
     if (op.op === "add_sheet" || (op.op === "query_to_sheet" && querySheetCells)) {
       availableName({ sheets }, op.name);
       let n = 1;
@@ -348,7 +348,7 @@ export function applyWorkbookOperations(book, operations, querySheetCells) {
         remainingCells -= cells.length;
       }
       sheets.push(added);
-      continue;
+      return;
     }
     const sheet = workbookSheet({ sheets }, op.sheet);
     const index = sheets.indexOf(sheet);
@@ -359,7 +359,7 @@ export function applyWorkbookOperations(book, operations, querySheetCells) {
         updates.filter(edit => cellText(sheet.cells[edit.address]) === "") : updates;
       if (writable?.length || op.op === "set_cells") sheets[index] = setCells(sheet, writable);
       remainingCells -= updates.length;
-      continue;
+      return;
     }
     if (op.op === "rename_sheet") availableName({ sheets }, op.name, sheet);
     else if (op.op === "delete_sheet") {
@@ -370,6 +370,6 @@ export function applyWorkbookOperations(book, operations, querySheetCells) {
     sheets = sheets.map((s) => rewriteSheet(s, sheet.name, op));
     if (op.op === "rename_sheet") sheets[index] = { ...sheets[index], name: op.name };
     if (op.op === "delete_sheet") sheets.splice(index, 1);
-  }
+  });
   return validateWorkbook({ ...book, sheets });
 }

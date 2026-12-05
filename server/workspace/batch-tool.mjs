@@ -5,13 +5,14 @@ const defaultHint = "请传在线文件 id。可用 list_online_files({parent_id
 
 // Pi coerces inputs before execution. Check addressing on the original call so e.g.
 // a boolean parent cannot become null (the root), and stale selectors get a useful error.
-export function defineOnlineTool({ parameters, addressHint = defaultHint, batch = false, batchContext, execute, ...definition }) {
+export function defineOnlineTool({ parameters, addressHint = defaultHint, strict = false, batch = false, batchContext, execute, ...definition }) {
   const itemValidator = compile(parameters);
   function checkItem(item, location) {
     if (itemValidator.check(item)) return;
     const errors = itemValidator.errors(item);
     const error = errors.find(e => e.keyword === "additionalProperties")
-      ?? errors.find(e => e.keyword === "required" || /\/(?:id|title|parent_id|document_id|html_id)$/.test(e.path));
+      ?? errors.find(e => e.keyword === "required" || /\/(?:id|title|parent_id|document_id|html_id)$/.test(e.path))
+      ?? (strict ? errors[0] : undefined);
     if (error) {
       const field = location + error.path.replaceAll("/", ".").replace(/^\./, "");
       const reason = error.keyword === "additionalProperties" ? "不支持字段 " :
@@ -29,8 +30,8 @@ export function defineOnlineTool({ parameters, addressHint = defaultHint, batch 
         throw Error("list 需要至少一组参数。" + addressHint);
       let items = list;
       if (other.length) {
-        if (other.every(key => batchContext.includes(key)))
-          items = list.map(item => ({ ...first, ...item }));
+        if (other.every(key => batchContext.fields.includes(key)))
+          items = list.map(item => batchContext.merge(first, item));
         else {
           checkItem(first, "");
           items = [first, ...list];
@@ -46,7 +47,7 @@ export function defineOnlineTool({ parameters, addressHint = defaultHint, batch 
     ...definition,
     parameters: batch ? {
       ...single,
-      description: `单项必传 ${required.join("、")}；批量调用${batchContext ? "可在顶层共用 " + batchContext.join("、") + "，不同查询放入 list" : "只传 list，各项使用相同参数"}。`,
+      description: `单项必传 ${required.join("、")}；批量调用${batchContext ? "可在顶层共用 " + batchContext.fields.join("、") + "，不同查询放入 list" : "只传 list，各项使用相同参数"}。`,
       properties: { ...single.properties, list: arr(parameters, { minItems: 1 }) },
     } : parameters,
     prepareArguments: prepare,

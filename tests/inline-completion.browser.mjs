@@ -36,7 +36,8 @@ async function fixture(t) {
     const body = JSON.parse(raw);
     const content = body.messages.at(-1).content;
     const input = JSON.parse(Array.isArray(content) ? content[0].text : content);
-    calls.push({ input, images:Array.isArray(content) ? content.slice(1).map(part => part.image_url.url) : [], tools:body.tools });
+    calls.push({ input, images:Array.isArray(content) ? content.slice(1).map(part => part.image_url.url) : [],
+      tools:body.tools, choice:body.tool_choice, parallel:body.parallel_tool_calls });
     const expected = reply;
     reply = undefined;
     if (!expected || req.url !== "/v1/chat/completions") {
@@ -46,7 +47,7 @@ async function fixture(t) {
     expected.received.resolve(input);
     await expected.gate;
     res.setHeader("Content-Type", "application/json");
-    const {output} = expected;
+    const output = typeof expected.output === "function" ? expected.output(input) : expected.output;
     const message = {role:"assistant", content:typeof output === "string" ? output : null};
     if (typeof output !== "string") {
       const fileEdit = Array.isArray(output);
@@ -137,7 +138,7 @@ async function caret(editor, text, offset) {
   }, { text, offset });
 }
 
-test("Document and HTML inline completion in Chromium", { timeout: 60000 }, async t => {
+test("Online file inline completion in Chromium", { timeout: 90000 }, async t => {
   const { page, calls, post, expect, saved } = await fixture(t);
   const first = "现状：仅支持全额还款", second = "二、规则", last = "允许分期。";
   const doc = { id: randomUUID(), title: "含图片的说明", type: "文档",
@@ -148,7 +149,17 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     "<table><tr><th>单价</th><th>数量</th><th>金额</th></tr>" +
     "<tr><td>8</td><td>3</td><td></td></tr><tr><td>10</td><td></td><td></td></tr>" +
     "<tr><td>100</td><td>2</td><td>11500000</td></tr></table>" };
-  await post("workspace", { revision: 0, data: { docs: [doc, source, costs], folders: [], chats: [], completionEnabled: false } });
+  const report = { id:randomUUID(), title:"周报", type:"文档", html:"<p>本周销量如下。</p>" +
+    "<table><tr><th>商品</th><th>数量</th><th>单价</th><th>金额</th></tr>" +
+    "<tr><td>甲</td><td>3</td><td>7</td><td></td></tr><tr><td></td><td>2</td><td>4</td><td></td></tr></table><p>待总结。</p>" };
+  const sheet = { id:"sales", name:"本周", cells:{A1:{value:"商品"},B1:{value:"数量"},C1:{value:"单价"},D1:{value:"金额"},
+    A2:{value:"甲"},B2:{value:3},C2:{value:7},B3:{value:2},C3:{value:4}} };
+  const book = { id:randomUUID(), title:"销售", type:"表格", workbook:{sheets:[sheet]} };
+  const thumbnail = '<img src="' + image + '" alt="验收截图">';
+  const metricTable = '<table><tr><th>项目</th><th>金额</th></tr><tr><td>甲</td><td>8</td></tr></table>';
+  const mixed = { id:randomUUID(), title:"图文混排", type:"文档", html:"<p>经营简报。</p>" +
+    thumbnail.repeat(2) + metricTable.repeat(2) + thumbnail + metricTable + thumbnail + "<p>销售额下降说明增长。</p>" };
+  await post("workspace", { revision: 0, data: { docs: [doc, source, costs, report, book, mixed], folders: [], chats: [], completionEnabled: false } });
   const prose = page.getByRole("textbox", { name: "文档正文" });
   const code = page.locator("#htmlInput");
   const toggle = page.locator("#completionToggle");
@@ -392,9 +403,92 @@ test("Document and HTML inline completion in Chromium", { timeout: 60000 }, asyn
     assert.equal(await toggle.getAttribute("aria-pressed"), "true");
     assert.ok(!(await saved(costs.id)).includes(review));
   });
-  for (const {input, tools} of calls) {
+  await t.test("from C2 in a document table preview the right column and the next row, protecting the prefix", async () => {
+    await page.goto("/qa/" + report.id);
+    const rows = prose.locator("table tr");
+    const focus = rows.nth(1).locator("td").nth(2);
+    await focus.waitFor();
+    if (await toggle.getAttribute("aria-pressed") === "true") await toggle.click();
+    await caret(prose,"7",1);
+    const setCells = cells => ({operations:[{op:"set_cells",table:"T1",cells}]});
+    await noPreview(prose,(await complete(setCells([{cell:"D2",value:99},{cell:"B2",value:99}]), doubleTab, 502)).result);
+    const {input} = await complete({operations:[
+      {op:"fill_range",table:"T1",range:"D2:D3",formula:"=B2*C2"},
+      {op:"set_cells",table:"T1",cells:[{cell:"A3",value:"乙"}]},
+    ]});
+    assert.equal(input.cellContext.cursor,"C2");
+    assert.equal(input.cellContext.cells.D1.value,"金额");
+    assert.ok(!JSON.stringify(input).includes("待总结"));
+    await accept(prose);
+    assert.deepEqual(await rows.nth(1).locator("td").allTextContents(),["甲","3","7","21"]);
+    assert.deepEqual(await rows.nth(2).locator("td").allTextContents(),["乙","2","4","8"]);
+    assert.equal(await rows.nth(2).locator("td").last().getAttribute("data-formula"),"=B3*C3");
+  });
+  await t.test("from prose generate a Markdown table and edit a later paragraph with one file tool call", async () => {
+    await caret(prose,"本周销量如下。","本周销量如下。".length);
+    const {input} = await complete([
+      ...edit("\n\n| 分类 | 金额 |\n| --- | --- |\n| 合计 | 29 |","","p1"),
+      ...edit("两项合计 29 元。","待总结。","pAfter"),
+    ]);
+    assert.equal(input.table.cells.D2,"21");
+    await accept(prose);
+    assert.equal(await prose.locator("table").count(),2);
+    assert.equal(await prose.locator("table").first().locator("tr").last().innerText().then(s=>s.replace(/\s+/g,"")),"合计29");
+    assert.ok((await saved(report.id)).includes("两项合计 29 元。"));
+  });
+  await t.test("on the active worksheet keep cells before C2 and accept a sparse forward batch", async () => {
+    await page.goto("/qa/"+book.id);
+    const grid=page.locator(".ss-grid");
+    const at=key=>grid.locator('[data-cell="'+key+'"]');
+    await at("C2").click();
+    const changes = {operations:[
+      {op:"fill_range",sheet:"sales",range:"D2:D3",formula:"=B2*C2"},
+      {op:"set_cells",sheet:"sales",cells:[{cell:"A3",value:"乙"},{cell:"C99999",value:"远端"}]},
+    ]};
+    await complete({operations:[...changes.operations,{op:"set_cells",sheet:"sales",cells:[{cell:"B2",value:99}]}]},doubleTab,502);
+    assert.equal(await grid.locator(".ss-proposed").count(),0);
+    const {input} = await complete(changes);
+    assert.equal(input.cellContext.cursor,"C2");
+    assert.equal(input.cellContext.cells.D1.value,"金额");
+    await at("D2").locator("ins").waitFor();
+    await page.keyboard.press("Escape");
+    await at("D2").locator("ins").waitFor({state:"detached"});
+    assert.equal(await at("D2").textContent(),"");
+    await complete(changes);
+    await at("D2").locator("ins").waitFor();
+    await page.keyboard.press("Tab");
+    await at("D2").locator("ins").waitFor({state:"detached"});
+    assert.equal(await at("D2").textContent(),"21");
+    assert.equal(await at("A3").textContent(),"乙");
+    assert.equal(await at("B2").textContent(),"3");
+    await saved(book.id);
+    const res=await page.context().request.get("/api/workspace/file",{params:{id:book.id}});
+    const cells=(await res.json()).file.workbook.sheets[0].cells;
+    assert.equal(cells.C99999.value,"远端");
+    assert.equal(cells.D3.formula,"=B3*C3");
+  });
+  await t.test("correct prose beyond consecutive images and tables while preserving each embedded object", async () => {
+    await page.goto("/qa/"+mixed.id);
+    await prose.getByText("经营简报。").waitFor();
+    await caret(prose,"经营简报。",5);
+    let summaryKey;
+    const {input} = await complete(context => {
+      summaryKey = context.targets.find(t => t.text === "销售额下降说明增长。")?.key;
+      return edit("销售额下降说明收入减少。","销售额下降说明增长。",summaryKey);
+    });
+    assert.ok(summaryKey);
+    assert.deepEqual(input.tables.map(t => t.id),["T1","T2","T3"]);
+    assert.deepEqual(calls.at(-1).images,[image]);
+    await accept(prose);
+    const html = await saved(mixed.id);
+    assert.ok(html.includes("销售额下降说明收入减少。"));
+    assert.equal(html.match(/<img\b/g)?.length,4);
+    assert.equal(html.match(/<table\b/g)?.length,3);
+  });
+  for (const {input, tools, choice, parallel} of calls) {
     const names = tools.map(tool => tool.function.name);
-    if (input.cellContext) assert.deepEqual(names, ["edit_online_table"]);
-    else assert.ok(names.includes("edit_online_file"));
+    assert.deepEqual(names, [input.cellContext ? "edit_online_table" : "edit_online_file"]);
+    assert.equal(choice,"required");
+    assert.equal(parallel,false);
   }
 });

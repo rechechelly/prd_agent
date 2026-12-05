@@ -1,7 +1,7 @@
 import { defineTextTool } from "./text-tool.mjs";
 import { onlineBatchTool } from "../workspace/batch-tool.mjs";
 import { selectionEditTool } from "./selection-tool.mjs";
-import { onlineCellTools, onlineTableTool } from "./table-tool.mjs";
+import { onlineTableTool } from "./table-tool.mjs";
 import { onlineFileTools } from "../workspace/file-tools.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
@@ -94,11 +94,10 @@ export function createAgentTools({
     drawCanvasTool(workspace),
     compactTool,
   ];
-  const tableTools = [onlineTableTool(workspace, scope, sheetReferences), ...onlineCellTools(workspace, scope, sheetReferences)];
-  if (!scope) return [...availableTools, ...tableTools];
+  if (!scope) return [...availableTools, onlineTableTool(workspace, scope, sheetReferences)];
   const scopedTools = availableTools.filter(tool =>
     ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name)
   );
-  scopedTools.push(...(scope.cells ? tableTools : [selectionEditTool(workspace, scope)]));
+  scopedTools.push(scope.cells ? onlineTableTool(workspace, scope, sheetReferences) : selectionEditTool(workspace, scope));
   return scopedTools;
 }

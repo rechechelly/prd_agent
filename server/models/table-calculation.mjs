@@ -124,35 +124,3 @@ export function calculateReferences(plan, grid, namespace = "", excluded) {
 export const isSubtotalLabel = value => /小计$|^(?:合计|总计|总合计|总结|subtotal|total)$/i.test(value?.trim());
 export const isAdditiveHeader = header => /(合计|金额|成本|费用|数量|收入|支出|销量|总额)/.test(header) &&
   !/平均|占比|单价|率|单位成本/.test(header);
-
-// Recognize an explicit grand-total row only when every preceding detail is
-// available and every intermediate subtotal reconciles with those details.
-export function columnTotal(table, grid) {
-  const target = table?.target;
-  if (!grid || !Number.isInteger(target?.row) || target.row < 3 || target.row > tableCellLimit ||
-      !Number.isInteger(target.column) || target.column < 2 || target.column > 18278) return;
-  const {row, column} = target;
-  const label = r => grid.cells["A" + r]?.trim();
-  if (!/^(总结|总计|合计|总合计|总额)$/.test(label(row)) ||
-      !isAdditiveHeader(target.header)) return;
-  if (grid.cells[cellAddress(row, column)] !== "") return;
-  let total = new BigNumber(0), group = new BigNumber(0), unit = "", groupRows = 0;
-  for (let r = 2; r < row; r++) {
-    const heading = label(r);
-    const key = cellAddress(r, column);
-    if (!heading || !Object.hasOwn(grid.cells, key)) return null;
-    const amount = parseAmount(grid.cells[key]);
-    if (!amount || (unit && amount.unit && unit !== amount.unit)) return null;
-    unit ||= amount.unit;
-    if (isSubtotalLabel(heading)) {
-      if (!groupRows || !amount.value.eq(group)) return null;
-      group = new BigNumber(0);
-      groupRows = 0;
-    } else {
-      total = total.plus(amount.value);
-      group = group.plus(amount.value);
-      groupRows++;
-    }
-  }
-  return total.toFixed() + (unit ? " " + unit : "");
-}

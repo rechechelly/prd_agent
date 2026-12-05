@@ -26,3 +26,17 @@ export const referenceTableCellLimit = 512;
 export const referenceTableTextLimit = 12000;
 
 export const tableId = index => "T" + (index + 1);
+
+export function forEachTableOperation(operations, apply) {
+  for (const [index, operation] of operations.entries()) {
+    try {
+      apply(operation, index);
+    } catch (error) {
+      if (error instanceof Error) {
+        const target = operation?.table ?? operation?.sheet;
+        error.message = `第 ${index + 1} 项 ${operation?.op ?? ""}${target ? "（" + target + "）" : ""} 失败：${error.message}`;
+      }
+      throw error;
+    }
+  }
+}

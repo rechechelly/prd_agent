@@ -1,13 +1,12 @@
 import { maxCompletionChanges, targetEdits } from "../../shared/completion-targets.mjs";
-import { calculateCell, calculateReferences, columnTotal, missingAmountInputs, parseAmount } from "./table-calculation.mjs";
+import { calculateCell, calculateReferences, missingAmountInputs, parseAmount } from "./table-calculation.mjs";
 import { checkedProseTotal, explicitRowCalculations, preservedTableTargets } from "./table-formulas.mjs";
-import { cellAddress } from "../../shared/table-cells.mjs";
 import { completionDateEdits } from "./table-dates.mjs";
 import { proseAnchor } from "./document-completion-tools.mjs";
 
 // Some models put a first-person account of their context limits inside an edit.
 // Require both the self-description and a reference to generating a completion.
-function isCompletionComment(value) {
+export function isCompletionComment(value) {
   if (typeof value !== "string") return false;
   const text = value.trimStart();
   return /^(?:(?:我(?:目前|当前|现在)?|(?:目前|当前|现在)我?)(?:只能(?:看到|读取)|无法(?:看到|判断)|没有足够的?(?:上下文|信息))|作为(?:一个)?(?:文档|代码)?补全助手)/u.test(text) &&
@@ -107,7 +106,7 @@ function proposedChanges(proposals, targets, grid, input) {
   return reasons.length ? {changes, reason:reasons.join("；")} : {changes};
 }
 
-export function completionReply(proposals, input, targets, grid, {tableEdit = false, completeTables = true} = {}) {
+export function completionReply(proposals, input, targets, grid) {
   const limit = input.cellContext ? Infinity : maxCompletionChanges;
   if (!Array.isArray(proposals) || proposals.length > limit) throw RangeError("补全位置过多");
   if (!proposals.length) return {changes:[]};
@@ -117,23 +116,13 @@ export function completionReply(proposals, input, targets, grid, {tableEdit = fa
   const editable = targets.filter(field => proposedTargets.has(field.key));
   const formulas = grid ? explicitRowCalculations(input, editable, grid, preserved) : [];
   const verified = new Map(formulas.map(change => [change.target, change]));
-  if (input.table?.standalone && input.cursorAt === "empty" && grid) {
-    const total = columnTotal(input.table, grid);
-    if (total !== undefined) {
-      const {row, column} = input.table.target;
-      const target = cellAddress(row,column);
-      if (typeof total === "string") verified.set(target, {target, old_text:"", new_text:total});
-      else if (proposals.some(p => p.target === target && !missingAmountInputs(grid, target, p.missing ?? p.calc?.refs))) preserved.add(target);
-    }
-  }
   const edits = proposals.filter(p => !p.format && !preserved.has(p.target) && !isCompletionComment(p.new_text))
     .map(p => verified.get(p.target) ?? p);
   const summary = edits.findIndex(p => p.target === "pAfter");
-  const tail = targets.find(t => t.key === "pAfter");
-  if (tail && (summary >= 0 || tableEdit && completeTables && edits.length < limit)) {
-    const checked = checkedProseTotal(edits[summary],tail.text,input,edits,completeTables);
-    if (summary >= 0) edits.splice(summary,1,...(checked ? [checked] : []));
-    else if (checked) edits.push(checked);
+  if (summary >= 0) {
+    const tail = targets.find(t => t.key === "pAfter");
+    const checked = checkedProseTotal(edits[summary],tail.text,input,edits);
+    edits.splice(summary,1,...(checked ? [checked] : []));
   }
   const result = proposedChanges(edits, targets, grid, input) ?? {changes:[]};
   const plans = proposals.filter(p => p.format === "YYYY-MM");

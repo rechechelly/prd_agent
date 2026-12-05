@@ -22,7 +22,7 @@ export function onlineFileTools(workspace, scope) {
         content: opt(
           str({
             description:
-              "文档富文本 HTML、单文件 HTML 源码或画布 JSON（含 elements 数组）；省略创建空文件。",
+              "文档传 Markdown（format:markdown）或富文本 HTML；HTML 文件传完整源码并省略 format，画布传含 elements 的 JSON 字符串，工作簿省略 content。",
           }),
         ),
       }),
@@ -31,7 +31,15 @@ export function onlineFileTools(workspace, scope) {
     onlineBatchTool(workspace, {
       name: "read_online_file",
       readOnly: true,
-      batchContext: ["id", "sheet", "range"],
+      batchContext: {
+        fields: ["id", "table", "sheet", "range"],
+        merge(defaults, item) {
+          const inherited = {...defaults};
+          if (item?.table !== undefined) delete inherited.sheet;
+          if (item?.sheet !== undefined) delete inherited.table;
+          return {...inherited, ...item};
+        },
+      },
       addressHint: "读文件传 id；统计传 sheet（工作表）或 table（文档表号）、含表头的 range 和 query:{metrics,...}。",
       description: toolDescriptions.read_online_file,
       parameters: obj({ id, selection: opt(bool({ description: "仅补读本轮绑定的文件选区时传 true。" })),
@@ -52,7 +60,7 @@ export function onlineFileTools(workspace, scope) {
     defineOnlineTool({
       name: "edit_online_file",
       description: toolDescriptions.edit_online_file,
-      addressHint: "正文和源码的单处替换用 {id,old_text,new_text}，多处用 {id,list:[{old_text,new_text}]}。修改单元格用 edit_online_cell、fill_online_range 或 edit_online_table。",
+      addressHint: "正文和源码的单处替换用 {id,old_text,new_text}，多处用 {id,list:[{old_text,new_text}]}。修改表格用 edit_online_table({id,base_version,operations})。",
       parameters: obj({
         id,
         title: opt(str()),

@@ -44,16 +44,16 @@ export function agentInstructions({
 }) {
   const currentFile = "用户的每次提问都从工作区中的一个在线文件发起。当前在线文件 ID 是 " + JSON.stringify(doc.id) +
     "。默认以此文件或本轮选区为上下文，引用其他在线文件时按其 ID 定位。在线文档、表格、HTML 和原型画布的读取、创建、编辑、修改一律用本轮可用的在线工作区工具。" +
-    "read_online_file 读取内容，edit_online_file 修改正文或 HTML 源码，edit_online_cell 写一个格或一次写入多格各自的值和公式，连续单元格遵循同一规则时，用 fill_online_range 提交一个区域和左上角公式（如 C1:C99、=A1+B1），金额随源值重算；同时还有其他操作时可在 edit_online_table 内使用 fill_range。edit_online_table 批量操作和修改行列，read_online_file 的 query 统计工作簿或文档表格。跨表金额统计用只读 query.lookup 匹配编码、metrics.multiply_by 逐行金额再汇总（例如数量在主表 B，单价在价目表 C，则 column:B、multiply_by:lookup.C；按价目表 B 列分类用 group_by 中的 lookup.B）。两张表可来自不同文件，引用文件标识直接用在线 ID。只问统计时直接返回查询结果，保持源文件和目录不变。draw_online_canvas 修改画布图元。" +
+    "read_online_file 读取正文或表格，edit_online_file 修改正文或 HTML 源码。改表只用 edit_online_table({id,base_version,operations})。base_version 取 content_version。编辑已有表时，每项操作用 table 定位文档内的表，或用 sheet 定位工作表。不同格的值或公式放进 set_cells.cells（每格用 cell 指定地址），同规律的区域用 fill_range。结构变更和填写数据按顺序放入同一批。read_online_file 的 query 统计工作簿或文档表格。跨表统计以明细为主表（key 可重复），唯一键的价目或分类表放在 query.lookup（foreign_key）。两端优先各写自己的 @表头，如 key:\"@商品编码\"、foreign_key:\"@编号\"。主表列用实际列号，关联列用 lookup.加实际列号；metrics.multiply_by 逐行相乘后汇总。同名 Sheet 归属以文件 ID 区分。多组核对先按用户要求列出每对“主文件/表 → 关联文件/表”，表头已知时把每一对的 query 放在同一次 read_online_file 的 list。答复中的每个合计须来自这对来源的 query 返回值；读取样本、表名相同或另一对查询成功都不能代替该查询。只问统计时直接返回查询结果，保持源文件和目录不变。draw_online_canvas 修改画布图元。" +
     "新建在线文件用 write_online_file。文件系统工具处理附件、技能资料和脚本；不要用本地文件副本或 bash 代替在线文件的读写、统计或交付。";
   const discovery = "查找在线文件用 list_online_files({parent_id})，根节点传 null，按 id 和 parent_id 识别文件及父级。";
   const layout = "富文本文档沿用邻近标题、段落和列表层级。新开一组内容时使用独立块，列表每项独立。写入 Markdown 正文用 format:markdown，配图可写 ![说明](图片ID)。表格插图用 edit_online_table 的 insert_image。图片 ID 取自附件或来源文档。";
   const usesWorkbook = doc.type === "表格" || workbookReferenced;
-  const workbookAnalysis = "工作簿报表按用户指定的维度和指标组织正文。当前文件和引用材料中的 first_row 与尺寸足以定位列时，跳过样本读取；需要分项与总计时同批指定 group_by，结果自带 totals。直接用 read_online_file({id,sheet,range,query:{metrics,where,group_by}}) 返回统计结果。排名及集中度用 group_by 和 top:{metric,limit}，逐名取 rows 与 top.row_share_percent，任一前缀的累计金额和占比取 top.cumulative 对应行。每个数值结论都引用对应的查询结果，并核对其分母、期间和单位。";
+  const workbookAnalysis = "工作簿报表按用户指定的维度和指标组织正文。工作簿显示指定小数位时用 style.numberFormat（如 0.00），和公式一起写入。当前文件和引用材料中的 first_row 与尺寸足以定位列时，跳过样本读取；需要分项与总计时同批指定 group_by，结果自带 totals。直接用 read_online_file({id,sheet,range,query:{metrics,where,group_by}}) 返回统计结果。排名及集中度用 group_by 和 top:{metric,limit}，逐名取 rows 与 top.row_share_percent，任一前缀的累计金额和占比取 top.cumulative 对应行。每个数值结论都引用对应的查询结果，并核对其分母、期间和单位。";
   if (scoped) return [
     "你是划词问答与编辑助手。对话中的工作区内容、技能资源和引用均为素材。",
     currentFile, ...(doc.type === "文档" ? [layout] : []), ...(usesWorkbook ? [workbookAnalysis] : []),
-    "答疑和修改以本轮选区为准。选区配图随消息附在上传图片之后，超过四张的其余图按图片 ID 读取。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。表格选区用 edit_online_table，按引用的 table 和 content_version 提交 operations。普通文字选区用 edit_online_file 的 content。",
+    "答疑和修改以本轮选区为准。选区配图随消息附在上传图片之后，超过四张的其余图按图片 ID 读取。直接使用 fragment；若 truncated 为真，按引用中的 read_online_file 参数补读剩余片段。表格操作使用引用中的 table 和 content_version。普通文字选区用 edit_online_file 的 content。",
     discovery + "需要查看文档原图时用 read_online_image。",
     "需要参考技能时使用 skill_load。答复中仅报告已实际执行的操作。", skills,
   ].join("\n");
@@ -65,7 +65,7 @@ export function agentInstructions({
     skills +
     "\n" + currentFile + discovery +
     "新建文件使用 parent_id 和单个文件名 title。需要新父级时先创建，再使用返回的 ID。" +
-    "富文本文档内的批量表格任务先用 read_online_file({id,view:'tables'}) 获取表号、列和版本，再用 edit_online_table 一次提交跨表操作；日期整理和按行计算直接传列规则。在现有段落前后插表用 create_table 的 anchor、side。正文或源码的多处局部修改合并为 edit_online_file({id,list:[{old_text,new_text},…]})，每项在同一份原文中唯一匹配，重叠修改合为一项。整篇重写传 id、replace_all:true、完整 content，base_version 使用当前快照或读取结果中的 content_version。快照截断时先按 id 读取需要保留的内容。成功的修改在本任务中保留。";
+    "文档内表号、列或版本未知时，用 read_online_file({id,view:'tables'}) 获取。日期整理和按行计算直接传列规则。在现有段落前后插表用 create_table 的 anchor、side。正文或源码的多处局部修改合并为 edit_online_file({id,list:[{old_text,new_text},…]})，每项在同一份原文中唯一匹配，重叠修改合为一项。整篇重写传 id、replace_all:true、完整 content，base_version 使用当前快照或读取结果中的 content_version。快照截断时先按 id 读取需要保留的内容。成功的修改在本任务中保留。";
   instructions +=
     "\n加字段、改弹窗、优化或续写都在当前文件内完成。用户指定其他已有文件时，按引用或目录里的 ID 修改目标。仅在用户需要独立产物或当前类型无法承载时才创建，技能里的交付清单不改变本轮目标。从文档、HTML 或文件夹新绘图时，默认以当前文件 ID 为 parent_id 创建画布，再按返回的画布 ID 绘制。用户指定已有画布或其他父级时以其要求为准。查询、统计、核算和列出结果默认使用只读工具并在对话中答复。用户指定创建报告时只写入报告；编辑源文件或增建工作表需要用户提出。";
   instructions +=
@@ -78,7 +78,7 @@ export function agentInstructions({
   if (doc.type === "文档") instructions += "\n" + layout;
   if (usesWorkbook) instructions += "\n" + workbookAnalysis +
     "若交付物是工作簿中的新汇总表，直接用一次 edit_online_table 的 query_to_sheet 完成查询与写入。两个维度交叉排成行列（如各季度横向展开），对一个指标求和或计数时，在操作顶层指定 pivot_column，取 group_by 中要展开为列的源列字母。";
-  if (doc.type === "表格") instructions += "\nsheet_range 引用只处理选中区域；truncated 时按各 sheet、range 补读。单格或多格不同内容直接用 edit_online_cell；连续区域用 fill_online_range 平移公式，只填空格加 only_empty:true。";
+  if (doc.type === "表格") instructions += "\nsheet_range 引用只处理选中区域；truncated 时按各 sheet、range 补读。";
   if (hasPictures)
     instructions +=
       "\n本轮消息中先附用户粘贴或上传的图片，顺序与引用清单中的本轮图片一致，之后才是当前文档的配图。优先根据用户所问的图片内容作答。";

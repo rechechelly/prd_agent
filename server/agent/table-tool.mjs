@@ -9,16 +9,22 @@ import { calc, cell, columnOperations, createTableOperation, structureOperations
 import { editDocumentTables } from "./document-tables.mjs";
 import { workbookFillSeries, workbookOperations } from "../workspace/spreadsheet.mjs";
 
-const content = {value:opt(nullable(union([str(),num(),bool()]))), formula:opt(str({pattern:"^=",maxLength:8192}))};
-const cellChange = obj({cell, ...content, text:opt(str()), align:opt(oneOf(["left","center","right"])), calc:opt(calc)});
+const value = nullable(union([str(),num(),bool()]));
+const formula = str({pattern:"^=",minLength:2,maxLength:8192});
+const align = oneOf(["left","center","right"]);
+const cellChange = union([
+  ...[{value},{formula},{calc}].map(fields => obj({cell, ...fields, align:opt(align)})),
+  obj({cell,align}),
+]);
 const imageId = str({pattern:imageIdPattern.source});
 const pixels = opt(int({minimum:1}));
 const imageAttrs = {alt:opt(str()), width:pixels, height:pixels};
 const imageIndex = int({minimum:1, description:"该格内图片序号，从 1 开始。"});
-const operations = [
+const documentOperations = [
   ...structureOperations(),
   obj({op:oneOf(["set_cells"]), table, cells:arr(cellChange, {minItems:1,maxItems:2000})}),
-  obj({op:oneOf(["fill_range"]), table, range:str(), ...content, series:opt(workbookFillSeries), only_empty:opt(bool())}),
+  ...[{value},{formula},{series:workbookFillSeries}].map(fields =>
+    obj({op:oneOf(["fill_range"]), table, range:str({minLength:1}), ...fields, only_empty:opt(bool())})),
   ...columnOperations,
   obj({op:oneOf(["insert_image"]), table, cell, image_id:imageId, ...imageAttrs}),
   obj({op:oneOf(["edit_image"]), table, cell, image_index:imageIndex, image_id:opt(imageId), ...imageAttrs}),
@@ -29,61 +35,19 @@ const create = createTableOperation({
   side:opt(oneOf(["before","after"])),
 });
 
-const versionedTarget = {
-  id: str({minLength:1}),
-  base_version: str({description:"读取结果的 content_version。"}),
-};
-const cellTarget = {
-  ...versionedTarget,
-  sheet: opt(str({minLength:1, description:"独立工作簿的工作表 ID 或名称。"})),
-  table: opt(table),
-};
-
 export function onlineTableTool(workspace, scope, sheetReferences) {
   return defineOnlineTool({
     name:"edit_online_table",
     description:toolDescriptions.edit_online_table + (scope ? "本轮只操作引用的表格选区。" : ""),
     parameters:obj({
-      ...versionedTarget,
-      operations:arr(union(scope ? operations : [...operations,create,...workbookOperations]), {minItems:1,maxItems:100}),
+      id:str({minLength:1}),
+      base_version:str({minLength:1,description:"读取结果的 content_version。"}),
+      operations:arr(union(scope ? documentOperations : [...documentOperations,create,...workbookOperations]), {minItems:1,maxItems:100}),
     }),
-    addressHint:"传 id、base_version 和 operations；表和段落编号可用 read_online_file({id,view:'tables'}) 获取。",
+    strict:true,
+    addressHint:"传 id、base_version 和 operations；文档用 table，工作簿用 sheet。set_cells 的每格传 cell 和 value 或 formula；同规律填充用 fill_range。",
     execute: args => editTable(workspace, scope, sheetReferences, args),
   });
-}
-
-export function onlineCellTools(workspace, scope, sheetReferences) {
-  function run({ id, base_version, table, sheet }, operation) {
-    if (Boolean(table) === Boolean(sheet)) throw Error("请用 table 指定文档表格，或用 sheet 指定工作表，两者选一。");
-    return editTable(workspace, scope, sheetReferences, {id, base_version, operations:[
-      { ...operation, ...(table ? { table } : { sheet }) },
-    ]});
-  }
-
-  return [
-    defineOnlineTool({
-      name:"edit_online_cell", description:toolDescriptions.edit_online_cell,
-      parameters:obj({...cellTarget, cell:opt(cell), ...content, cells:opt(arr(obj({cell, ...content}), {minItems:1,maxItems:2000}))}),
-      execute({ id, base_version, table, sheet, cells, ...single }) {
-        if (cells && Object.keys(single).length) throw Error("批量写入请将每格的 cell 和 value 或 formula 都放入 cells。");
-        const updates = (cells ?? [single]).map(({cell, ...fields}) => {
-          if (!cell || Object.hasOwn(fields,"value") === Object.hasOwn(fields,"formula"))
-            throw Error("每格需要 cell，以及 value 或 formula 的其中一项。");
-          return { ...(table ? {cell} : {address:cell}), ...fields };
-        });
-        return run({ id, base_version, table, sheet }, {op:"set_cells", cells:updates});
-      },
-    }),
-    defineOnlineTool({
-      name:"fill_online_range", description:toolDescriptions.fill_online_range,
-      parameters:obj({...cellTarget, range:str({minLength:1}), ...content, series:opt(workbookFillSeries), only_empty:opt(bool())}),
-      execute({ id, base_version, table, sheet, ...fields }) {
-        if (["value", "formula", "series"].filter(key => Object.hasOwn(fields,key)).length !== 1)
-          throw Error("请提供一种区域填充内容：value、formula 或 series。");
-        return run({ id, base_version, table, sheet }, {op:"fill_range", ...fields});
-      },
-    }),
-  ];
 }
 
 async function editTable(workspace, scope, sheetReferences, {id, base_version, operations}) {

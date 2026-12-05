@@ -10,8 +10,9 @@ function completionWorkbook(base, edits) {
     if (!edit.formula || typeof original?.value !== "number" || original.value !== value(base.sheet.id,edit.address)) return [edit];
     return edit.style ? [{address:edit.address,style:edit.style}] : [];
   });
-  if (!accepted.length) return base.book;
-  return accepted.length === edits.length && accepted.every((edit,i) => edit === edits[i]) ? proposed : set(accepted);
+  const next = !accepted.length ? base.book :
+    accepted.length === edits.length && accepted.every((edit,i) => edit === edits[i]) ? proposed : set(accepted);
+  return {next, value:next === proposed ? value : workbookValues(next)};
 }
 
 export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw, apply, move }) {
@@ -53,7 +54,7 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
     if (!base || (!manual && !autoEnabled?.())) return;
     const token = (pending = new AbortController());
     try {
-      const workbookContext = workbookCompletionContext(base.book, base.sheet.id, base.cursor);
+      const workbookContext = workbookCompletionContext(base.book, base.sheet.id, base.cursor, base.range.split(","), base.value);
       if (!Object.keys(workbookContext.cells).length) {
         if (manual) tell("暂无可采纳的补全");
         return;
@@ -68,28 +69,27 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
         tell(manual ? "暂无可采纳的补全" : "");
         return;
       }
-      const next = completionWorkbook(base,edits);
-      const after = next.sheets.find((s) => s.id === base.sheet.id),
-        values = workbookValues(next);
-      const cells = new Map();
+      const {next,value} = completionWorkbook(base,edits);
+      const after = next.sheets.find((s) => s.id === base.sheet.id);
+      const changed = new Set();
       for (const { address } of edits) {
-        const cell = after.cells[address],
-          old = base.sheet.cells[address];
-        const raw = cellText(cell);
-        if (JSON.stringify(cell) !== JSON.stringify(old))
-          cells.set(address, {
-            raw,
-            style: cell?.style,
-            display: formatValue(values(after.id, address), cell?.style, !!next.date1904),
-          });
+        if (JSON.stringify(after.cells[address]) !== JSON.stringify(base.sheet.cells[address])) changed.add(address);
       }
-      if (!cells.size) {
+      if (!changed.size) {
         tell(manual ? "暂无可采纳的补全" : "");
         return;
       }
-      candidate = { base, next, cells };
+      // The virtual grid requests displays for visible cells, even when a fill spans many rows.
+      candidate = { base, next, cells:{
+        has:address => changed.has(address),
+        get(address) {
+          if (!changed.has(address)) return;
+          const cell = after.cells[address];
+          return {raw:cellText(cell), style:cell?.style, display:formatValue(value(after.id,address),cell?.style,!!next.date1904)};
+        },
+      }};
       redraw();
-      tell(`${cells.size} 处补全 · Tab 采纳 · Esc 取消`);
+      tell(`${changed.size} 处补全 · Tab 采纳 · Esc 取消`);
     } catch (e) {
       if (!token.signal.aborted && current(base)) tell("补全失败", e.message);
     } finally {

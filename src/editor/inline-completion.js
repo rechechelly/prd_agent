@@ -11,7 +11,7 @@ import { toast } from "../shared";
 import { blockPathAt, completionSuffix, documentCompletionRange, forwardTargets, resolveCellTargets } from "./completion-range";
 import { completionImages } from "./completion-images";
 import { showCompletionIndicator } from "./completion-indicator";
-import { previewCellFormulas, previewTables } from "./completion-tables";
+import { previewCellEdits, previewTables } from "./completion-tables";
 
 const contextLeaf = node => node.type.name === "image" ? "［图片］" : "\n";
 
@@ -29,7 +29,7 @@ function completionPoint(selection) {
   let point = selection.$from;
   if (selection instanceof CellSelection) {
     const rect = selectedRect({selection});
-    const cell = point.doc.resolve(rect.tableStart + rect.map.map[rect.top * rect.map.width + rect.right - 1]);
+    const cell = point.doc.resolve(rect.tableStart + rect.map.map[rect.top * rect.map.width + rect.left]);
     const text = Selection.findFrom(cell, 1, true);
     point = text && text.from < cell.pos + cell.nodeAfter.nodeSize ? text.$from : cell.doc.resolve(cell.pos + 1);
   } else if (selection instanceof NodeSelection) {
@@ -101,11 +101,21 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       {targets:forwardTargets($from)} : documentCompletionRange($from);
     if (cellContext && selection instanceof CellSelection) {
       const rect = selectedRect(view.state);
-      cellContext.selection = {top:table.target.row,bottom:rect.bottom,left:rect.left+1,right:table.target.column};
+      cellContext.selection = {top:rect.top+1,bottom:rect.bottom,left:rect.left+1,right:rect.right};
+    }
+    const cursor = {position:from, blockOffset:offset, target:targets.find(t => t.start + (t.caretOffset || 0) === from)?.key};
+    if (code) {
+      const text = block.textContent;
+      let line = 1, start = 0;
+      for (let newline = text.indexOf("\n"); newline >= 0 && newline < offset; newline = text.indexOf("\n", start)) {
+        start = newline + 1;
+        line++;
+      }
+      Object.assign(cursor, {line, column:offset - start + 1});
     }
     const context = {
-      cursor: {position:from, blockOffset:offset, target:targets.find(t => t.start + (t.caretOffset || 0) === from)?.key},
-      structureTables: tableSpans?.filter(t => t.complete).map(t => t.id),
+      cursor,
+      structureTables: cellContext ? tableSpans?.filter(t => t.complete).map(t => t.id) : undefined,
       before: cellContext ? "" : base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
       after: cellContext ? "" : suffix.boundary === "image" ? suffix.text :
         base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
@@ -133,19 +143,19 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       status("正在补全…");
       if (online && !code && !cellContext) context.images = await completionImages(view, from, tableSpans, token.signal);
       if (!current()) return;
-      const {changes, formulas = [], tables:operations, source, reason} = await requestCompletion(context, file, token.signal);
+      const {changes, cellEdits = [], tables:operations, source, reason} = await requestCompletion(context, file, token.signal);
       if (!current()) {
         if (controller === token) clear();
         return;
       }
-      const editTargets = cellContext ? resolveCellTargets(base, tableSpans[0], cellContext, [...changes,...formulas], from) : targets;
+      const editTargets = cellContext ? resolveCellTargets(base, tableSpans[0], cellContext, [...changes,...cellEdits], from) : targets;
       const byKey = new Map(editTargets.map(t => [t.key, t]));
       const applicable = cellContext ? changes.filter(edit => byKey.has(edit.target)) : changes;
       const matches = targetEdits(editTargets, applicable, context.before, cellContext ? editTargets.length : undefined).map(edit => {
         const {start} = byKey.get(edit.target);
         return { start: start + edit.from, end: start + edit.to, content: edit.content };
       });
-      const formulaEdits = formulas.filter(edit => byKey.has(edit.target));
+      const typedEdits = cellEdits.filter(edit => byKey.has(edit.target));
       const decorations = [];
       const edits = matches.sort((a,b) => a.start - b.start).flatMap(({ start, end, content: value }) => {
         if (start < end)
@@ -161,9 +171,9 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
           return {range:{fileId, base, from:at ?? start, to:at ?? end}, content};
         });
       });
-      if (formulaEdits.length) previewCellFormulas(fileId,base,formulaEdits,byKey,edits,decorations);
+      if (typedEdits.length) previewCellEdits(fileId,base,typedEdits,byKey,edits,decorations);
       if (operations?.length)
-        previewTables({fileId, base, cursor:from, spans:tableSpans, targets, operations, edits, decorations});
+        previewTables({fileId, base, cursor:from, spans:tableSpans, operations, edits, decorations});
       if (!edits.length) {
         status(manual ? "暂无可采纳的补全" : "");
         return;

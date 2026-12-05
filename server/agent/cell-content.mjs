@@ -195,18 +195,15 @@ export function updateCells(entries, op, report = {}, referenceEntries = entries
     if (!node || seen.has(node)) fault("目标单元格未选中、超出表格、重复或不是合并格的左上角");
     seen.add(node);
     if (fill && op.only_empty && (cellText(node).trim() || attr(node,"data-formula") || describeCellImages(node).length)) continue;
-    const {text, align, calc, formula} = change;
-    const sources = ["value","formula","text","calc"].filter(k => Object.hasOwn(change,k));
-    if (sources.length > 1 || (!sources.length && align === undefined)) fault("请提供 value、formula、text、calc 中的一项，或单独提供 align");
+    const {align, calc, formula} = change;
+    const sources = ["value","formula","calc"].filter(k => Object.hasOwn(change,k));
+    if (sources.length > 1 || (!sources.length && align === undefined)) fault("请提供 value、formula、calc 中的一项，或单独提供 align");
     if (formula !== undefined && (typeof formula !== "string" || !formula.startsWith("=") || formula.length > 8192))
       fault("公式须以 = 开头，最多 8192 字符");
     if (sources[0] === "value" && change.value !== null && !["string","boolean"].includes(typeof change.value) && !Number.isFinite(change.value))
       fault("value 须为文本、有限数字、布尔值或 null");
-    if (text !== undefined && typeof text !== "string") fault("text 须为字符串");
-    if (text && /!\[[^\]]*\]\(\s*<?(?:xuye-image:|data:image\/)/i.test(text))
-      fault("set_cells.text 只接受文字。插图请用 insert_image 并传入 cell 和 image_id。");
     if (sources.length) {
-      const value = calc !== undefined ? calculateCell(calc, grid, cell, true) : text ?? change.value;
+      const value = calc !== undefined ? calculateCell(calc, grid, cell, true) : change.value;
       const type = sources[0] === "value" && value != null ? (typeof value === "string" ? "text" : typeof value) : undefined;
       if (setMetadata(node,formula,type)) changed.add(node);
       if (!formula && String(value ?? "") !== grid.cells[cell]) {

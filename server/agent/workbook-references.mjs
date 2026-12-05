@@ -1,4 +1,4 @@
-import { cellAddress } from "../../shared/table-cells.mjs";
+import { cellAddress, forEachTableOperation } from "../../shared/table-cells.mjs";
 import { createWorkbook, workbookRange, workbookSheet } from "../../shared/workbook.mjs";
 import { describeWorkbookCells } from "../workspace/spreadsheet.mjs";
 import { fault } from "../storage.mjs";
@@ -87,17 +87,17 @@ export function checkReferencedCells(node, references, operations) {
   if (!refs?.length) return;
   const allowed = new Map(refs.map(ref => [ref.sheet, ref.ranges.map(workbookRange).sort((a,b) => a.left - b.left)]));
   const created = new Set();
-  for (const op of operations) {
+  forEachTableOperation(operations, op => {
     if (op.op === "add_sheet" || op.op === "query_to_sheet") {
       created.add(op.name?.toLowerCase());
-      continue;
+      return;
     }
-    if (created.has(op.sheet?.toLowerCase())) continue;
+    if (created.has(op.sheet?.toLowerCase())) return;
     if (!["set_cells", "fill_range"].includes(op.op)) throw Error("行列或工作表结构操作会超出本轮引用的单元格。");
     const id = workbookSheet(node.workbook, op.sheet).id;
     const ranges = allowed.get(id) ?? [];
-    const targets = op.op === "fill_range" ? [op.range] : op.cells.map(cell => cell.address);
+    const targets = op.op === "fill_range" ? [op.range] : op.cells.map(entry => entry.cell);
     if (targets.some(target => !covered(workbookRange(target), ranges)))
       throw Error("写入范围超出本轮引用的单元格。");
-  }
+  });
 }

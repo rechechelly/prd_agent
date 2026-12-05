@@ -76,21 +76,20 @@ function wholeTotalColumns(input, label) {
   if (columns.every(Boolean)) return columns;
 }
 
-export function checkedProseTotal(edit, label, input, proposals, completeTables) {
+export function checkedProseTotal(edit, label, input, proposals) {
   if (!/^(?:\d{4}年(?:度)?|本[年月期])?(?:合计(?:金额)?|总计|总额|总金额):$/u.test(normalize(label))) return edit;
-  if (edit && !edit.calc && !/\d|\{\{value\}\}/.test(edit.new_text)) return edit;
-  const refs = edit?.calc?.refs;
+  if (!edit.calc && !/\d|\{\{value\}\}/.test(edit.new_text)) return edit;
+  const refs = edit.calc?.refs;
   const sourced = refs?.some(ref => typeof ref === "string");
-  const whole = completeTables && wholeTotalColumns(input,label);
-  if (edit?.old_text && !label.includes(edit.old_text)) return;
-  if (edit?.old_text && edit.old_text !== label && !whole && !edit.calc) return edit;
-  if (!edit && !whole) return;
-  const text = edit?.new_text ?? (/元[。\s]*$/.test(input.before || "") ? "{{value}} 元" : "{{value}}");
+  const whole = wholeTotalColumns(input,label);
+  if (edit.old_text && !label.includes(edit.old_text)) return;
+  if (edit.old_text && edit.old_text !== label && !whole && !edit.calc) return edit;
+  const text = edit.new_text ?? (/元[。\s]*$/.test(input.before || "") ? "{{value}} 元" : "{{value}}");
   const prefix = text.match(/^[^:：\n]{1,48}[:：]/)?.[0];
   const next = {...edit,target:"pAfter",old_text:"",new_text:prefix && normalize(prefix) === normalize(label) ? text.slice(prefix.length) : text};
-  const unit = edit?.calc?.unit || (/元[。\s]*$/.test(input.before || "") ? "元" : "");
+  const unit = edit.calc?.unit || (/元[。\s]*$/.test(input.before || "") ? "元" : "");
   if (unit && next.new_text.trim() === "{{value}}") next.new_text = "{{value}} " + unit;
-  if (edit?.calc && edit.calc.op !== "sum") return sourced ? next : undefined;
+  if (edit.calc && edit.calc.op !== "sum") return sourced ? next : undefined;
   if (!whole || sourced && refs.some(ref => typeof ref === "number")) {
     // Literal adjustments must come from the instruction (e.g. “另加 6 元运费”); a date or an ID is not an operand.
     const additions = new Set([...String(input.before || "").matchAll(/(?:加(?:上)?|[+＋])\s*(\d+(?:\.\d+)?)/g)].map(m => Number(m[1])));
@@ -107,7 +106,7 @@ export function checkedProseTotal(edit, label, input, proposals, completeTables)
       if (!(error instanceof RangeError)) throw error;
     }
   }
-  return {...next,calc:{op:"sum",refs:detail,...(edit?.calc?.unit && {unit:edit.calc.unit})}};
+  return {...next,calc:{op:"sum",refs:detail,...(edit.calc?.unit && {unit:edit.calc.unit})}};
 }
 
 function assignmentParts(sentence) {

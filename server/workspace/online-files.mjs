@@ -350,7 +350,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       old_text !== undefined ||
       list !== undefined
     ) {
-      if (fileType === onlineFileTypes.spreadsheet) throw Error("工作簿的单格和连续区域请用 edit_online_cell、fill_online_range，结构与批量操作用 edit_online_table");
+      if (fileType === onlineFileTypes.spreadsheet) throw Error("修改工作簿请用 edit_online_table：零散单元格用 set_cells，连续区域用 fill_range。");
       if (fileType === onlineFileTypes.canvas)
         throw Error("编辑画布图元请使用 draw_online_canvas");
       if ((!richDocument && fileType !== onlineFileTypes.html) || (content === undefined && list === undefined))
@@ -403,7 +403,10 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     if (contentVersion(original) !== baseVersion)
       throw Error("工作簿版本已变化，请按文件 ID 重新读取后操作");
     const reports = [];
-    const next = applyWorkbookOperations(book, operations, (snapshot, op) => querySheetCells(snapshot, op, reports));
+    const updates = operations.map(op => op.op === "set_cells"
+      ? {...op, cells:op.cells.map(({cell, ...content}) => ({...content, address:cell}))}
+      : op);
+    const next = applyWorkbookOperations(book, updates, (snapshot, op) => querySheetCells(snapshot, op, reports));
     const content = JSON.stringify(next);
     checkOnlineFileSize(content);
     const last = operations.at(-1);
@@ -419,7 +422,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       if (last.op === "fill_range") result.range = last.range;
       const addresses = last.op === "fill_range"
         ? [...new Set(last.range.replaceAll("$", "").toUpperCase().split(":"))]
-        : last.cells.slice(0, 24).map(cell => cell.address);
+        : last.cells.slice(0, 24).map(entry => entry.cell);
       result.sample = addresses.map(address => {
         const result = { address, ...describe(sheet.id, address) };
         for (const field of ["value", "formula", "display"]) {

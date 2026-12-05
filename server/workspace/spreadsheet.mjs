@@ -14,8 +14,8 @@ import {
 const sheet = str({ minLength: 1, description: "工作表的 id 或名称。" });
 const name = str({ minLength: 1, maxLength: 31 });
 const value = nullable(union([str(), num(), bool()]));
-const address = str({ pattern: "^[A-Z]{1,3}[1-9]\\d*$" });
-const sourceColumn = str({ pattern: "^[A-Za-z]{1,3}$", description: "范围中的 Excel 绝对列字母，如 A、D。" });
+const cell = str({ pattern: "^[A-Z]{1,3}[1-9]\\d*$" });
+const joinKey = str({pattern:"^(?:[A-Za-z]{1,3}|@.{1,128})$", description:"优先用 @加该侧唯一表头（如 @编号、@SKU）；也可用该侧实际列字母。"});
 const column = str({pattern:"^(?:lookup\\.)?[A-Za-z]{1,3}$", description:"主表用原列号（如 B），关联表用 lookup. 加原列号（如 lookup.C）。"});
 const metricName = str({ minLength: 1, maxLength: 100 });
 const operand = union([metricName, num()]);
@@ -35,7 +35,7 @@ export const tableLookup = obj({
   id: opt(str({minLength:1, description:"关联表所属在线文件 ID，省略时使用当前文件。"})),
   sheet: opt(sheet), table: opt(str({pattern:"^T[1-9]\\d*$"})),
   range: str({description:"关联表范围，首行是表头。"}),
-  key: sourceColumn, foreign_key: sourceColumn,
+  key: joinKey, foreign_key: joinKey,
 });
 export const workbookQueryFields = {
   where: opt(arr(condition, { maxItems: 16, description: "所有条件同时满足才纳入统计；日期值传 YYYY-MM-DD。" })),
@@ -78,12 +78,16 @@ export const workbookCellStyle = obj({
   format: opt(oneOf(["general", "number", "currency", "accounting", "date", "time", "percent", "fraction", "scientific", "text", "special", "custom"])),
   numberFormat: opt(str({maxLength:255})),
 });
-const entry = { value: opt(value), formula: opt(str({ pattern: "^=" })), style: opt(nullable(workbookCellStyle)) };
+const entry = {
+  value: opt(value),
+  formula: opt(str({pattern:"^=", minLength:2, maxLength:8192})),
+  style: opt(nullable(workbookCellStyle)),
+};
 export const workbookOperations = [
   obj({
     op: oneOf(["set_cells"]),
     sheet,
-    cells: arr(obj({ address, ...entry }), {
+    cells: arr(obj({cell, ...entry}, {minProperties:2, not:{required:["value","formula"]}}), {
       minItems: 1,
       maxItems: 2000,
     }),

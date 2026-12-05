@@ -132,6 +132,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
             document.activeElement === gridEl && {
               book,
               sheet,
+              value,
               cursor: address(a.row, a.column),
               range: selection().ranges.join(","),
             },

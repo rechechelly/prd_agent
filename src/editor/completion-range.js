@@ -51,14 +51,12 @@ function documentCellContext(node, map, focus, table) {
       const pos = rowStart + 1 + offset;
       while (col < map.width && map.map[r * map.width + col] !== pos) col++;
       if (col >= map.width) return;
-      if (col <= focus.left) {
-        if (cell.attrs.rowspan > 1 || cell.attrs.colspan > 1 || !plainCell(cell)) hasUnrepresentedCells = true;
-        const text = cell.children.every(child => child.isTextblock) ?
-          cell.textBetween(0, cell.content.size, " ", child => child.type.name === "image" ? "［图片］" : " ") : "";
-        if (cell.attrs.formula || text.trim()) cells[cellAddress(r + 1, col + 1)] = {
-          value:text, ...(cell.attrs.formula && {formula:cell.attrs.formula}),
-        };
-      }
+      if (cell.attrs.rowspan > 1 || cell.attrs.colspan > 1 || !plainCell(cell)) hasUnrepresentedCells = true;
+      const text = cell.children.every(child => child.isTextblock) ?
+        cell.textBetween(0, cell.content.size, " ", child => child.type.name === "image" ? "［图片］" : " ") : "";
+      if (cell.attrs.formula || text.trim()) cells[cellAddress(r + 1, col + 1)] = {
+        value:text, ...(cell.attrs.formula && {formula:cell.attrs.formula}),
+      };
       col += cell.attrs.colspan;
     });
   });
@@ -75,8 +73,8 @@ export function resolveCellTargets(doc, span, context, changes, caret) {
   return changes.flatMap(({target, old_text}) => {
     const {row,column} = cellIndices(target);
     const scope = context.selection;
-    if (row < cursor.row || row >= map.height || column > cursor.column ||
-        (scope ? row + 1 > scope.bottom || column + 1 < scope.left : row === cursor.row && column < cursor.column))
+    if (row < cursor.row || row >= map.height || column >= map.width || (row === cursor.row && column < cursor.column) ||
+        (scope && (row+1 > scope.bottom || column+1 < scope.left || column+1 > scope.right)))
       throw Error("建议超出当前表格的补全范围");
     const i = row * map.width + column, pos = map.map[i];
     if ((column && map.map[i - 1] === pos) || (row && map.map[i - map.width] === pos))
@@ -103,7 +101,7 @@ function paragraphTargets(doc, lines, spans) {
       targets.push({key:"pAfter", text:"", start:after});
     while (pos < end && targets.length < targetCount && chars < targetChars) {
       const node = doc.nodeAt(pos);
-      if (node.type.name === "image" && !last) { pos += node.nodeSize; continue; }
+      if (node.type.name === "image") { pos += node.nodeSize; continue; }
       if (!["paragraph","heading"].includes(node.type.name)) break;
       const group = forwardTargets(doc.resolve(pos + 1));
       for (const line of group) {

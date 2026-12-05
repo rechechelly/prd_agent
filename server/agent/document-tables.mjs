@@ -1,5 +1,5 @@
 import { parse, parseFragment, serializeOuter } from "parse5";
-import { cellAddress, cellIndices, tableId } from "../../shared/table-cells.mjs";
+import { cellAddress, cellIndices, forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
 import { maxTableSlots } from "../../shared/table-grid.mjs";
 import { documentTableCells, describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
@@ -165,7 +165,7 @@ export function editDocumentTables(html, operations) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供非空的表格操作数组");
   const {tables,blocks,appendAt} = documentIndex(html);
   const states = new Map(), patches = [], results = [];
-  for (const {table, ...op} of operations) {
+  forEachTableOperation(operations, ({table, ...op}) => {
     const report = {op:op.op, ...(table && {table})};
     results.push(report);
     if (op.op === "create_table") {
@@ -177,7 +177,7 @@ export function editDocumentTables(html, operations) {
         at = op.side === "before" ? loc.startOffset : loc.endOffset;
       } else if (op.side) throw Error("指定 side 时还需提供现有 B 或 T 编号作为 anchor");
       patches.push({start:at,end:at,content:newTable(op)});
-      continue;
+      return;
     }
     const {node} = required(tables, table, "表格");
     if (!states.has(node)) states.set(node, {node,changed:new Set()});
@@ -185,7 +185,7 @@ export function editDocumentTables(html, operations) {
     if (state.deleted) throw Error(table + " 已在本批操作中删除");
     if (op.op === "delete_table") {
       state.deleted = true;
-      continue;
+      return;
     }
     let entries, structuralEdit;
     if (isCellEdit(op)) {
@@ -201,7 +201,7 @@ export function editDocumentTables(html, operations) {
       entries = tableEntries(tableGrid(node));
     }
     recalculateCells(entries,state.changed,structuralEdit);
-  }
+  });
   for (const state of states.values()) {
     if (state.deleted || state.originalAttrs) {
       const loc = state.node.sourceCodeLocation;

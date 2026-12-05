@@ -43,7 +43,7 @@ npm start
 - **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。无论开关状态，双按 Tab 都能在光标处生成建议或换一版，单按 Tab 采纳，Esc 取消。光标在正文时，前后的表格可以为续写提供依据，一次补全可同时预览光标后的正文和表格改动。光标定位和所有预览都绑定当前文件的同一份快照。点击正文、表格或对话附件中的图片，可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
 - **文档中的表格**支持沿左侧拖选连续行、沿顶部拖选连续列，也可先点起点，再按住 Shift 点击终点。点击表格删除图标右侧的全选按钮，再点悬浮工具栏的下载按钮，即可导出整表 CSV。选区工具栏可调整水平和垂直对齐、应用文字样式、合并或拆分单元格、下载所选范围为 CSV，或引用该选区向 Agent 提问。Agent 可以在选区所在的表格中增删行列、拆开合并格，或将一列的内容拆进两列。表格结构改动作为一组预览，点击 Keep 后保存。
 - **独立表格文件**可以空白新建或导入 XLSX、CSV、TSV。一个文件可包含多张工作表。选中范围后可以设置样式、筛选、向下或向右填充，或引用选区向 Agent 提问。按住 Ctrl（Mac 用 ⌘）拖选多块区域，也可在名称框输入 `A2:A10,C2:C10`，点击「询问 Agent」即可一起引用。模型会收到所选区域的坐标、值和公式。工作表与文档内表格支持双向复制粘贴。Excel 导出整个工作簿，CSV 导出当前工作表的计算结果。访客可通过分享链接切换工作表和复制数据。
-- **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表 A 至 C 列的非空值和表头。C5 以及随后各行的 A、B、C 格都可获得建议。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。关闭自动补全仍可双按 Tab。
+- **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表的已用范围、两侧表头、光标行和附近的非空样例。当前行从 C5 向右可写，第 6 行起各列可写。有选区时只在选区内预览。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。关闭自动补全仍可双按 Tab。
 - **HTML** 是单文件原型。Raw Text 支持双击选中当前源码行，提供语法高亮、划词悬浮工具栏和行内代码补全，与文档共用补全开关、模型和快捷键。Agent 提议的源码修改可在渲染模式下预览。可以逐处保留或放弃修改。
 - **原型画布**支持编辑图形和连线。Agent 通过文件 ID 定位画布，修改内容可在工作台预览。
 - **Agent 对话**默认携带当前文件上下文。“给这个页面加字段”“继续写这一节”等请求优先在当前文件上提出修改。需要独立交付时，可以明确要求创建新的 PRD、HTML 或画布。对话可以粘贴图片，或点击回形针一次上传多个图片、PDF、Word、Excel 附件。在文件目录点击文件旁的引用按钮或将文件拖入对话，可将其作为当前会话的引用。外部 API 的请求地址和要求可直接写在消息中。工具执行详情可展开查看。正在处理时仍可发送消息，待发送队列显示在输入框上方。默认按发送顺序执行。点击任一条的「立即发送」会中断当前执行，保留工具记录并优先处理该条消息。其余消息保持原有顺序。若产生待采纳修改，处理后队列继续。
@@ -85,7 +85,7 @@ npm start
 | Agent 工具循环 | `maxTurns: null`，普通工具轮数不限。工具串行执行，开启 Pi 重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
 | 错误纠正和截断续写 | `maxCorrections: 2`。纯文本达到输出上限时最多额外续写 3 次。连续 2 次续写都没有推进文件修改时停止自动续写，工具记录保存在会话中 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
 | Agent 模型预算 | 会话上下文默认 200,000 token，最低 32,000。接近窗口上限时，Pi 会压缩可归纳的旧消息。`XUYE_MAX_OUTPUT_TOKENS` 是单次输出预算，默认 32,768，可设置为 1–127,999，实际请求还受剩余上下文约束 | `shared/chat-sessions.mjs`、`server/agent/model.mjs`、`server/agent/policy.mjs` |
-| 文档及源码补全 | 自动补全在输入停顿 350 ms 后触发，双按 Tab 的间隔为 280 ms。光标前后分别取最多 3,500 和 1,000 个 UTF-16 代码单元，后续最多 24 个行或段落片段共用 4,000 字符。附近最多三张表共用 1,800 格、18,000 字符的快照预算，文档还可随附三张图片。模型的单次输出预算为 8,192 token。文字建议最多 32 处，新增行列可随操作一起填值。 | `src/editor/inline-completion.js`、`server/models/completion.mjs` |
+| 文档及源码补全 | 自动补全在输入停顿 350 ms 后触发，双按 Tab 的间隔为 280 ms。光标前后分别取最多 3,500 和 1,000 个 UTF-16 代码单元，后续最多 24 个行或段落片段共用 4,000 字符。附近最多三张表共用 1,800 格、18,000 字符的快照预算，文档还可随附三张图片。模型的单次输出预算为 8,192 token。正文和代码的建议最多 32 处。文档单元格的单批预览预算为 1,800 格，工作簿为 20 万格，连续公式用一个范围表达。 | `src/editor/inline-completion.js`、`server/models/completion.mjs` |
 | 划词问答 | 请求在 `refs` 中携带 `{kind:"range",id,start,end,text,digest}`。`[start,end)` 对应原始 HTML 源码的 UTF-16 偏移，`digest` 是原文 SHA-256。源文件已改变时需重新选择 | `src/editor/selection-reference.js`、`server/agent/selection.mjs` |
 | 对话输入框 | 可拖动上边缘，也可聚焦边缘后按上下键，每次调整 16 px。默认高度 70 px，下限 62 px，上限取 540 px 和窗口高度 52% 中的较小值。偏好保存在浏览器的 `xuye.composerHeight` | `src/chat/composer.js` |
 
@@ -94,9 +94,8 @@ npm start
 | 操作对象 | 工具 | 标识和用途 |
 | --- | --- | --- |
 | 在线工作区 | `list_online_files`、`read_online_file`、`write_online_file`、`edit_online_file` | 列目录和创建文件时显式传 `parent_id`，根节点用 `null`。读取和修改时必传目标 `id`。每次提问都会带上本轮当前文件 ID，也可以使用引用或目录中的其他 ID。 |
-| 单元格读写 | `read_online_file`、`edit_online_cell` | 文档传表号 `table:"T2"`，工作簿传 `sheet`。读取传 `range:"C2"`，返回类型、显示文本、原始值，有公式时附原式、计算状态或错误码。写入传版本、格地址和 `value` 或 `formula`。各格内容不同可在 `cells` 中一次指定多个地址。 |
-| 区域填充 | `fill_online_range` | 相同规则传范围和一个起始公式，例如 `range:"C1:C99", formula:"=A1+B1"`。相对引用随位置平移，`$H$1` 固定。也可重复指定值或按步长、循环列表填充。 |
-| 表格结构与组合操作 | `edit_online_table` | 在文档内插表、增删行列、合并拆分，或在工作簿中增删工作表。一次操作涉及结构和数据时，可将多项变动作为一个事务提交。文档的表编号和锚点取自 `read_online_file({id,view:"tables"})`。 |
+| 读取单元格 | `read_online_file` | 文档传表号 `table:"T2"`，工作簿传 `sheet`。传 `range:"C2"` 读取单格，返回类型、显示文本、值，以及公式、计算状态或错误码。 |
+| 编辑表格 | `edit_online_table` | 传 `{id,base_version,operations}`。不同格的值或公式用 `set_cells`，同规律区域用 `fill_range`。可与增删行列等结构变更按顺序一并提交，同一文件的多张表使用同一个版本。 |
 | 工作簿统计 | `read_online_file` 的 `query` | 按范围筛选和分组，返回汇总、排名与占比。工作表和文档表格可用唯一键关联。 |
 | 在线画布和 PRD | `draw_online_canvas`、`embed_view_screenshots` | 绘图传画布 `id`。嵌入截图时同时传 PRD 的 `document_id` 和配套原型的 `html_id`。 |
 | 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
@@ -104,10 +103,19 @@ npm start
 
 两类表格共用 [xlcalc](https://github.com/drakosha/xlcalc) 公式引擎。工作簿中的公式可以引用其他工作表；文档中的公式按当前表的坐标计算。`formula_status:"ok"` 表示算式可求值。业务上是否选对期间、范围或分母，需要对照源数据核算。显示小数位由单元格数字格式决定。
 
-以下示例在同一张文档表内一次写入三个不同的值。查工作簿时把 `table` 换成对应的 `sheet`。
+跨表读取时，`query.lookup.key` 与 `foreign_key` 分别取主表和关联表的唯一表头（例如 `"@编号"`），也可传对应的实际列字母。返回值附两端文件 ID、范围以及解析出的匹配列。
+
+以下请求在同一文档的两张表中编辑数据。每项操作的 `table` 取自选区或 `read_online_file({id,view:"tables"})`。编辑工作簿时，每项操作用 `sheet` 指定工作表 ID 或名称，格地址同样写在 `cell` 字段。工具按顺序执行整批操作，全部成功后才登记修改。任意一项失败，文件内容和 `content_version` 均维持提交前的状态。
 
 ```json
-{"id":"文件ID","table":"T2","base_version":"读取时的content_version","cells":[{"cell":"A2","value":"001"},{"cell":"B4","value":500},{"cell":"D4","formula":"=B4*$H$1"}]}
+{
+  "id": "文件ID",
+  "base_version": "读取时的content_version",
+  "operations": [
+    {"op":"set_cells","table":"T1","cells":[{"cell":"A2","value":"001"},{"cell":"D2","formula":"=B2*C2"}]},
+    {"op":"fill_range","table":"T2","range":"D2:D9","formula":"=B2*$H$1"}
+  ]
+}
 ```
 
 工作区使用数据库保存文件树。用 `list_online_files({parent_id:null})` 查树，根据文件名及 `parent_id` 区分同名文件，再用目标 ID 调用 `read_online_file({id})`。在「需求」下另建文档时，用该目录的 ID 调用 `write_online_file({parent_id:folderId,title:"验收",type:"document",content:"<p>正文</p>"})`。要先新建父目录时，创建后取其返回 ID 作为下一次调用的 `parent_id`。Pi 的 `read({path:"upload-….txt"})` 则按任务目录路径读取附件。
@@ -128,7 +136,7 @@ npm start
 
 单处替换使用 `{id, old_text, new_text}`，追加到文档末尾使用 `{id, append:true, content}`。整篇重写现有文档或 HTML 时，先用 `read_online_file` 读取目标。每页返回同一份完整正文的 SHA-256 值 `content_version`。调用 `edit_online_file({id, replace_all:true, base_version:content_version, content})` 时，工具先核对当前正文版本。版本不匹配会中止修改，重读目标后可基于新版本再提交。划词编辑用 `edit_online_file({id,content})`。表格选区通过 `edit_online_table({id,base_version,operations})` 操作；引用中已附表编号和版本。选区内容被截断时可用 `read_online_file({id,selection:true,offset})` 补读。
 
-在线文档和代码补全每次向所选模型发送一次请求。请求携带当前文件 ID、光标、有限的前后文和可编辑目标。文档可附带附近表格的数据及当前模型支持的图片。接口要求返回一个原生工具调用（`tool_choice: "required"`、`parallel_tool_calls: false`）。代码使用 `edit_online_file`，文档也可使用 `edit_online_table` 批量处理表格。一次调用可包含多处改动。编辑器校验调用参数并生成原位预览，按 Tab 采纳整批，Esc 取消。接口出错、响应截断或调用数量错误时会结束本次请求。
+在线文档和代码补全每次向所选模型发送一次请求。请求携带当前文件 ID、光标、有限的前后文和可编辑目标。文档可附带附近表格的数据及当前模型支持的图片。接口要求返回一个原生工具调用（`tool_choice: "required"`、`parallel_tool_calls: false`）。每次只提供光标位置对应的一个工具。文档正文和 HTML 源码使用 `edit_online_file` 的 `list`；正文通过 Markdown 生成新表，源码按原语言编辑。文档单元格和独立工作簿的单元格使用 `edit_online_table` 的 `operations`，分别绑定当前表编号或当前 Sheet ID。一次调用可包含多处改动。编辑器校验调用参数并生成原位预览，按 Tab 采纳整批，Esc 取消。接口出错、响应截断或调用数量错误时会结束本次请求。
 
 例如，`edit_online_file` 的一项代码补全可写为 `{"id":"当前文件ID","list":[{"target":"L1","old_text":"greeen","new_text":"green"}]}`。在线文档的表格以全篇顺序编号，`T1.D2` 与 `T2.D2` 是两张表各自的 D2，`pAfter` 是本次快照中最后一张表后的正文位置。
 
@@ -211,4 +219,4 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 ## 版本与许可证
 
-开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.0.1`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。
+开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.2.0`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。
