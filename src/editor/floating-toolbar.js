@@ -1,3 +1,5 @@
+import { updateTableMenuAnchor } from "./toolbar-popover";
+
 export const textMarks = [
   ["bold", "加粗", "B"], ["italic", "斜体", "I"],
   ["strike", "删除线", "S"], ["underline", "下划线", "U"],
@@ -59,4 +61,5 @@ export function placeTableToolbar(bar, rect, bounds) {
     bar.style.left = point[0] + "px";
     bar.style.top = point[1] + "px";
   }
+  updateTableMenuAnchor(bar, rect, bounds);
 }

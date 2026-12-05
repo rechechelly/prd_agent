@@ -124,14 +124,25 @@ function installPicker(onCompletionChange) {
         items.length
     ].focus();
   };
+  picker.addEventListener("beforetoggle", e => {
+    trigger?.setAttribute("aria-expanded", String(e.newState === "open"));
+  });
   for (const [purpose, id] of Object.entries(controls)) {
-    $(id).disabled = !online;
-    $(id).onclick = () => {
+    const button = $(id);
+    button.disabled = !online;
+    button.popoverTargetElement = picker;
+    button.setAttribute("aria-expanded", "false");
+    button.onclick = event => {
+      event.preventDefault();
+      if (picker.matches(":popover-open")) {
+        picker.hidePopover();
+        if (trigger === button) return;
+      }
       scope = purpose;
-      trigger = $(id);
+      trigger = button;
       search.value = "";
       filter();
-      picker.showPopover();
+      picker.showPopover({source:button});
       place();
       search.focus();
     };

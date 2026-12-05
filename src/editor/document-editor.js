@@ -5,6 +5,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { CellAlignment } from "./cell-alignment";
 import { DocumentCellFormulas } from "./document-cell-formulas";
+import { DocumentCellStatistics } from "./document-cell-statistics";
 import { TableRulers } from "./table-rulers";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
@@ -37,6 +38,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
       TaskItem.configure({ nested: true }),
       CellAlignment,
       DocumentCellFormulas,
+      DocumentCellStatistics,
       TableRulers,
       TableKit.configure({ table: { resizable: true } }),
       DocumentImage.configure({

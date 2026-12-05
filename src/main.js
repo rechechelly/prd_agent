@@ -567,7 +567,7 @@ function show(p) {
     $(id).hidden = p !== id;
   const footer = $("editorFooter");
   (p === "work" || p === "emptyPage" ? $("document") : $(p)).append(footer);
-  $("wordCount").hidden = p !== "work";
+  $("documentCounts").hidden = p !== "work";
   footer.hidden = p === "result";
   closeDirectoryDrawer();
   tree();

@@ -12,6 +12,7 @@ import { installCellToolbar } from "./cell-toolbar";
 import { axisRange, axisIndexAt } from "./table-axis";
 import { installTextToolbar } from "./text-toolbar";
 import { rebaseTableFormulas } from "./document-cell-formulas";
+import { setColumnWidths } from "./table-width";
 
 function cellInfo(editor, cell) {
   if (!cell || !editor.view.dom.contains(cell)) return;
@@ -57,14 +58,7 @@ export function resizeImageColumn(editor, cell, width, tr) {
     table.style.width = sizes.reduce((a, b) => a + b, 0) + "px";
     return;
   }
-  for (const offset of new Set(info.map.map)) {
-    const at = info.start + offset,
-      node = tr.doc.nodeAt(at),
-      rect = info.map.findCell(offset);
-    const colwidth = sizes.slice(rect.left, rect.right);
-    if (String(colwidth) !== String(node.attrs.colwidth))
-      tr.setNodeMarkup(at, undefined, { ...node.attrs, colwidth });
-  }
+  setColumnWidths(tr, info.start, info.map, sizes);
 }
 
 export function installBlockTools(editor, chooseImage, quoteSelection, getFile) {

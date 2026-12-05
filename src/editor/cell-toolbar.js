@@ -7,12 +7,14 @@ import { fillableRange, fillDocumentCells } from "./table-fill";
 import { downloadCellRange } from "./table-csv";
 import { cellMarkRanges } from "./selection-marks";
 import { floatingToolbar, placeTableToolbar } from "./floating-toolbar";
+import { installTableWidthHandle, isWholeTable } from "./table-width";
 import { installMarkControls, watchToolbar } from "./text-toolbar";
 
 export function installCellToolbar(editor, button, quote, getFile) {
   const bar = floatingToolbar("单元格工具");
   bar.classList.add("cellToolbar");
   const root = editor.view.dom;
+  const width = installTableWidthHandle(editor);
   document.getElementById("editorFooter").before(bar);
   const merge = button("合并单元格", "合并", () => editor.chain().focus().mergeCells().run());
   const split = button("取消合并单元格", "拆分", () => editor.chain().focus().splitCell().run());
@@ -50,10 +52,11 @@ export function installCellToolbar(editor, button, quote, getFile) {
   }));
   function refresh() {
     const { selection } = editor.state;
-    if ((!editor.view.hasFocus() && !bar.contains(document.activeElement)) || !root.getClientRects().length ||
+    if ((!editor.view.hasFocus() && !bar.contains(document.activeElement) && document.activeElement !== width.handle) || !root.getClientRects().length ||
         !(selection instanceof CellSelection || (selection instanceof TextSelection && selection.empty)) ||
         !isInTable(editor.state)) {
       bar.hidden = true;
+      width.position(null);
       refreshAlign();
       refreshMarks();
       return;
@@ -70,6 +73,7 @@ export function installCellToolbar(editor, button, quote, getFile) {
     // Leave the column selection rail above the table free for the next drag or Shift-click.
     const top = rect.top === 0 ? a.top - 26 : a.top;
     const canFill = selection instanceof CellSelection && fillableRange(rect, offsets);
+    width.position(isWholeTable(selection, rect) ? first.closest("table") : null);
     fillDown.hidden = !canFill || rect.bottom - rect.top < 2;
     fillRight.hidden = !canFill || rect.right - rect.left < 2;
     merge.disabled = !editor.can().mergeCells();

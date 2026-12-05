@@ -98,36 +98,7 @@ export function formatDialog(root, style, value, date1904, apply) {
     apply({format:kind, numberFormat:code === "General" ? "" : code});
   });
   render();
-  const grid = root.querySelector(".ss-grid");
-  // Keep a visible strip of the sheet available even when the active range fills the viewport.
-  function reserveMenuSpace() {
-    const list = dialog.querySelector(":popover-open");
-    if (!list) { grid.style.removeProperty("margin-top"); return; }
-    const menu = list.getBoundingClientRect(), viewport = grid.getBoundingClientRect();
-    const previous = parseFloat(grid.style.marginTop) || 0;
-    const overlaps = [...grid.querySelectorAll(".ss-outline")].some(el => {
-      const r = el.getBoundingClientRect();
-      return Math.max(r.left, viewport.left) < menu.right && Math.min(r.right, viewport.right) > menu.left &&
-        Math.max(r.top, viewport.top) < menu.bottom && Math.min(r.bottom, viewport.bottom) > menu.top;
-    });
-    if (!previous && !overlaps) return;
-    const available = viewport.bottom - menu.top - 48;
-    if (available > 24 && menu.height > available) list.style.maxHeight = available + "px";
-    grid.style.marginTop = Math.max(0, list.getBoundingClientRect().bottom + 3 - viewport.top + previous) + "px";
-  }
-  let frame;
-  const resize = new ResizeObserver(() => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(reserveMenuSpace);
-  });
-  dialog.addEventListener("toggle", reserveMenuSpace, true);
-  resize.observe(root);
-  dialog.onclose = () => {
-    resize.disconnect();
-    cancelAnimationFrame(frame);
-    grid.style.removeProperty("margin-top");
-    dialog.remove();
-  };
+  dialog.onclose = () => dialog.remove();
   root.append(dialog);
   dialog.showModal();
 }

@@ -1,4 +1,5 @@
 import { WORKBOOK_LIMITS } from "../../../shared/workbook.mjs";
+import { cellStatistics } from "../../editor/cell-statistics";
 import { address, readAddress } from "./geometry";
 
 export function checkSize(rows, columns) {
@@ -68,19 +69,13 @@ export function clipboardAxes(geo, areas) {
 }
 
 export function selectionStats(sheet, geo, areas, value) {
-  let count = 0,
-    numbers = 0,
-    sum = 0;
-  function add(key) {
+  return cellStatistics(add => visitSelectedKeys(sheet, geo, areas, key => {
     const cell = sheet.cells[key];
-    if (!cell || (!cell.formula && (cell.value == null || cell.value === ""))) return;
-    count++;
-    const v = cell.formula ? value(sheet.id, key) : cell.value;
-    if (Number.isFinite(v)) {
-      numbers++;
-      sum += v;
-    }
-  }
+    if (cell) add(cell.formula ? value(sheet.id, key) : cell.value, !!cell.formula);
+  }));
+}
+
+function visitSelectedKeys(sheet, geo, areas, add) {
   const size = areas.reduce((n, r) => n + (r.bottom - r.top + 1) * (r.right - r.left + 1), 0);
   if (size <= 4096) {
     const seen = new Set();
@@ -107,5 +102,4 @@ export function selectionStats(sheet, geo, areas, value) {
         add(key);
     }
   }
-  return { count, average: numbers ? sum / numbers : null, sum };
 }

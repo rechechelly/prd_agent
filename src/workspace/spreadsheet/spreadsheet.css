@@ -412,7 +412,6 @@
 .ss-format-dialog output { min-height:2em; overflow-wrap:anywhere; background:var(--ss-tint); }
 .ss-format-dialog footer { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
 
-.ss-toolbar { margin-bottom:var(--picker-space, 0px); }
 .ss-choice { display:inline-flex; min-width:0; }
 .ss-choice-trigger {
   display:inline-flex; justify-content:space-between; align-items:center; gap:5px; white-space:nowrap;

@@ -43,37 +43,59 @@ export function rebaseTableFormulas(tr, start, op) {
   }));
 }
 
-function updateTable(tr, table, start, previousCell) {
-  if (!table.children.some(row => row.children.some(cell => cell.attrs.formula || cell.attrs.cellType))) return;
-  const map = TableMap.get(table), cells = {}, formulas = [];
+function visitTableCells(table, visit) {
+  const map = TableMap.get(table);
   table.forEach((row, rowOffset, r) => {
     let c = 0;
     row.forEach((cell, cellOffset) => {
       const offset = rowOffset + 1 + cellOffset;
       while (c < map.width && map.map[r * map.width + c] !== offset) c++;
       if (c === map.width) return;
-      const address = cellAddress(r + 1, c + 1), pos = start + offset;
+      visit(cell, offset, cellAddress(r + 1, c + 1));
       c += cell.attrs.colspan;
-      const text = cellText(cell);
-      let { formula, cellType } = cell.attrs;
-      if (formula || cellType) {
-        const before = previousCell(pos);
-        if (isCell(before) && before.attrs.formula === formula && before.attrs.cellType === cellType &&
-            !before.content.eq(cell.content) &&
-            (cellText(before) !== text || (formula && !plainParagraph(cell)))) {
-          if (formula) {
-            formula = null;
-            tr.setNodeAttribute(tr.mapping.map(pos), "formula", null);
-          }
-          if (cellType && (cellType !== "text" || !text)) {
-            cellType = null;
-            tr.setNodeAttribute(tr.mapping.map(pos), "cellType", null);
-          }
+    });
+  });
+}
+
+const formulaReaders = new WeakMap();
+
+export function documentCellValue(table, cell, row, column) {
+  if (!cell.attrs.formula) return documentCellInput(cellText(cell), cell.attrs.cellType).value;
+  let describe = formulaReaders.get(table);
+  if (!describe) {
+    const cells = {};
+    visitTableCells(table, (node, offset, address) => {
+      cells[address] = documentCellInput(cellText(node), node.attrs.cellType, node.attrs.formula);
+    });
+    describe = documentTableValues(cells);
+    formulaReaders.set(table, describe);
+  }
+  return describe(cellAddress(row + 1, column + 1)).value;
+}
+
+function updateTable(tr, table, start, previousCell) {
+  if (!table.children.some(row => row.children.some(cell => cell.attrs.formula || cell.attrs.cellType))) return;
+  const cells = {}, formulas = [];
+  visitTableCells(table, (cell, offset, address) => {
+    const pos = start + offset, text = cellText(cell);
+    let { formula, cellType } = cell.attrs;
+    if (formula || cellType) {
+      const before = previousCell(pos);
+      if (isCell(before) && before.attrs.formula === formula && before.attrs.cellType === cellType &&
+          !before.content.eq(cell.content) &&
+          (cellText(before) !== text || (formula && !plainParagraph(cell)))) {
+        if (formula) {
+          formula = null;
+          tr.setNodeAttribute(tr.mapping.map(pos), "formula", null);
+        }
+        if (cellType && (cellType !== "text" || !text)) {
+          cellType = null;
+          tr.setNodeAttribute(tr.mapping.map(pos), "cellType", null);
         }
       }
-      cells[address] = documentCellInput(text, cellType, formula);
-      if (formula && plainParagraph(cell)) formulas.push({ address, pos, text, paragraph:cell.firstChild });
-    });
+    }
+    cells[address] = documentCellInput(text, cellType, formula);
+    if (formula && plainParagraph(cell)) formulas.push({ address, pos, text, paragraph:cell.firstChild });
   });
   if (!formulas.length) return;
   const describe = documentTableValues(cells);
@@ -84,6 +106,7 @@ function updateTable(tr, table, start, previousCell) {
     const content = display ? tr.doc.type.schema.text(display, paragraph.firstChild?.marks) : [];
     tr.replaceWith(from, from + paragraph.content.size, content);
   }
+  formulaReaders.set(tr.doc.nodeAt(tr.mapping.map(start - 1)), describe);
 }
 
 export const documentFormulaPlugin = new Plugin({

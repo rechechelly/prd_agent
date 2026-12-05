@@ -331,6 +331,12 @@ button.primary:hover,
 #saved {
   margin-left: auto;
 }
+#documentCounts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
 #agent {
   width: 292px;
   border-left: 1px solid var(--line);

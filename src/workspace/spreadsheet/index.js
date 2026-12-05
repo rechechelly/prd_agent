@@ -19,6 +19,7 @@ import { readClipboard, writeClipboard, copyToSystem, pasteFromSystem, pasteSele
 import { formatDialog } from "./format-dialog";
 import { formatValue, formattedCellInput } from "./cell-format";
 import { clipboardAxes, rangeLabel, selectedChanges, selectionStats } from "./ranges";
+import { formatCellStatistics } from "../../editor/cell-statistics";
 import { deduplicate } from "./deduplicate";
 import { fileSearch, searchShortcut } from "../../editor/find-replace";
 import { sheetReplacements, sheetSearchMatches } from "./sheet-search";
@@ -35,7 +36,6 @@ import { selectionToolbar } from "./selection-toolbar";
 import { hiddenSelection, mergeSelection, replaceSheet, selectionBorder } from "./selection-edits";
 import "./spreadsheet.css";
 
-const statFormat = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 14 });
 
 export function mountSpreadsheet(container, initial = createWorkbook(), options = {}) {
   const { readOnly = false, onChange, onSelection, onAskAgent } = options;
@@ -157,14 +157,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       onSelection?.(selection());
       clearTimeout(statsTimer);
       statsTimer = setTimeout(() => {
-        const { average, count, sum } = selectionStats(sheet, geo, areas(), value);
-        $(".ss-stats").textContent =
-          "平均值 " +
-          (average == null ? "—" : statFormat.format(average)) +
-          "　计数 " +
-          count +
-          "　求和 " +
-          statFormat.format(sum);
+        $(".ss-stats").textContent = formatCellStatistics(selectionStats(sheet, geo, areas(), value));
       }, 60);
     }
   }

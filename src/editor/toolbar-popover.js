@@ -1,25 +1,50 @@
-// Menus grow down from the input. A table toolbar can reserve a strip outside the grid
-// so that even a whole-column selection stays visible while a menu is open.
+const tableAnchors = new WeakMap();
+
+export function updateTableMenuAnchor(bar, selection, bounds) {
+  tableAnchors.set(bar, { selection, bounds });
+  const trigger = bar.querySelector('[aria-expanded="true"]');
+  const panel = trigger?.popoverTargetElement;
+  if (panel?.matches(":popover-open")) placeToolbarPopover(panel, trigger);
+}
+
 export function placeToolbarPopover(panel, trigger) {
-  const host = trigger.closest(".ss-toolbar, .cellToolbar");
-  if (host?.matches(".cellToolbar")) host.classList.add("pickerDock");
   const box = trigger.getBoundingClientRect();
   const top = box.bottom + 3;
-  const filter = trigger.closest(".ss-filter-panel");
-  const bottom = filter ? Math.min(innerHeight, filter.getBoundingClientRect().bottom) : innerHeight;
+  const filter = trigger.closest(".ss-filter-panel")?.getBoundingClientRect();
+  const anchor = tableAnchors.get(trigger.closest(".cellToolbar"));
+  const sheet = trigger.closest(".sheet-editor");
+  const bounds = filter || anchor?.bounds || sheet?.getBoundingClientRect();
+  const minX = Math.max(0, bounds?.left ?? 0) + 4;
+  const right = Math.min(innerWidth, bounds?.right ?? innerWidth) - 4;
+  const bottom = Math.min(innerHeight, filter?.bottom ?? innerHeight);
   panel.style.maxHeight = Math.max(1, Math.min(innerHeight * 0.40, bottom - top - 6)) + "px";
-  if (trigger.matches('[role="combobox"]')) panel.style.minWidth = Math.min(box.width, innerWidth - 12) + "px";
-  panel.style.left = Math.max(6, Math.min(innerWidth - panel.offsetWidth - 6, box.left)) + "px";
-  if (filter) {
-    const bounds = filter.getBoundingClientRect();
-    panel.style.maxWidth = bounds.width - 8 + "px";
-    panel.style.left = Math.max(bounds.left + 4, Math.min(box.left, bounds.right - panel.offsetWidth - 4)) + "px";
+  panel.style.maxWidth = Math.max(1, right - minX) + "px";
+  if (trigger.matches('[role="combobox"]')) panel.style.minWidth = Math.min(box.width, right - minX) + "px";
+  const width = panel.offsetWidth, maxX = right - width;
+  let left = Math.max(minX, Math.min(maxX, box.left));
+  const selections = anchor ? [anchor.selection] : [];
+  if (sheet && trigger.closest(".ss-toolbar")) {
+    const grid = sheet.querySelector(".ss-grid");
+    const viewport = grid.getBoundingClientRect();
+    for (const el of grid.querySelectorAll(".ss-outline:not(.ss-fill-preview)")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > viewport.top && rect.top < viewport.bottom && rect.right > viewport.left && rect.left < viewport.right)
+        selections.push(rect);
+    }
   }
+  const across = selections.filter(r => r.bottom > top && r.top < top + panel.offsetHeight);
+  const under = across.filter(r => r.left < left + width && r.right > left);
+  if (under.length) {
+    const room = Math.min(...under.map(r => r.top)) - top - 4;
+    if (room >= 80) panel.style.maxHeight = room + "px";
+    else {
+      const sides = across.flatMap(r => [r.left - width - 4, r.right + 4])
+        .filter(x => x >= minX && x <= maxX && across.every(r => x + width <= r.left || x >= r.right));
+      left = sides.sort((a, b) => Math.abs(a - left) - Math.abs(b - left))[0] ?? left;
+    }
+  }
+  panel.style.left = left + "px";
   panel.style.top = top + "px";
-  if (host) {
-    const room = Math.max(0, top + panel.offsetHeight + 4 - host.getBoundingClientRect().bottom);
-    host.style.setProperty("--picker-space", room + "px");
-  }
 }
 
 export function installToolbarPopover(panel, trigger, initialFocus) {
@@ -31,12 +56,7 @@ export function installToolbarPopover(panel, trigger, initialFocus) {
   panel.addEventListener("beforetoggle", e => {
     trigger.setAttribute("aria-expanded", String(e.newState === "open"));
     events?.abort();
-    if (e.newState === "closed") {
-      const host = trigger.closest(".ss-toolbar, .cellToolbar");
-      host?.classList.remove("pickerDock");
-      host?.style.removeProperty("--picker-space");
-      return;
-    }
+    if (e.newState === "closed") return;
     events = new AbortController();
     window.addEventListener("resize", position, {signal:events.signal});
     document.addEventListener("scroll", e => {
@@ -48,7 +68,10 @@ export function installToolbarPopover(panel, trigger, initialFocus) {
     if (panel.matches(":popover-open")) return panel.hidePopover();
     panel.showPopover({ source:trigger });
     position();
-    initialFocus()?.focus({ preventScroll:true });
-    panel.querySelector(":focus")?.scrollIntoView({block:"nearest"});
+    const item = initialFocus();
+    if (item) {
+      item.focus({preventScroll:true});
+      item.scrollIntoView({block:"nearest", container:"nearest"});
+    }
   };
 }

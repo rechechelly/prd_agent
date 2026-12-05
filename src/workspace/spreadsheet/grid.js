@@ -252,7 +252,6 @@ export function createGrid(el, events, readOnly) {
     "scroll",
     () => {
       if (!view) return;
-      events.hideTools();
       const growRows =
         !view.geo.visible && rowCount < ROWS && el.scrollTop + el.clientHeight >= stage.offsetHeight - 20;
       const growCols = colCount < COLS && el.scrollLeft + el.clientWidth >= stage.offsetWidth - 20;

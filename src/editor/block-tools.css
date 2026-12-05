@@ -176,6 +176,13 @@
 }
 
 #editor .tableWrapper { padding: 24px 0 0 26px; margin-block: 8px 12px; }
+#editor .tableWrapper > table { width:auto; min-width:0; }
+#editor .tableWrapper > table > colgroup > col { width:132px; }
+.tableWidthHandle {
+  position:fixed; z-index:21; touch-action:none; user-select:none;
+  width:22px; height:22px; padding:0; border:1px solid var(--accent); border-radius:5px;
+  color:var(--accent); background:white; font:600 15px/1 system-ui; cursor:ew-resize;
+}
 #editor [data-doc-column]::before, #editor [data-doc-row]::after {
   position: absolute; display: grid; place-items: center;
   color: var(--muted); background: #f3f4f8; font: 500 11px/1 system-ui;
@@ -284,6 +291,3 @@
 .tableCorner button:hover { color:#504197; background:#eeeafa; }
 .tableCorner .wholeTableDelete:hover { color:#b5364b; background:#fff3f3; }
 .cellToolbar.tableToolsDocked { position:static; flex:none; align-self:center; width:max-content; }
-
-.cellToolbar.pickerDock { position:static; flex:none; align-self:center; width:max-content; margin-bottom:var(--picker-space, 0px); }
-#document:has(> .pickerDock) > :is(#documentBody,#editorFooter) { order:1; }

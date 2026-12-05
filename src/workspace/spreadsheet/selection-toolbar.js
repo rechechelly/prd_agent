@@ -71,16 +71,18 @@ export function selectionToolbar(root, actions) {
       rect = rect ? { left: Math.min(rect.left, r.left), top: Math.min(rect.top, r.top),
         right: Math.max(rect.right, r.right), bottom: Math.max(rect.bottom, r.bottom) } : r;
     }
-    placeTableToolbar(bar, rect, bounds);
+    if (rect) placeTableToolbar(bar, rect, bounds);
+    else hide();
+  }
+  function hide() {
+    for (const panel of bar.querySelectorAll(":popover-open")) panel.hidePopover();
+    bar.hidden = true;
   }
   return {
     show,
     position,
     refresh,
-    hide: () => {
-      for (const panel of bar.querySelectorAll(":popover-open")) panel.hidePopover();
-      bar.hidden = true;
-    },
+    hide,
     contains: (el) => bar.contains(el),
   };
 }
