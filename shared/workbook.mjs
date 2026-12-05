@@ -1,5 +1,5 @@
 import { cellAddress } from "./table-cells.mjs";
-import { validFilter } from "./workbook-filters.mjs";
+import { filterHeaderRow, validFilter } from "./workbook-filters.mjs";
 import { workbookSeries } from "./workbook-series.mjs";
 import {
   coordinate,
@@ -91,6 +91,8 @@ export function validateWorkbook(book) {
           indexes.some(i => !Number.isSafeInteger(i) || i < 1 || i > limit) || new Set(indexes).size !== indexes.length))
         throw Error("隐藏行列需要有效且不重复的编号，并保留至少一行或一列可见");
     }
+    if (sheet.filterHeaderRow !== undefined && (!Number.isSafeInteger(sheet.filterHeaderRow) ||
+        sheet.filterHeaderRow < 1 || sheet.filterHeaderRow > MAX_ROWS)) throw Error("筛选表头行号无效");
     if (sheet.freeze !== undefined && (!plain(sheet.freeze) ||
         !Number.isInteger(sheet.freeze.rows) || sheet.freeze.rows < 0 || sheet.freeze.rows >= MAX_ROWS ||
         !Number.isInteger(sheet.freeze.columns) || sheet.freeze.columns < 0 || sheet.freeze.columns >= MAX_COLS))
@@ -245,6 +247,14 @@ function resizeSheet(sheet, op) {
     const { row, column } = coordinate(key),
       x = move(rows ? row : column);
     if (x) out.cells[cellAddress(rows ? x[0] : row, rows ? column : x[0])] = cell;
+  }
+  if (rows && filterHeaderRow(sheet)) {
+    const header = move(filterHeaderRow(sheet));
+    if (header) out.filterHeaderRow = header[0];
+    else {
+      delete out.filterHeaderRow;
+      delete out.filters;
+    }
   }
   const dimension = rows ? "rows" : "columns";
   const frozen = sheet.freeze?.[dimension];

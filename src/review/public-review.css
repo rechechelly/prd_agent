@@ -25,3 +25,6 @@ aside { border-left: 1px solid #ddd; }
   .artifact { height: 66dvh; }
   .singleFile .artifact { height: calc(100dvh - 67px); }
 }
+.artifact:has(> .sharedCellTools.tableToolsDocked:not([hidden])) { display:flex; flex-direction:column; }
+.artifact:has(> .sharedCellTools.tableToolsDocked:not([hidden])) iframe { flex:1; min-height:0; }
+.sharedCellTools.tableToolsDocked { position:static; align-self:center; flex:none; }

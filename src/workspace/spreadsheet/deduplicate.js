@@ -1,5 +1,5 @@
 import { translateFormula } from "../../../shared/workbook-formulas.mjs";
-import { address, columnName, readAddress } from "./geometry";
+import { address, readAddress } from "./geometry";
 import { rangeLabel } from "./ranges";
 import { control } from "./toolbar";
 
@@ -83,98 +83,45 @@ function duplicatePlan(entries, sheet, geo, area, columns, header, value) {
   };
 }
 
-function option(parent, text, type, onChange) {
-  const label = document.createElement("label"),
-    input = document.createElement("input");
-  input.type = type;
-  input.onchange = onChange;
-  label.append(input, document.createTextNode(text));
-  parent.append(label);
-  return input;
-}
-
 export function deduplicate(root, sheet, geo, source, value, apply) {
   const entries = collect(sheet);
   const single = source.left === source.right && source.top === source.bottom;
   const expanded = extend(entries, source, single);
-  const dialog = document.createElement("dialog"),
-    title = document.createElement("h3");
-  const scope = document.createElement("fieldset"),
-    keys = document.createElement("fieldset");
-  const legend = document.createElement("legend"),
-    status = document.createElement("output");
-  const foot = document.createElement("div");
-  const hasNeighbor = rangeLabel(expanded) !== rangeLabel(source);
-  let area = hasNeighbor ? expanded : source,
-    plan;
+  const columns = Array.from({ length: source.right - source.left + 1 }, (_, i) => source.left + i);
+  const choices = [["当前选定区域", source]];
+  if (rangeLabel(expanded) !== rangeLabel(source)) choices.unshift(["扩展选定区域", expanded]);
+  const dialog = document.createElement("dialog");
   dialog.className = "ss-dedup";
   dialog.setAttribute("aria-label", "删除重复项");
-  title.textContent = "删除重复项";
-  legend.textContent = "用哪些列判断重复";
-  keys.append(legend);
-  dialog.append(title);
-  if (hasNeighbor) {
-    const caption = document.createElement("legend");
-    caption.textContent = "选择区域";
-    scope.append(caption);
-    for (const [name, rect] of [
-      ["扩展选定区域", expanded],
-      ["当前选定区域", source],
-    ]) {
-      const input = option(scope, name + " " + rangeLabel(rect), "radio", () => {
-        area = rect;
-        updateKeys();
-      });
-      input.name = "dedupScope";
-      input.checked = rect === area;
-    }
-    dialog.append(scope);
+  dialog.innerHTML = "<h3>删除重复项</h3><fieldset aria-label='选择区域'></fieldset><output hidden></output><div></div>";
+  const scope = dialog.querySelector("fieldset"), status = dialog.querySelector("output"), foot = dialog.lastElementChild;
+  let area = choices[0][1];
+  for (const [label, rect] of choices) {
+    const item = document.createElement("label"), radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "scope";
+    radio.checked = rect === area;
+    item.title = rangeLabel(rect);
+    radio.onchange = () => { area = rect; status.hidden = true; };
+    item.append(radio, label);
+    scope.append(item);
   }
-  const header = option(dialog, "首行为表头", "checkbox", refresh);
-  header.checked =
-    area.top === 0 ||
-    (single &&
-      [...Array(Math.min(16, area.right - area.left + 1))].some(
-        (_, i) => typeof sheet.cells[address(area.top, area.left + i)]?.value === "string",
-      ));
-  dialog.append(keys, status, foot);
   control(foot, "取消", () => dialog.close());
-  const confirm = control(foot, "删除重复项", () => {
-    if (plan?.removed) apply(plan.cells());
-    dialog.close();
-  });
-  function refresh() {
-    const columns = [...keys.querySelectorAll("input:checked")].map((el) => Number(el.value));
-    const merged = geo.merges.some(
-      (m) => m.left <= area.right && m.right >= area.left && m.top <= area.bottom && m.bottom >= area.top,
-    );
-    plan =
-      columns.length && !merged
-        ? duplicatePlan(entries, sheet, geo, area, columns, header.checked, value)
-        : null;
-    status.textContent = !columns.length
-      ? "请选择判重列"
-      : merged
-        ? "请先拆分区域内的合并单元格"
-        : "保留首次出现的记录，将移除 " + plan.removed + " 条重复记录。";
-    confirm.disabled = !plan?.removed;
-  }
-  function updateKeys() {
-    keys.replaceChildren(legend);
-    for (let c = area.left; c <= area.right; c++) {
-      const name = String(value(sheet.id, address(area.top, c)) ?? "");
-      const input = option(
-        keys,
-        columnName(c) + (header.checked && name ? " · " + name : ""),
-        "checkbox",
-        refresh,
-      );
-      input.value = c;
-      input.checked = c >= source.left && c <= source.right;
+  control(foot, "删除重复项", () => {
+    if (geo.merges.some(m => m.left <= area.right && m.right >= area.left && m.top <= area.bottom && m.bottom >= area.top)) {
+      status.textContent = "请先拆分区域内的合并单元格";
+    } else {
+      const header = area.top + 1 === geo.filterHeaderRow;
+      const plan = duplicatePlan(entries, sheet, geo, area, columns, header, value);
+      if (plan.removed) {
+        apply(plan.cells());
+        dialog.close();
+        return;
+      }
+      status.textContent = "所选区域没有重复项";
     }
-    refresh();
-  }
-  updateKeys();
+    status.hidden = false;
+  });
   dialog.onclose = () => dialog.remove();
   root.append(dialog);
   dialog.showModal();

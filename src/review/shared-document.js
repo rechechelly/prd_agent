@@ -1,5 +1,5 @@
 import { buildTableGrid } from "../../shared/table-grid.mjs";
-import { floatingToolbar, placeToolbar } from "../editor/floating-toolbar";
+import { floatingToolbar, placeTableToolbar } from "../editor/floating-toolbar";
 import { downloadCellRange } from "../editor/table-csv";
 import { icon } from "../icons";
 
@@ -49,6 +49,7 @@ export function bindSharedDocument(frame, title, openImage, notice) {
   doc.head.append(style);
   const bar = floatingToolbar("单元格工具");
   bar.classList.add("sharedCellTools");
+  frame.after(bar);
   let table, grid, anchor, rect, drag, selection = new Set();
   function clear() {
     for (const cell of selection) cell.removeAttribute("data-xuye-selected");
@@ -68,7 +69,7 @@ export function bindSharedDocument(frame, title, openImage, notice) {
     const bounds = {top:Math.max(0,f.top), bottom:Math.min(innerHeight,f.bottom), left:Math.max(0,f.left), right:Math.min(innerWidth,f.right)};
     bounds.width = bounds.right - bounds.left;
     if (t.width && left < bounds.right && right > bounds.left)
-      placeToolbar(bar, {top,bottom,left,right,height:bottom-top}, bounds, true);
+      placeTableToolbar(bar, {top,bottom,left,right}, bounds);
     else bar.hidden = true;
   }
   function select(range) {

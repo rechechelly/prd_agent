@@ -111,6 +111,7 @@ export function installSourceEditor({ completion, onEdit, quote }) {
   });
   refreshToolbar = installSourceToolbar(view, viewport, quote);
   return {
+    view,
     set(value, reset = false) {
       if (!reset && source === value) return;
       completion.clear();

@@ -13,6 +13,17 @@ export function fillExtent(source, point) {
   return { area: { ...source, left, right }, direction: "right" };
 }
 
+export function adjacentFillEnd(sheet, area, geo) {
+  if (!area.left) return;
+  let bottom = area.bottom;
+  for (let r = bottom + 1; r <= geo.lastRow; r++) {
+    const cell = sheet.cells[address(r, area.left - 1)];
+    if (!cell?.formula && (cell?.value == null || cell.value === "")) break;
+    if (!geo.hiddenRows.has(r) && geo.rank(r) != null) bottom = r;
+  }
+  if (bottom > area.bottom) return { row:bottom, column:area.right };
+}
+
 export function fillCells(sheet, source, geo, direction, dest) {
   const bounds = dest ? fillExtent(source, dest) : { area: source, direction };
   const area = bounds.area,

@@ -8,7 +8,8 @@ const gutter = 48,
 export function createGrid(el, events, readOnly) {
   const stage = document.createElement("div"),
     layer = document.createElement("div"),
-    edit = document.createElement("input");
+    edit = document.createElement("input"),
+    handle = document.createElement("div");
   stage.className = "ss-stage";
   layer.className = "ss-layer";
   edit.className = "ss-editor";
@@ -21,7 +22,14 @@ export function createGrid(el, events, readOnly) {
   el.setAttribute("aria-description", "按住 Ctrl 或 Command 可追加不相邻的选区");
   el.setAttribute("aria-label", "工作表网格");
   el.setAttribute("aria-readonly", String(readOnly));
+  handle.className = "ss-handle";
+  handle.dataset.fill = "";
+  handle.title = "拖动填充，或双击按左列向下填充";
+  handle.textContent = "+";
+  handle.hidden = true;
+  handle.ondblclick = e => { e.preventDefault(); events.autoFill(); };
   stage.append(layer, edit);
+  if (!readOnly) stage.append(handle);
   el.append(stage);
   let view,
     h,
@@ -85,7 +93,7 @@ export function createGrid(el, events, readOnly) {
         style = sheet.cells[key]?.style;
       const cell = rectBox("ss-cell", display(key), column, endColumn, topRank, endRank);
       cell.dataset.cell = key;
-      if (row === 0 && sheet.cells[key] && !editing && !references.length) {
+      if (row + 1 === geo.filterHeaderRow && !editing && !references.length) {
         const filter = document.createElement("button");
         filter.type = "button";
         filter.dataset.filterColumn = column;
@@ -178,6 +186,7 @@ export function createGrid(el, events, readOnly) {
       if (top != null && bottom != null)
         rectBox("ss-outline ss-fill-preview", "", preview.left, preview.right, top, bottom);
     }
+    handle.hidden = true;
     for (const [i, rect] of view.areas.entries()) {
       const topRank = geo.rank(rect.top),
         bottomRank = geo.rank(rect.bottom);
@@ -186,13 +195,12 @@ export function createGrid(el, events, readOnly) {
       const bottom = rect.axis === "column" ? rowCount - 1 : bottomRank;
       const active = i === view.areas.length - 1;
       rectBox(active ? "ss-outline" : "ss-outline ss-secondary", "", rect.left, right, topRank, bottom);
-      if (!readOnly && !rect.axis && view.areas.length === 1) {
+      if (!readOnly && !editing && !references.length && !rect.axis && view.areas.length === 1) {
         const x = horizontal.span(right, right),
           y = vertical.span(bottom, bottom);
         if (x.clip >= x.size || y.clip >= y.size) continue;
-        const handle = box("ss-handle", "", gutter + x.from + x.size - 5, heading + y.from + y.size - 5, 8, 8);
-        handle.dataset.fill = "";
-        handle.title = "拖动填充";
+        place(handle, gutter + x.from + x.size - 6, heading + y.from + y.size - 6, 12, 12);
+        handle.hidden = false;
       }
     }
     for (const ref of references) {
@@ -205,6 +213,7 @@ export function createGrid(el, events, readOnly) {
     }
     el.setAttribute("aria-activedescendant", view.uid + "-" + address(a.row, a.column));
     layer.replaceChildren(nodes);
+    events.positionTools();
     if (editing) {
       const rank = geo.rank(editing.row);
       if (rank != null) {
@@ -286,7 +295,7 @@ export function createGrid(el, events, readOnly) {
       const add = e.ctrlKey || e.metaKey;
       const keep = add ? view.areas : e.shiftKey ? view.areas.slice(0, -1) : [];
       if (target.hasAttribute("data-fill")) {
-        drag = { kind: "fill", start: p };
+        drag = { kind: "fill", x:e.clientX, y:e.clientY };
       } else if (target.hasAttribute("data-row")) {
         drag = { kind: "row", start: e.shiftKey && !add ? view.a : p, keep };
         events.axis("row", drag.start.row, p.row, keep);
@@ -310,7 +319,7 @@ export function createGrid(el, events, readOnly) {
         drag = { kind: "cells", start: e.shiftKey && !add ? view.a : p, keep };
         events.select(drag.start, p, undefined, keep);
       }
-      el.setPointerCapture(e.pointerId);
+      (drag.kind === "fill" ? handle : el).setPointerCapture(e.pointerId);
     },
     { signal },
   );
@@ -318,6 +327,7 @@ export function createGrid(el, events, readOnly) {
     "pointermove",
     (e) => {
       if (!drag) return;
+      if (drag.kind === "fill" && !drag.to && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
       const rect = el.getBoundingClientRect();
       if (e.clientY > rect.bottom - 12) el.scrollTop += 20;
       if (e.clientY < rect.top + heading) el.scrollTop -= 20;
@@ -344,7 +354,10 @@ export function createGrid(el, events, readOnly) {
         lastCell = { address: address(drag.start.row, drag.start.column), time: e.timeStamp };
       if (drag?.kind === "fill") { if (drag.to) events.fillTo(drag.to); draw(); }
       if (drag?.kind === "reference") events.endReference();
-      else if (drag && drag.kind !== "fill") events.showTools({ x: e.clientX, y: e.clientY });
+      else if (drag && drag.kind !== "fill") {
+        events.showTools();
+        draw();
+      }
       drag = null;
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
     },
@@ -365,6 +378,7 @@ export function createGrid(el, events, readOnly) {
     editing = null;
     edit.hidden = true;
     if (save) events.commit(pos, edit.value);
+    else events.cancelEdit();
   }
   edit.addEventListener("blur", () => finish(true), { signal });
   edit.addEventListener(
@@ -397,6 +411,7 @@ export function createGrid(el, events, readOnly) {
       el.scrollTop = h.offset(row + 1) - el.clientHeight + heading;
   }
   return {
+    finish,
     resetClick() {
       lastCell = null;
     },

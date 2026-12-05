@@ -1,4 +1,5 @@
 import { control } from "./toolbar";
+import { placeTableToolbar } from "../../editor/floating-toolbar";
 import { rangeLabel } from "./ranges";
 
 export function selectionToolbar(root, actions) {
@@ -7,8 +8,9 @@ export function selectionToolbar(root, actions) {
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "选区工具");
   bar.hidden = true;
-  root.append(bar);
-  function show(point, axis, area, canMerge, canUnmerge, canRestore) {
+  const grid = root.querySelector(".ss-grid");
+  grid.after(bar);
+  function show(axis, area, canMerge, canUnmerge, canRestore) {
     bar.replaceChildren();
     bar.hidden = false;
     if (axis) {
@@ -37,20 +39,7 @@ export function selectionToolbar(root, actions) {
       control(bar, canUnmerge ? "取消合并" : "合并单元格", actions.merge).disabled = !(canMerge || canUnmerge);
     }
     if (actions.ask) control(bar, "问 Agent", actions.ask);
-    const format = document.createElement("select");
-    format.setAttribute("aria-label", "单元格格式");
-    for (const [id, label] of [
-      ["", "格式"],
-      ["general", "常规"],
-      ["number", "数值"],
-      ["currency", "货币"],
-      ["percent", "百分比"],
-    ])
-      format.add(new Option(label, id));
-    format.onchange = () => {
-      if (format.value) actions.style({ format: format.value, numberFormat: "" });
-    };
-    bar.append(format);
+    control(bar, "单元格格式", actions.format, null, "格式");
     control(bar, "复制", actions.copy, "copy");
     const paste = document.createElement("select");
     paste.setAttribute("aria-label", "选择粘贴方式");
@@ -68,14 +57,22 @@ export function selectionToolbar(root, actions) {
     bar.append(paste);
     control(bar, "清空内容", actions.clear);
     bar.title = rangeLabel(area);
-    const bounds = root.getBoundingClientRect();
-    const left = Math.max(4, Math.min(point.x - bounds.left, bounds.width - bar.offsetWidth - 4));
-    const top = point.y - bounds.top - bar.offsetHeight - 14;
-    bar.style.left = left + "px";
-    bar.style.top = Math.max(2, top) + "px";
+  }
+  function position() {
+    if (bar.hidden) return;
+    const bounds = grid.getBoundingClientRect();
+    let rect;
+    for (const cell of grid.querySelectorAll('.ss-cell[aria-selected="true"]')) {
+      const r = cell.getBoundingClientRect();
+      if (r.bottom <= bounds.top || r.top >= bounds.bottom || r.right <= bounds.left || r.left >= bounds.right) continue;
+      rect = rect ? { left: Math.min(rect.left, r.left), top: Math.min(rect.top, r.top),
+        right: Math.max(rect.right, r.right), bottom: Math.max(rect.bottom, r.bottom) } : r;
+    }
+    placeTableToolbar(bar, rect, bounds);
   }
   return {
     show,
+    position,
     hide: () => {
       bar.hidden = true;
     },

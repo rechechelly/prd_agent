@@ -6,13 +6,14 @@ import { installAlignmentMenu } from "./cell-alignment";
 import { fillableRange, fillDocumentCells } from "./table-fill";
 import { downloadCellRange } from "./table-csv";
 import { cellMarkRanges } from "./selection-marks";
-import { floatingToolbar, placeToolbar } from "./floating-toolbar";
+import { floatingToolbar, placeTableToolbar } from "./floating-toolbar";
 import { installMarkControls, watchToolbar } from "./text-toolbar";
 
 export function installCellToolbar(editor, button, quote, getFile) {
   const bar = floatingToolbar("单元格工具");
   bar.classList.add("cellToolbar");
   const root = editor.view.dom;
+  document.getElementById("editorFooter").before(bar);
   const merge = button("合并单元格", "合并", () => editor.chain().focus().mergeCells().run());
   const split = button("取消合并单元格", "拆分", () => editor.chain().focus().splitCell().run());
   const fillDown = button("向下填充（以选区首行为准）", "向下填充", () => fillDocumentCells(editor, true));
@@ -74,7 +75,7 @@ export function installCellToolbar(editor, button, quote, getFile) {
     merge.disabled = !editor.can().mergeCells();
     split.disabled = !editor.can().splitCell();
     if (left >= right || b.bottom <= bounds.top || a.top >= bounds.bottom) bar.hidden = true;
-    else placeToolbar(bar, {top, bottom:b.bottom, left, right, height:b.bottom - top}, bounds, true);
+    else placeTableToolbar(bar, {top, bottom:b.bottom, left, right}, bounds);
     refreshAlign(rect, offsets);
     refreshMarks();
   }

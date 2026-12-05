@@ -114,7 +114,7 @@ function measureSheet(sheet, value) {
   };
 }
 
-export function sheetGeometry(sheet, value, filters, display) {
+export function sheetGeometry(sheet, value, filters, display, filterHeaderRow) {
   let base = layoutCache.get(sheet);
   if (!base || base.value !== value) {
     base = { ...measureSheet(sheet, value), value };
@@ -122,13 +122,18 @@ export function sheetGeometry(sheet, value, filters, display) {
   }
   const { dataRows, lastRow, lastCol, merges, hiddenRows, hiddenCols, rowHeights } = base;
   const accepts = rowFilter(sheet, filters, value, display);
-  const visible = Object.keys(filters).length
-    ? dataRows.filter((row) => !hiddenRows.has(row) && (!row || accepts(row)))
-    : null;
+  const visible = Object.keys(filters).length ? [] : null;
+  if (visible) {
+    for (let row = 0; row < filterHeaderRow; row++) if (!hiddenRows.has(row)) visible.push(row);
+    for (const row of dataRows)
+      if (row >= filterHeaderRow && !hiddenRows.has(row) && accepts(row)) visible.push(row);
+  }
   if (visible && !visible.length) visible.push(visibleIndex(0, 1, hiddenRows, ROWS));
-  const ranks = visible && new Map(visible.map((row, i) => [row, i]));
+  const ranks = visible && new Map();
+  visible?.forEach((row, i) => ranks.set(row, i));
   return {
     visible,
+    filterHeaderRow,
     hiddenRows,
     hiddenCols,
     dataRows,

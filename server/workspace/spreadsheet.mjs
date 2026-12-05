@@ -61,7 +61,7 @@ export const workbookCellStyle = obj({
   align: opt(oneOf(["left", "center", "right"])),
   color: opt(str({maxLength:255})),
   background: opt(str({maxLength:255})),
-  format: opt(oneOf(["general", "number", "currency", "percent"])),
+  format: opt(oneOf(["general", "number", "currency", "accounting", "date", "time", "percent", "fraction", "scientific", "text", "special", "custom"])),
   numberFormat: opt(str({maxLength:255})),
 });
 const entry = { value: opt(value), formula: opt(str({ pattern: "^=" })), style: opt(nullable(workbookCellStyle)) };

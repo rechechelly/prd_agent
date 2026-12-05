@@ -15,7 +15,7 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     colors = new Set();
   const priorValues = new Set();
   for (const r of geo.dataRows) {
-    if (!r || geo.hiddenRows.has(r) || !accepts(r)) continue;
+    if (r < geo.filterHeaderRow || geo.hiddenRows.has(r) || !accepts(r)) continue;
     const key = name + (r + 1),
       text = display(key);
     if (stored != null && typeof stored !== "object" && String(value(sheet.id, key)) === String(stored))

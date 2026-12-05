@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import SSF from "ssf";
 import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "../../../shared/workbook.mjs";
 import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
 import { fromExcelFormula, toExcelFormula } from "../../../shared/excel-formula-syntax.mjs";
@@ -28,7 +29,9 @@ function sheetStyle(native) {
   const format = native?.numFmt;
   if (format && format !== "General") {
     style.numberFormat = format;
-    if (format.includes("%")) style.format = "percent";
+    if (SSF.is_date(format)) style.format = /[yd]/i.test(format) ? "date" : "time";
+    else if (format === "@") style.format = "text";
+    else if (format.includes("%")) style.format = "percent";
     else if (/[¥￥€£$]/.test(format)) style.format = "currency";
     else if (/[#0]/.test(format)) style.format = "number";
   }

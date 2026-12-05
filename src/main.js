@@ -7,6 +7,8 @@ import { queueState, syncQueue, renderQueue } from "./chat/chat-queue";
 import { readTurns, findTurn, tracePanel } from "./chat/chat-trace";
 import { boardType, onlineFileTypes } from "../shared/workspace-files.mjs";
 import { markdownInsertion } from "./editor/completion-range";
+import { editorSearch } from "./editor/text-search";
+import { searchShortcut } from "./editor/find-replace";
 import { installSourceEditor } from "./workspace/source-editor";
 import { emptyHtml, sourceEdits } from "./workspace/html-source";
 import { installSheetImport, spreadsheetPage } from "./workspace/spreadsheet/page";
@@ -225,10 +227,12 @@ function renderQuotes() {
 }
 const editPlans = new WeakMap();
 let visibleProposal, sourceEditor;
+let docSearch, htmlSearch;
 let rawMode = false;
 function setHtmlMode(raw) {
   hideSuggestion();
   rawMode = raw;
+  if (!raw) htmlSearch?.close();
   if (raw) previewOriginal = false;
   reviewDraft();
 }
@@ -236,13 +240,14 @@ function updateHtmlView(sourceDiff, renderSource = doc.html) {
   $("renderMode").setAttribute("aria-pressed", String(!rawMode));
   $("sourceMode").setAttribute("aria-pressed", String(rawMode));
   const frame = $("resultFrame");
+  const previewHTML = renderSource + '<script>addEventListener("keydown",e=>{if(e.isTrusted&&!e.isComposing&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&/^[fg]$/i.test(e.key)){e.preventDefault();parent.postMessage({fileSearch:e.key.toLowerCase()},"*")}},true)</script>';
   if (
     !rawMode &&
-    (frame.hidden || frame.getAttribute("srcdoc") !== renderSource)
+    (frame.hidden || frame.getAttribute("srcdoc") !== previewHTML)
   ) {
     const fresh = frame.cloneNode(false);
     fresh.hidden = false;
-    fresh.srcdoc = renderSource;
+    fresh.srcdoc = previewHTML;
     frame.replaceWith(fresh);
   } else frame.hidden = rawMode;
   $("htmlSourceEditor").hidden = !rawMode || sourceDiff;
@@ -269,7 +274,7 @@ function reviewDraft(focusIndex) {
     (pending.reviewCurrent ?? pending.base) !== target.html;
   if (visibleProposal !== pending) previewOriginal = false;
   const inline = !!pending && !stale && !previewOriginal;
-  if (inline) hideSuggestion();
+  if (inline) { hideSuggestion(); (isHtml ? htmlSearch : docSearch)?.close(); }
   if (!isHtml) {
     preview.hidden = !inline;
     $("editor").hidden = inline;
@@ -546,6 +551,8 @@ function header() {
     (editor?.getText().replace(/\s/g, "").length || 0) + " 字";
 }
 function show(p) {
+  docSearch?.close();
+  htmlSearch?.close();
   hideSuggestion();
   stopReview();
   if (page === "boardPage" && p !== page) {
@@ -1686,6 +1693,33 @@ async function setup() {
       if (selectedSession(doc)?.messages.some(m => typeof m.proposed === "string" && !m.resolved))
         reviewDraft();
     },
+  });
+  docSearch = editorSearch($("workRail"), editor.view);
+  htmlSearch = editorSearch($("resultRail"), sourceEditor.view);
+  function openSearch(mode) {
+    if (page === "result" && doc?.type === "交互 HTML") {
+      if (!rawMode) setHtmlMode(true);
+      if (!$("htmlSourceEditor").hidden) htmlSearch.open(mode);
+    } else if (page === "work" && !$("editor").hidden) docSearch.open(mode);
+  }
+  for (const rail of [$("workRail"), $("htmlModes")]) {
+    for (const [mode,label] of [["find","查找"],["replace","替换"]]) {
+      const button = document.createElement("button");
+      button.type = "button"; button.textContent = label;
+      button.onclick = () => openSearch(mode);
+      rail.append(button);
+    }
+  }
+  document.addEventListener("keydown", e => {
+    const mode = searchShortcut(e);
+    if (!mode || doc?.type !== (page === "work" ? "文档" : page === "result" ? "交互 HTML" : null) ||
+        e.target.closest("#agent, #sidebar, dialog, .prd-discussion")) return;
+    e.preventDefault();
+    openSearch(mode);
+  });
+  window.addEventListener("message", e => {
+    if (page === "result" && !rawMode && e.source === $("resultFrame").contentWindow && ["f","g"].includes(e.data?.fileSearch))
+      openSearch(e.data.fileSearch === "f" ? "find" : "replace");
   });
   $("renderMode").onclick = () => setHtmlMode(false);
   $("sourceMode").onclick = () => setHtmlMode(true);

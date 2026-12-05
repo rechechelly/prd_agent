@@ -282,3 +282,4 @@
 .tableCorner button { padding:3px; border:1px solid #dadde5; border-radius:5px; background:white; color:#727689; }
 .tableCorner button:hover { color:#504197; background:#eeeafa; }
 .tableCorner .wholeTableDelete:hover { color:#b5364b; background:#fff3f3; }
+.cellToolbar.tableToolsDocked { position:static; flex:none; align-self:center; width:max-content; }

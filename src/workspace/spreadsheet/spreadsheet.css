@@ -260,6 +260,7 @@
   background: var(--ss-active);
   border: 1px solid white;
   cursor: crosshair;
+  color:white; font:bold 10px/10px system-ui; text-align:center; user-select:none;
 }
 .sheet-editor .ss-editor {
   z-index: 6;
@@ -409,13 +410,26 @@
 .ss-filter-values input { accent-color:var(--ss-active); }
 .ss-filter-panel > div:last-child { justify-content:flex-end; }
 .ss-filter-panel > div:last-child button:last-child { color:white; background:var(--ss-active); }
-.ss-dedup { border:1px solid var(--ss-edge); border-radius:10px; padding:18px; width:min(400px,90vw); color:var(--ss-ink); }
+.ss-dedup { border:1px solid var(--ss-edge); border-radius:10px; padding:18px; width:min(300px,90vw); color:var(--ss-ink); }
 .ss-dedup::backdrop { background:#25233244; }
 .ss-dedup h3 { margin:0 0 12px; font-size:16px; }
-.ss-dedup fieldset { border:1px solid var(--ss-edge); border-radius:5px; margin:8px 0; max-height:25vh; overflow:auto; }
-.ss-dedup label { display:flex; align-items:center; gap:6px; padding:2px 0; }
+.ss-dedup fieldset { border:0; padding:0; margin:8px 0 16px; }
+.ss-dedup label { display:flex; align-items:center; gap:8px; padding:3px 0; margin:0; }
+.ss-dedup input[type=radio] { width:16px; height:16px; padding:0; margin:0; accent-color:var(--ss-active); }
 .ss-dedup output { display:block; margin:10px 0; }
 .ss-dedup > div:last-child { display:flex; justify-content:flex-end; gap:8px; }
 .ss-dedup > div:last-child button:last-child { color:white; background:var(--ss-active); }
 
 .ss-filter-panel { left:var(--filter-left, 4px); right:auto; top:var(--filter-top, 61px); }
+.ss-selection-tools { position:fixed; width:max-content; }
+.ss-selection-tools.tableToolsDocked { position:static; flex:none; align-self:center; }
+.ss-formula-actions { display:none; align-items:center; gap:1px; padding-inline:3px; }
+.sheet-editor:has(.ss-editor:focus, .ss-formula label input:focus) .ss-formula-actions { display:flex; }
+.ss-formula-actions button { min-width:26px; font:18px/1 system-ui; }
+.ss-format-dialog { width:min(350px,92vw); padding:18px; border:1px solid var(--ss-edge); border-radius:10px; color:var(--ss-ink); }
+.ss-format-dialog::backdrop { background:#25233244; }
+.ss-format-dialog h3 { margin:0 0 12px; }
+.ss-format-dialog label { display:grid; grid-template-columns:6em minmax(0,1fr); align-items:center; gap:8px; margin:8px 0; }
+.ss-format-dialog :is(select,input,output) { min-width:0; width:100%; padding:5px; }
+.ss-format-dialog output { min-height:2em; overflow-wrap:anywhere; background:var(--ss-tint); }
+.ss-format-dialog footer { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }

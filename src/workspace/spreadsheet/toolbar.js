@@ -192,38 +192,7 @@ export function makeToolbar(el, actions, readOnly) {
     b.append(caption);
     return b;
   }
-  if (!readOnly) {
-    command(
-      "填充",
-      "fillCells",
-      [
-        ["down", "向下填充"],
-        ["right", "向右填充"],
-      ],
-      actions.fill,
-    );
-    command(
-      "求和",
-      "sum",
-      [
-        ["SUM", "求和"],
-        ["AVERAGE", "平均值"],
-        ["COUNT", "计数"],
-        ["MAX", "最大值"],
-        ["MIN", "最小值"],
-      ],
-      actions.summary,
-    );
-    command(
-      "排序",
-      "sort",
-      [
-        ["asc", "按当前列升序"],
-        ["desc", "按当前列降序"],
-      ],
-      actions.sort,
-    );
-  }
+  if (!readOnly) button("单元格格式", "table", actions.format);
   const filter = button("筛选", "filter", actions.filter);
   if (!readOnly)
     command(
@@ -238,7 +207,8 @@ export function makeToolbar(el, actions, readOnly) {
       actions.freeze,
     );
   if (!readOnly) button("删除重复项", "dedup", actions.deduplicate);
-  button("查找", "search", actions.find);
+  button("查找", "search", () => actions.find("find"));
+  if (!readOnly) button("替换", "replace", () => actions.find("replace"));
   return (style, filtered) => {
     for (const sync of refresh) sync(style);
     filter.setAttribute("aria-pressed", String(filtered));

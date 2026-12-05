@@ -1,6 +1,5 @@
 import {
   applyWorkbookOperations,
-  cellFromText,
   cellText,
   createWorkbook,
   workbookValues,
@@ -16,12 +15,16 @@ import {
   visibleIndex,
 } from "./geometry";
 import { readClipboard, writeClipboard, copyToSystem, pasteFromSystem, pasteSelection } from "./clipboard";
-import { formatValue } from "./cell-format";
+import { formatDialog } from "./format-dialog";
+import { formatValue, formattedCellInput } from "./cell-format";
 import { clipboardAxes, rangeLabel, selectedChanges, selectionStats } from "./ranges";
 import { deduplicate } from "./deduplicate";
-import { sortedCells, summaryCells, showFind } from "./data-actions";
+import { fileSearch, searchShortcut } from "../../editor/find-replace";
+import { sheetReplacements, sheetSearchMatches } from "./sheet-search";
+import { sortedCells } from "./data-actions";
+import { filterHeaderRow } from "../../../shared/workbook-filters.mjs";
 import { filterMenu } from "./filter";
-import { fillCells } from "./fill";
+import { adjacentFillEnd, fillCells } from "./fill";
 import { createGrid } from "./grid";
 import { sheetCompletion } from "./completion";
 import { control, makeToolbar } from "./toolbar";
@@ -66,7 +69,8 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     lastCopy,
     statsTimer;
   let previewFilters, cancelFilter;
-  const filters = () => previewFilters || localFilters.get(sheet.id) || sheet.filters || {};
+  const filterSettings = () => localFilters.get(sheet.id) || sheet;
+  const filters = () => previewFilters || filterSettings().filters || {};
   formula.readOnly = readOnly;
   posBox.setAttribute("aria-description", "输入 A1:B4，多个区域用逗号分隔");
   function warn(error) {
@@ -101,7 +105,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   }
   function calculate(reuse = false) {
     if (!reuse) value = workbookValues(book);
-    geo = sheetGeometry(sheet, value, filters(), display);
+    geo = sheetGeometry(sheet, value, filters(), display, filterHeaderRow(filterSettings()));
     const row = geo.rank(a.row) == null ? geo.physical(0) : a.row;
     const end = geo.rank(b.row) == null ? row : b.row;
     secondary = secondary.filter((area) => geo.rank(area.top) != null && geo.rank(area.bottom) != null);
@@ -146,7 +150,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     posBox.style.setProperty("--ss-ref-width", Math.min(33, Math.max(12, posBox.value.length + 3)) + "ch");
     if (document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
     formula.classList.toggle("ss-proposed-formula", !!proposals?.has(key));
-    toolbar(current?.style || {}, Object.keys(filters()).length > 0);
+    toolbar(current?.style || {}, !!geo.filterHeaderRow);
     if (announce) {
       onSelection?.(selection());
       clearTimeout(statsTimer);
@@ -213,7 +217,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   function commit(p, raw) {
     const key = address(p.row, p.column);
     if (cellText(sheet.cells[key]) === raw) return;
-    set([{ address: key, ...cellFromText(raw) }]);
+    set([{ address: key, ...formattedCellInput(raw, sheet.cells[key]?.style, book.date1904) }]);
     completion?.schedule();
   }
   function adjust(dr, dc, extend = false) {
@@ -238,6 +242,11 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     if (!source.length) return;
     (back ? redo : undo).push(book);
     apply(source.pop(), false);
+  }
+  function openFormat() {
+    const key = address(a.row, a.column);
+    floating.hide();
+    formatDialog(root, sheet.cells[key]?.style, value(sheet.id, key), !!book.date1904, applyStyle);
   }
   function applyStyle(style) {
     attempt(() => set(selectedChanges(geo, areas(), () => ({ style }))));
@@ -271,29 +280,26 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     grid.edit(a, start, true);
     formula.value = start;
   }
-  function find() {
+  const search = fileSearch(root.querySelector(".ss-formula"), {
+    matches: (pattern, editing) => sheetSearchMatches(sheet, geo, display, pattern, editing),
+    reveal: ({pos}) => select(pos, pos, pos),
+    replace: (hits, text) => apply(applyWorkbookOperations(book, [{
+      op: "set_cells", sheet:sheet.id, cells:sheetReplacements(sheet, hits, text),
+    }])),
+    focus: () => gridEl.focus({preventScroll:true}),
+  });
+  function find(mode) {
     cancelFilter?.();
-    showFind(
-      menu,
-      (query) =>
-        Object.keys(sheet.cells)
-          .filter((key) => {
-            const p = readAddress(key);
-            return (
-              geo.rank(p.row) != null &&
-              !geo.hiddenRows.has(p.row) &&
-              !geo.hiddenCols.has(p.column) &&
-              [display(key), sheet.cells[key].formula].some((text) => text?.toLowerCase().includes(query))
-            );
-          })
-          .sort((x, y) => {
-            const a = readAddress(x),
-              b = readAddress(y);
-            return a.row - b.row || a.column - b.column;
-          }),
-      (p) => select(p, p, p),
-    );
+    floating.hide();
+    search.open(mode);
   }
+  root.addEventListener("keydown", e => {
+    const mode = searchShortcut(e);
+    if (!mode || (readOnly && mode === "replace") || root.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    find(mode);
+  }, true);
   function merge(mode) {
     if (axis || areas().length !== 1) return warn("合并或拆分时请选择一个连续的单元格区域");
     const area = selectionBounds(a, b),
@@ -303,14 +309,19 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     attempt(() => apply(mergeSelection(book, sheet, area, geo.merges)));
     floating.hide();
   }
-  function sortRows(direction, column = a.column, area = selectionBounds(a, b)) {
-    if (areas().length !== 1) return warn("请选择一个连续区域进行排序");
-    attempt(() => {
-      const cells = sortedCells(sheet, geo, area, column, direction, value);
-      apply(replaceSheet(book, sheet, { cells }));
-    });
+  function setFilters(header, rules) {
+    const settings = { filterHeaderRow: header || undefined, filters: rules };
+    if (readOnly) {
+      localFilters.set(sheet.id, settings);
+      calculate(true);
+      redraw(null, true);
+    } else apply(replaceSheet(book, sheet, settings));
   }
-  function showFilter(column = a.column) {
+  function toggleFilter() {
+    cancelFilter?.();
+    setFilters(geo.filterHeaderRow ? 0 : Math.min(a.row, b.row) + 1, {});
+  }
+  function showFilter(column) {
     cancelFilter?.();
     floating.hide();
     const baseline = filters(),
@@ -325,16 +336,18 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
         cancelFilter = previewFilters = undefined;
         menu.onkeydown = null;
         ({ a, b, axis, secondary } = selected);
-        if (next && !readOnly && JSON.stringify(next) !== JSON.stringify(baseline))
-          apply(replaceSheet(book, sheet, { filters: next }));
+        if (next && JSON.stringify(next) !== JSON.stringify(baseline))
+          setFilters(geo.filterHeaderRow, next);
         else {
-          if (next && readOnly) localFilters.set(sheet.id, next);
           calculate(true);
           redraw(null, true);
         }
         gridEl.focus({ preventScroll: true });
       },
-      sort: !readOnly && ((direction) => sortRows(direction, column, { top: 0, bottom: 0 })),
+      sort: !readOnly && (direction => attempt(() => {
+        const cells = sortedCells(sheet, geo, column, direction, value);
+        apply(replaceSheet(book, sheet, { cells }));
+      })),
     });
     const anchor = gridEl.querySelector('[data-filter-column="' + column + '"]') || bar;
     const bounds = root.getBoundingClientRect(),
@@ -351,6 +364,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   function switchSheet(id) {
     if (sheet.id === id) return;
     cancelFilter?.();
+    search.close();
     completion?.clear();
     floating.hide();
     selections.set(sheet.id, { a, b, secondary, axis });
@@ -454,7 +468,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
         floating.hide();
         onAskAgent(selection());
       }),
-    style: applyStyle,
+    format: openFormat,
     structure,
     merge: () => merge(),
     visibility(unhide) {
@@ -480,12 +494,11 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     },
     clear: clearCells,
   });
-  function showTools(point) {
+  function showTools() {
     if (readOnly) return;
     const area = selectionBounds(a, b),
       single = areas().length === 1;
     floating.show(
-      point,
       single ? axis : undefined,
       area,
       single && !axis && (area.top !== area.bottom || area.left !== area.right),
@@ -500,17 +513,23 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       select,
       edit,
       commit,
+      cancelEdit: () => redraw(),
       move: adjust,
       completionKey: (event) => completion?.keydown(event),
       selectAll: () => select({ row: 0, column: 0 }, { row: geo.lastRow, column: geo.lastCol }),
       axis: selectAxis,
       hideTools: floating.hide,
       showTools,
+      positionTools: floating.position,
       filter: showFilter,
       beginReference: (p) => assist && assist.begin(p),
       moveReference: (p) => assist.move(p),
       endReference: () => assist.end(),
       fillTo: (dest) => attempt(() => fill(null, dest)),
+      autoFill() {
+        const dest = adjacentFillEnd(sheet, selectionBounds(a, b), geo);
+        if (dest) attempt(() => fill(null, dest));
+      },
     },
     readOnly,
   );
@@ -519,6 +538,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     {
       merge,
       find,
+      format: openFormat,
       deduplicate() {
         if (areas().length !== 1) return warn("请选择一个连续区域进行去重");
         cancelFilter?.();
@@ -550,11 +570,6 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
           ),
         );
       },
-      summary(fn) {
-        if (axis || areas().length !== 1) return warn("请选择连续的数据区域或空白结果格");
-        attempt(() => set(summaryCells(sheet, selectionBounds(a, b), fn)));
-      },
-      sort: sortRows,
       freeze(mode) {
         const freeze =
           mode === "none"
@@ -567,8 +582,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       },
       toggle: (key) => applyStyle({ [key]: !sheet.cells[address(a.row, a.column)]?.style?.[key] }),
       style: applyStyle,
-      fill: (dir) => attempt(() => fill(dir)),
-      filter: () => showFilter(),
+      filter: toggleFilter,
     },
     readOnly,
   );
@@ -582,15 +596,30 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       redraw();
     }
   };
+  function finishFormula(save) {
+    if (document.activeElement === formula) {
+      if (!save) formula.value = cellText(sheet.cells[address(a.row, a.column)]);
+    } else grid.finish(save);
+    gridEl.focus({ preventScroll: true });
+    redraw();
+  }
+  if (!readOnly) {
+    const buttons = document.createElement("div");
+    buttons.className = "ss-formula-actions";
+    formula.closest("label").before(buttons);
+    buttons.onpointerdown = (e) => e.preventDefault();
+    control(buttons, "取消编辑", () => finishFormula(false), null, "×");
+    control(buttons, "确认编辑", () => finishFormula(true), null, "✓");
+  }
   formula.onkeydown = (e) => {
     if (e.isComposing) return;
     if (e.key === "Escape") {
-      formula.value = cellText(sheet.cells[address(a.row, a.column)]);
-      gridEl.focus();
+      e.preventDefault();
+      finishFormula(false);
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      gridEl.focus();
+      finishFormula(true);
       adjust(1, 0);
     }
   };
@@ -653,11 +682,6 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       select(e.shiftKey ? a : p, p, p, e.shiftKey ? secondary : []);
       return;
     }
-    if (mod && key === "f") {
-      e.preventDefault();
-      find();
-      return;
-    }
     if (mod && key === "a") {
       e.preventDefault();
       select({ row: 0, column: 0 }, { row: geo.lastRow, column: geo.lastCol });
@@ -671,7 +695,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     }
     if (mod && e.shiftKey && key === "l") {
       e.preventDefault();
-      showFilter();
+      toggleFilter();
       return;
     }
     if (readOnly) return;

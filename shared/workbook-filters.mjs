@@ -1,5 +1,9 @@
 export const filterModes = ["contains", "equals", "starts", "ends"];
 
+export function filterHeaderRow(sheet) {
+  return sheet.filterHeaderRow ?? (Object.keys(sheet.filters || {}).length ? 1 : 0);
+}
+
 export function validFilter(rule) {
   if (["string", "number", "boolean"].includes(typeof rule)) return true;
   return (
