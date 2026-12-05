@@ -1,7 +1,7 @@
 import { parse, parseFragment, serializeOuter } from "parse5";
 import { cellAddress, cellIndices, tableId } from "../../shared/table-cells.mjs";
 import { maxTableSlots } from "../../shared/table-grid.mjs";
-import { describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
+import { documentTableCells, describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 
 const locationOptions = {sourceCodeLocationInfo:true};
@@ -93,6 +93,11 @@ function rangeCells(node, range) {
 function windowOf(map, offset, size) {
   if (!Number.isSafeInteger(offset) || offset < 0) throw Error("分页偏移须为非负整数");
   return [...map].slice(offset, offset + size);
+}
+
+export function queryDocumentSheet(html, table) {
+  const entry = required(documentIndex(html).tables, table, "表格");
+  return { id: "table", name: "table", cells: documentTableCells(tableEntries(tableGrid(entry.node))) };
 }
 
 export function readDocumentTables(html, {table,range,block_offset=0,table_offset=0} = {}) {

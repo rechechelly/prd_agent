@@ -18,7 +18,7 @@ export async function complete(p, messages, max_tokens = 100, signal, { tools } 
         max_tokens,
         ...(tools && { tools, tool_choice: "required", parallel_tool_calls: false }),
         ...(host === "api.deepseek.com"
-          ? { thinking: { type: "disabled" } }
+          ? { thinking: { type: "disabled" }, ...(tools && {temperature:0}) }
           : {}),
       }),
     });

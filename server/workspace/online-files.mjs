@@ -1,3 +1,4 @@
+import { readTableQuery } from "./table-query.mjs";
 import { documentContent, preserveDocumentTables } from "./document-format.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { boardType, onlineFileTypes, storedDocumentType } from "../../shared/workspace-files.mjs";
@@ -151,12 +152,17 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     if (selection !== undefined && (selection !== true || !scope || id !== scope.fileId || version !== undefined || file !== undefined))
       throw Error("补读选区须传本轮选区的 id 和 selection:true。读取整个文件请省略 selection。");
     const n = readTarget({ id, version, file });
+    if (query !== undefined) {
+      if ([selection,version,file,table_offset,block_offset,offset,limit].some(v => v !== undefined) || (view && !table))
+        throw Error("统计使用当前表的 id、sheet 或 table、range 和 query。");
+      const revision = contentVersion(n.type === "表格" ? JSON.stringify(n.workbook ?? createWorkbook()) : n.html || "");
+      return readTableQuery(n,{sheet,table,range},query,target,revision,maxChars);
+    }
     if (n.type === onlineFileTypes.spreadsheet) {
       if ([view, table, selection, table_offset, block_offset, offset, limit].some(v=>v!==undefined))
         throw Error("独立表格按文件 ID 读取工作表清单，按 sheet 和 range 读取单元格。");
-      return readWorkbook(n,sheet,range,contentVersion(JSON.stringify(n.workbook ?? createWorkbook())),maxChars,query);
+      return readWorkbook(n,sheet,range,contentVersion(JSON.stringify(n.workbook ?? createWorkbook())),maxChars);
     }
-    if (query !== undefined) throw Error("query 仅用于独立工作簿。文档内表格用 read_online_file 的 tables 视图。");
     if (sheet !== undefined) throw Error("sheet 参数仅用于独立表格文件");
     if (view === "tables" || (view === undefined && table !== undefined)) {
       if (selection || version !== undefined || storedDocumentType(n.type) !== "文档" || offset !== undefined || limit !== undefined)

@@ -375,7 +375,7 @@ export async function runAgent(
     )?.[1];
     if (named && !catalog.skills.has(named)) fault("未安装技能：" + named);
     const analysisSkill = catalog.skills.get("workbook-analysis");
-    const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced) &&
+    const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced || doc.type === "文档" && /<table\b/i.test(currentHtml)) &&
       /统计|汇总|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
     const selectedSkill = named || (isWorkbookAnalysis && !analysisSkill?.manual && analysisSkill?.name);
     let skillContext = "";

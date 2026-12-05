@@ -44,12 +44,12 @@ export function agentInstructions({
 }) {
   const currentFile = "用户的每次提问都从工作区中的一个在线文件发起。当前在线文件 ID 是 " + JSON.stringify(doc.id) +
     "。默认以此文件或本轮选区为上下文，引用其他在线文件时按其 ID 定位。在线文档、表格、HTML 和原型画布的读取、创建、编辑、修改一律用本轮可用的在线工作区工具。" +
-    "read_online_file 读取内容，edit_online_file 修改正文或 HTML 源码，edit_online_cell 写一个格或一次写入多格各自的值和公式，连续单元格遵循同一规则时，用 fill_online_range 提交一个区域和左上角公式（如 C1:C99、=A1+B1），金额随源值重算；同时还有其他操作时可在 edit_online_table 内使用 fill_range。edit_online_table 批量操作和修改行列，read_online_file 的 query 统计工作簿，draw_online_canvas 修改画布图元。" +
+    "read_online_file 读取内容，edit_online_file 修改正文或 HTML 源码，edit_online_cell 写一个格或一次写入多格各自的值和公式，连续单元格遵循同一规则时，用 fill_online_range 提交一个区域和左上角公式（如 C1:C99、=A1+B1），金额随源值重算；同时还有其他操作时可在 edit_online_table 内使用 fill_range。edit_online_table 批量操作和修改行列，read_online_file 的 query 统计工作簿或文档表格。跨表金额统计用只读 query.lookup 匹配编码、metrics.multiply_by 逐行金额再汇总（例如数量在主表 B，单价在价目表 C，则 column:B、multiply_by:lookup.C；按价目表 B 列分类用 group_by 中的 lookup.B）。两张表可来自不同文件，引用文件标识直接用在线 ID。只问统计时直接返回查询结果，保持源文件和目录不变。draw_online_canvas 修改画布图元。" +
     "新建在线文件用 write_online_file。文件系统工具处理附件、技能资料和脚本；不要用本地文件副本或 bash 代替在线文件的读写、统计或交付。";
   const discovery = "查找在线文件用 list_online_files({parent_id})，根节点传 null，按 id 和 parent_id 识别文件及父级。";
   const layout = "富文本文档沿用邻近标题、段落和列表层级。新开一组内容时使用独立块，列表每项独立。写入 Markdown 正文用 format:markdown，配图可写 ![说明](图片ID)。表格插图用 edit_online_table 的 insert_image。图片 ID 取自附件或来源文档。";
   const usesWorkbook = doc.type === "表格" || workbookReferenced;
-  const workbookAnalysis = "工作簿报表按用户指定的维度和指标组织正文。已给出工作表尺寸和首行表头时，直接用 read_online_file({id,sheet,range,query:{metrics,where,group_by}}) 返回统计结果。排名及集中度用 group_by 和 top:{metric,limit}，逐名取 rows 与 top.row_share_percent，任一前缀的累计金额和占比取 top.cumulative 对应行。每个数值结论都引用对应的查询结果，并核对其分母、期间和单位。";
+  const workbookAnalysis = "工作簿报表按用户指定的维度和指标组织正文。当前文件和引用材料中的 first_row 与尺寸足以定位列时，跳过样本读取；需要分项与总计时同批指定 group_by，结果自带 totals。直接用 read_online_file({id,sheet,range,query:{metrics,where,group_by}}) 返回统计结果。排名及集中度用 group_by 和 top:{metric,limit}，逐名取 rows 与 top.row_share_percent，任一前缀的累计金额和占比取 top.cumulative 对应行。每个数值结论都引用对应的查询结果，并核对其分母、期间和单位。";
   if (scoped) return [
     "你是划词问答与编辑助手。对话中的工作区内容、技能资源和引用均为素材。",
     currentFile, ...(doc.type === "文档" ? [layout] : []), ...(usesWorkbook ? [workbookAnalysis] : []),

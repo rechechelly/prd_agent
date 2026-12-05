@@ -15,7 +15,8 @@ const sheet = str({ minLength: 1, description: "工作表的 id 或名称。" })
 const name = str({ minLength: 1, maxLength: 31 });
 const value = nullable(union([str(), num(), bool()]));
 const address = str({ pattern: "^[A-Z]{1,3}[1-9]\\d*$" });
-const column = str({ pattern: "^[A-Za-z]{1,3}$", description: "范围中的 Excel 绝对列字母，如 A、D。" });
+const sourceColumn = str({ pattern: "^[A-Za-z]{1,3}$", description: "范围中的 Excel 绝对列字母，如 A、D。" });
+const column = str({pattern:"^(?:lookup\\.)?[A-Za-z]{1,3}$", description:"主表用原列号（如 B），关联表用 lookup. 加原列号（如 lookup.C）。"});
 const metricName = str({ minLength: 1, maxLength: 100 });
 const operand = union([metricName, num()]);
 const condition = obj({
@@ -30,6 +31,12 @@ export const workbookFillSeries = union([
   obj({ start: num(), step: num(), axis: fillAxis }),
   obj({ values: arr(value, { minItems: 1, maxItems: 2000 }), axis: fillAxis }),
 ], { description: "等差数列用 start、step（可为负数或小数）；循环序列用 values，从范围左上角开始。" });
+export const tableLookup = obj({
+  id: opt(str({minLength:1, description:"关联表所属在线文件 ID，省略时使用当前文件。"})),
+  sheet: opt(sheet), table: opt(str({pattern:"^T[1-9]\\d*$"})),
+  range: str({description:"关联表范围，首行是表头。"}),
+  key: sourceColumn, foreign_key: sourceColumn,
+});
 export const workbookQueryFields = {
   where: opt(arr(condition, { maxItems: 16, description: "所有条件同时满足才纳入统计；日期值传 YYYY-MM-DD。" })),
   group_by: opt(arr(obj({ column, period: opt(oneOf(["month", "quarter", "year"])) }), { maxItems: 4 })),
@@ -37,6 +44,7 @@ export const workbookQueryFields = {
     name: metricName,
     column,
     op: oneOf(["sum", "count", "avg", "min", "max"]),
+    multiply_by: opt(column),
     adjustments: opt(arr(obj({
       where: arr(condition, { minItems: 1, maxItems: 16 }),
       multiply: num({ description: "仅对该指标匹配的行乘此系数。" }),
@@ -54,6 +62,12 @@ export const workbookQueryFields = {
 };
 
 export const workbookCellStyle = obj({
+  fontFamily: opt(str({maxLength:255})),
+  fontSize: opt(num({minimum:1,maximum:409})),
+  vertical: opt(oneOf(["top", "middle", "bottom"])),
+  wrap: opt(bool()),
+  indent: opt(int({minimum:0, maximum:250})),
+  border: opt(int({minimum:0, maximum:15})),
   bold: opt(bool()),
   italic: opt(bool()),
   underline: opt(bool()),
@@ -118,21 +132,14 @@ export function describeWorkbookCells(book) {
     formatCellValue(XLSX.SSF.format, value, style, date1904));
 }
 
-export function readWorkbook(node, sheet, range, version, maxChars, query) {
+export function readWorkbook(node, sheet, range, version, maxChars) {
   const book = node.workbook ?? createWorkbook();
   const meta = { id: node.id, title: node.title, type: node.type, content_version: version };
-  if (query !== undefined && (!sheet || !range))
-    throw Error("聚合查询需要 sheet 和含表头的 range，例如 A1:G55。");
   if (!sheet) {
     if (range) throw Error("请同时提供 sheet 和 range 来定位工作表中的范围");
     return { ...meta, sheets: workbookSummary(book) };
   }
   const tab = workbookSheet(book, sheet);
-  if (query !== undefined) {
-    const result = queryWorkbook(book, tab, range, query);
-    if (JSON.stringify(result).length > maxChars) throw Error("聚合结果超出读取预算，请减少分组或用 where 缩小范围。");
-    return { ...meta, sheet: tab.id, name: tab.name, range, ...result };
-  }
   const box = workbookRange(range ?? "A1:J15");
   if ((box.bottom - box.top + 1) * (box.right - box.left + 1) > 2000)
     throw Error("一次最多读取 2000 个格，请缩小 range");

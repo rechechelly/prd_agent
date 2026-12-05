@@ -40,9 +40,12 @@ function setAttr(node,name,value) {
 export function tableEntries(grid) {
   return Array.from(grid.cells, ([address,entry]) => ({address,...entry}));
 }
+export function documentTableCells(entries) {
+  return Object.fromEntries(entries.map(({address,node}) =>
+    [address,documentCellInput(cellText(node,true), attr(node,"data-cell-type"), attr(node,"data-formula"))]));
+}
 function tableValues(entries) {
-  return documentTableValues(Object.fromEntries(entries.map(({address,node}) =>
-    [address,documentCellInput(cellText(node,true), attr(node,"data-cell-type"), attr(node,"data-formula"))])));
+  return documentTableValues(documentTableCells(entries));
 }
 export function describeCells(entries, referenceEntries = entries) {
   const describe = tableValues(referenceEntries);

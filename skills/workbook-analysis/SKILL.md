@@ -1,6 +1,6 @@
 ---
 name: workbook-analysis
-description: 从在线工作簿取数回答统计问题，按时间、供应商或业务分组，核算折扣、占比及合计，生成数据报告或交叉汇总工作表。
+description: 从在线工作簿或文档表格取数，按唯一键关联同一工作簿或跨文件的表，按时间、供应商或业务分组，核算折扣、占比及合计，生成数据报告或交叉汇总工作表。
 ---
 
 # 工作簿统计与报表
@@ -15,6 +15,14 @@ description: 从在线工作簿取数回答统计问题，按时间、供应商�
 - 对分组排名，在同一查询加 `top:{"metric":"销售额","limit":5}`，指标名称对应本次定义的 `sum` 或 `count`。逐行金额取 `rows`，逐行占全部的百分数取同下标的 `top.row_share_percent`。入选合计和占比取 `top.subtotal` 和 `top.share_percent`，分母为 `top.total`。一次排名里要同时引用前二和前五时，分别取 `top.cumulative[1]` 和 `top.cumulative[4]` 的累计值。去重后的全部参与组数量取 `top.group_count`。用 `list` 可以把排名和业务构成一起查出。
 - 列示每月实付和合计时，默认按月分组，使用 `rounding:"group"` 让合计等于所列月金额之和。若指定期末才舍入，使用 `"final"` 并注明口径。同一实付指标涵盖全部适用期间。没有返回的期间标为无记录，返回的 0 保留为 0。
 
+跨表统计时用同一个读取工具。主表用 `id,sheet,range` 或 `id,table,range`，关联表写在 `query.lookup`。两个范围首行都作表头。`key` 和 `foreign_key` 分别是主表和关联表的匹配列。主表数据用原列号，关联表用 `lookup.B`、`lookup.C` 等原列号。主表可有重复编码，关联表的编码须唯一，缺价或重复时先核对对应记录。查询得到当次快照。
+
+例如主表 A:B 为编码、数量，另一个文件的“价目”表 A:C 为编码、类别、单价。按类别统计金额可用以下查询。
+
+```json
+{"id":"主文件ID","table":"T1","range":"A1:B100","query":{"lookup":{"id":"价目文件ID","sheet":"价目","range":"A1:C50","key":"A","foreign_key":"A"},"group_by":[{"column":"lookup.B"}],"metrics":[{"name":"金额","op":"sum","column":"B","multiply_by":"lookup.C"}]}}
+```
+
 例如，若 A 为日期、B 为区域、D 为销售额、E 为退货金额，查询各区域 1 月退货率的参数如下。按实际文件替换 ID、范围和列。
 
 ```json
@@ -25,5 +33,5 @@ description: 从在线工作簿取数回答统计问题，按时间、供应商�
 
 - 正文只解读题目所问的期间和维度。每个数值都从工具结果按“期间、分组、指标”取回，再连同标签写入正文。比较两期的金额、增幅或倍数时，先取得相同指标、相同分组、相同时间粒度的两行及计算结果；缺任一项就省略这项延伸解读。月度行只能说明该月。归因到具体业务或供应商时同样核对对应分组。
 - 用户要求新增汇总 Sheet 时，用 `edit_online_table` 的 `query_to_sheet` 提交源 `sheet`、`range`、`query` 和新表 `name`。要把一个维度横向展开时，使用两个分组维度、一个求和或计数指标，并在操作顶层传 `pivot_column`。工具会从源表计算右侧和底部合计，无须再定义合计指标。它写入本次统计快照。
-- 用户要可以随原数据变化而重算的结果时，离散公式用 `set_cells`，同一规则的连续区域用一次 `fill_range`。例如 `{"op":"fill_range","sheet":"销售明细","range":"F2:F200","formula":"=ROUND((C2*D2-E2)*$H$1,2)"}` 按行计算，汇率一直取 H1。矩形区域也只传左上角的公式，引擎会按行和列平移相对引用。需要保留已填内容时加 `only_empty:true`。用边界格核对公式和结果。
+- 用户要可以随原数据变化而重算的结果时，离散公式用 `edit_online_cell`，同一规则的连续区域用 `fill_online_range`。和增删行列一起提交时再使用 `edit_online_table.operations` 中的 `set_cells`、`fill_range`。例如 `{"op":"fill_range","sheet":"销售明细","range":"F2:F200","formula":"=ROUND((C2*D2-E2)*$H$1,2)"}` 按行计算，汇率一直取 H1。矩形区域也只传左上角的公式，引擎会按行和列平移相对引用。需要保留已填内容时加 `only_empty:true`。用边界格核对公式和结果。
 - 同一 `fill_range` 可用 `value:"待审核"` 重复文本，用 `series:{"start":100,"step":-5}` 生成等差数列，或用 `series:{"values":["早班","晚班"]}` 周期重复。单行默认向右，其余区域默认向下，可用 `axis:"column"`（向右）或 `axis:"row"`（向下）指定序列方向。

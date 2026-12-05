@@ -53,8 +53,8 @@ function periodValue(key, period) {
   return year + "-" + String(month).padStart(2, "0");
 }
 
-function predicate({ column, op, value }, checkColumn, date1904) {
-  const col = checkColumn(column);
+function predicate({ column, op, value }, checkColumn, uses1904) {
+  const col = checkColumn(column), date1904 = uses1904(col);
   if (!Object.hasOwn(comparisons, op)) throw Error("未知筛选条件 " + op);
   if (value === null && !["eq", "ne"].includes(op)) throw Error("空值只支持 eq、ne");
   if (value !== null && !["string", "number", "boolean"].includes(typeof value)) throw Error("筛选值无效");
@@ -200,17 +200,23 @@ function pivotResult(groups, columns, pivotIndex, metric, decimals, rounding) {
   };
 }
 
-export function queryWorkbook(book, selector, range, query, pivotColumn) {
+export function queryWorkbook(book, selector, range, query, pivotColumn, lookup) {
   if (!query || typeof query !== "object" || !range) throw Error("请提供 query 和含首行表头的 range");
   const sheet = typeof selector === "string" ? workbookSheet(book, selector) : selector;
   const box = workbookRange(range), value = workbookValues(book), date1904 = !!book.date1904;
   function column(label) {
-    if (typeof label !== "string" || !/^[A-Za-z]{1,3}$/.test(label)) throw Error("查询列请使用 Excel 列字母");
-    const col = label.toUpperCase(), index = coordinate(col + "1").column;
-    if (index < box.left || index > box.right) throw Error(col + " 列不在查询范围内");
-    return col;
+    if (typeof label !== "string" || !/^(?:lookup\.)?[A-Z]{1,3}$/i.test(label))
+      throw Error("主表列用 A、B 等字母，关联表列用 lookup.A、lookup.B。");
+    const joined = label.includes("."), col = label.split(".").at(-1).toUpperCase();
+    const bounds = joined ? lookup?.box : box;
+    if (!bounds) throw Error("使用 lookup 列需要先指定 query.lookup。");
+    const index = coordinate(col + "1").column;
+    if (index < bounds.left || index > bounds.right)
+      throw Error(label + " 列不在其来源范围内；主表与关联表分别使用原始列号，关联表列加 lookup. 前缀。");
+    return joined ? "lookup." + col : col;
   }
-  const conditions = (rules, min = 0) => list(rules, "where", 16, min).map(rule => predicate(rule, column, date1904));
+  const uses1904 = col => col.startsWith("lookup.") ? lookup.date1904 : date1904;
+  const conditions = (rules, min = 0) => list(rules, "where", 16, min).map(rule => predicate(rule, column, uses1904));
   const where = conditions(query.where ?? []);
   const dims = list(query.group_by ?? [], "group_by", 4).map(d => {
     if (d.period !== undefined && !Object.hasOwn(periods, d.period)) throw Error("日期分组仅支持 month、quarter、year");
@@ -223,8 +229,9 @@ export function queryWorkbook(book, selector, range, query, pivotColumn) {
     const adjustments = list(m.adjustments ?? [], "adjustments", 8).map(a => ({
       tests: conditions(a.where, 1), factor: decimal(a.multiply, "multiply"),
     }));
-    if (m.op === "count" && adjustments.length) throw Error("count 不支持金额系数");
-    return { name: m.name.trim(), op: m.op, col, adjustments };
+    const factorColumn = m.multiply_by === undefined ? null : column(m.multiply_by);
+    if (m.op === "count" && (adjustments.length || factorColumn)) throw Error("count 不支持金额系数");
+    return { name: m.name.trim(), op: m.op, col, adjustments, factorColumn };
   });
   const names = metrics.map(m => m.name);
   if (new Set(names).size !== names.length) throw Error("指标名称重复");
@@ -249,8 +256,9 @@ export function queryWorkbook(book, selector, range, query, pivotColumn) {
   const decimals = query.decimals ?? 2, rounding = query.rounding ?? "final";
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 12) throw Error("decimals 应为 0–12 的整数");
   if (!["group", "final"].includes(rounding)) throw Error("rounding 仅支持 group 或 final");
+  const at = (col,row) => col.startsWith("lookup.") ? lookup.value(col.slice(7),row) : value(sheet.id,col+row);
   const columns = [
-    ...dims.map(d => (value(sheet.id, d.col + box.top) || d.col) + (d.period ? "（" + periods[d.period] + "）" : "")),
+    ...dims.map(d => (at(d.col,box.top) || d.col) + (d.period ? "（" + periods[d.period] + "）" : "")),
     ...names,
   ];
   const sourceRows = new Set();
@@ -263,13 +271,13 @@ export function queryWorkbook(book, selector, range, query, pivotColumn) {
   const totals = states(), groups = new Map();
   let matched = 0, skippedGroups = 0;
   for (const row of sourceRows) {
-    const read = col => value(sheet.id, col + row);
+    const read = col => at(col, row);
     if (!where.every(test => test(read, row))) continue;
     const keys = dims.map(({col, period}) => {
       const v = read(col);
       if (blank(v)) return null;
       if (typeof v === "string" && v.length > 512) throw Error(col + row + " 分组文本过长，请缩小分组范围");
-      return period ? periodValue(dateKey(v, date1904, col + row), period) : v;
+      return period ? periodValue(dateKey(v, uses1904(col), col + row), period) : v;
     });
     if (keys.includes(null)) { skippedGroups++; continue; }
     const key = JSON.stringify(keys);
@@ -285,6 +293,7 @@ export function queryWorkbook(book, selector, range, query, pivotColumn) {
       const raw = read(m.col);
       if (blank(raw)) return;
       let v = m.op === "count" ? zero : decimal(raw, m.col + row);
+      if (m.factorColumn) v = v.times(decimal(read(m.factorColumn), m.factorColumn + row));
       for (const a of m.adjustments) if (a.tests.every(test => test(read, row))) v = v.times(a.factor);
       accumulate(group.states[i], m.op, v);
       accumulate(totals[i], m.op, v);

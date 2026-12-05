@@ -3,7 +3,7 @@ import { onlineFileTypes } from "../../shared/workspace-files.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { defineOnlineTool, onlineBatchTool } from "./batch-tool.mjs";
 import { documentFormat } from "./document-format.mjs";
-import { workbookQueryFields } from "./spreadsheet.mjs";
+import { tableLookup, workbookQueryFields } from "./spreadsheet.mjs";
 
 const id = str({ pattern: "\\S", description: "在线文件 ID，单项必填" });
 const parentId = nullable(str({ pattern: "\\S" }), { description: "父节点 ID；根目录传 null" });
@@ -32,17 +32,18 @@ export function onlineFileTools(workspace, scope) {
       name: "read_online_file",
       readOnly: true,
       batchContext: ["id", "sheet", "range"],
-      addressHint: "读文件传 id；独立工作簿统计传 id、sheet、含表头的 range 和 query:{metrics,...}。",
+      addressHint: "读文件传 id；统计传 sheet（工作表）或 table（文档表号）、含表头的 range 和 query:{metrics,...}。",
       description: toolDescriptions.read_online_file,
       parameters: obj({ id, selection: opt(bool({ description: "仅补读本轮绑定的文件选区时传 true。" })),
         view:opt(oneOf(["tables"])), table:opt(str()), sheet:opt(str({description:"独立工作簿的工作表 id 或名称。"})), range:opt(str({description:"例如 B2:D8。"})),
         query: opt(obj({
           ...workbookQueryFields,
+          lookup: opt(tableLookup),
           top: opt(obj({
             metric: str({ minLength: 1, maxLength: 100, description: "metrics 中的 sum 或 count 指标名。" }),
             limit: int({ minimum: 1, maximum: 1000 }),
           }, { description: "与 group_by 搭配。按指标降序，top.row_share_percent 和 top.cumulative 依次返回各组占比、截至各名次的合计与占比。" })),
-        }, { description: "只读统计独立工作簿。筛选、分组、指标和排名均放在 query 内，列用绝对列字母。" })),
+        }, { description: "只读统计工作表或文档表格。关联查询可用 lookup，key 是主表列，foreign_key 是唯一键。筛选、分组、指标和排名均放在 query 内，主表列用 A，关联表列用 lookup.A 等原列号。" })),
         table_offset:opt(int({minimum:0})), block_offset:opt(int({minimum:0})),
         version: opt(int()), file: opt(oneOf(["prd", "html"])), offset: opt(int()), limit: opt(int()) }),
       maxResultBytes: 256 * 1024,

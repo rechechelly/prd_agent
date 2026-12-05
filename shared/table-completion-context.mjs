@@ -5,7 +5,7 @@ const addressPattern = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
 export const contextCellLimit = 512;
 export const contextCharLimit = 24000;
 export const contextFieldLimit = 1000;
-const completionStyleKeys = ["bold","italic","underline","strike","align","color","background","format","numberFormat"];
+const completionStyleKeys = ["bold","italic","underline","strike","align","color","background","format","numberFormat","fontFamily","fontSize","vertical","wrap","indent","border"];
 
 const hasValue = value => typeof value === "string" ? !!value.trim() :
   typeof value === "boolean" || Number.isFinite(value);

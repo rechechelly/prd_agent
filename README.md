@@ -97,7 +97,7 @@ npm start
 | 单元格读写 | `read_online_file`、`edit_online_cell` | 文档传表号 `table:"T2"`，工作簿传 `sheet`。读取传 `range:"C2"`，返回类型、显示文本、原始值，有公式时附原式、计算状态或错误码。写入传版本、格地址和 `value` 或 `formula`。各格内容不同可在 `cells` 中一次指定多个地址。 |
 | 区域填充 | `fill_online_range` | 相同规则传范围和一个起始公式，例如 `range:"C1:C99", formula:"=A1+B1"`。相对引用随位置平移，`$H$1` 固定。也可重复指定值或按步长、循环列表填充。 |
 | 表格结构与组合操作 | `edit_online_table` | 在文档内插表、增删行列、合并拆分，或在工作簿中增删工作表。一次操作涉及结构和数据时，可将多项变动作为一个事务提交。文档的表编号和锚点取自 `read_online_file({id,view:"tables"})`。 |
-| 工作簿统计 | `read_online_file` 的 `query` | 按范围筛选和分组，返回可核对的汇总、排名与占比。 |
+| 工作簿统计 | `read_online_file` 的 `query` | 按范围筛选和分组，返回汇总、排名与占比。工作表和文档表格可用唯一键关联。 |
 | 在线画布和 PRD | `draw_online_canvas`、`embed_view_screenshots` | 绘图传画布 `id`。嵌入截图时同时传 PRD 的 `document_id` 和配套原型的 `html_id`。 |
 | 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
 | 工作台技能与会话 | `skill_load`、`compact_context` | 前者按名称加载技能入口。后者是工作台为模型提供的操作，调用 Pi 的 `Conversation.compact`。Pi 自带的阈值压缩和上下文溢出恢复也会自动运行。 |
@@ -159,6 +159,9 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 ```
 
 要将这份统计存入当前工作簿的一张新表，可在 `edit_online_table` 的单个 operation 中传 `op:"query_to_sheet"`、源 `sheet`、`range`、新表 `name`，以及包含上述 `where`、`group_by`、`metrics` 的 `query` 对象。在 operation 中加 `pivot_column:"A"`，便可按供应商分行、按季度分列。
+
+两张表有共同编码时，主表通过 `id` 和 `sheet` 或 `table` 定位。
+在 `query.lookup` 指定关联表的 `id`（同文件可省略）、`sheet` 或 `table`、`range`、`key` 和 `foreign_key`。两个范围的首行都是表头。主表可有多条相同编码，关联表编码须唯一。若数量在主表 B 列、单价在关联表 C 列，使用 `{"name":"金额","op":"sum","column":"B","multiply_by":"lookup.C"}` 逐行相乘后汇总。
 
 查询供应商排名时，只按供应商分组，在 `read_online_file` 的 `query` 中用 `top:{"metric":"成本","limit":3}` 选择按“成本”指标降序排列的前三名（指标名应与 `metrics` 一致）。`rows` 和 `top.row_share_percent` 按同一顺序列出，`top.subtotal` 是入选金额，`top.total` 是同口径全部组的金额。`top.cumulative` 给出截至每一名的累计金额和占全部的百分比，最后一项占比也是 `top.share_percent`。百分比按所选舍入口径对应的金额直接计算。
 

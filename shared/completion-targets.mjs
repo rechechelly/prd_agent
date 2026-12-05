@@ -15,7 +15,7 @@ export function targetEdits(targets, changes, before = "", limit = maxCompletion
         typeof new_text !== "string") throw RangeError("补全位置或内容无效");
     seen.add(target);
     const atCaret = !field.append && (target === "L1" || target === "p1");
-    const prefix = atCaret ? before.slice(before.lastIndexOf("\n") + 1) : "";
+    const prefix = atCaret ? before : "";
     const [edit] = cursorEdits(field.text, [{old_text, new_text}], prefix);
     if (!edit) return null;
     if (old_text === "" && field.append) edit.from = edit.to = field.text.length;

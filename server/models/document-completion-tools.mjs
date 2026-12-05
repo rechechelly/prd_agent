@@ -1,4 +1,4 @@
-import { arr, bool, compile, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, compile, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { maxCompletionChanges } from "../../shared/completion-targets.mjs";
 import { cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
 import { workbookRangeUpdates } from "../../shared/workbook.mjs";
@@ -8,12 +8,12 @@ import { axisOperations, calc, cell, columnOperations, createTableOperation, str
 const text = str();
 const target = str({description:"本次快照 targets 中的标识，保留表编号前缀。"});
 const missing = arr(str(), {minItems:1,maxItems:128});
-const change = obj({target, old_text:text, new_text:text});
+const change = obj({target, old_text:opt(str({description:"仅替换局部时，逐字复制目标内的唯一片段。省略则替换该目标展示的全部 text。空字符串表示插入。"})), new_text:text});
 const numericChange = obj({target, calc, old_text:opt(text),
   new_text:opt(str({description:"表后汇总的正文模板，用 {{value}} 表示由公式算出的数值；单元格计算省略此字段。"}))});
 const documentChange = union([change, numericChange, obj({target, missing})]);
 const formula = str({pattern:"^=", minLength:2, maxLength:8192});
-const fillFormula = obj({op:oneOf(["fill_range"]), table, range:str(), formula, only_empty:opt(bool())});
+const fillFormula = obj({op:oneOf(["fill_range"]), table, range:str(), formula});
 const cellChanges = [obj({cell,text}), obj({cell,calc}), obj({cell,missing})];
 const setCells = (limit = {}, formulas = false) => obj({op:oneOf(["set_cells"]), table,
   cells:arr(union(formulas ? [...cellChanges,obj({cell,formula})] : cellChanges), {minItems:1,...limit})});
@@ -34,7 +34,7 @@ function definitions(input) {
   const id = input.doc ? str({enum:[input.doc]}) : opt(str());
   if (input.cellContext) return [{
     name:"edit_online_table",
-    description:"在本表可写范围内预览编辑。可重算的金额、汇总等用 set_cells 的 formula；相邻格共享公式用 fill_range，formula 是左上格的 Excel 公式，相对引用自动平移，only_empty:true 保留已填格。静态结果可用 calc 或 calculate_column。无改动时返回空 operations。",
+    description:"在本表可写范围内预览编辑。可重算的金额、汇总等用 set_cells 的 formula；相邻格共享公式用 fill_range，formula 是左上格的 Excel 公式，相对引用自动平移；编辑器会验算并保留相同的数值。静态结果可用 calc 或 calculate_column。无改动时返回空 operations。",
     parameters:obj({id,operations:arr(union([setCells({},true),fillFormula,...columnOperations,...(input.structureTables?.length ? rows : [])]))}),
   }];
   const list = arr(code ? change : documentChange, {maxItems:maxCompletionChanges});
@@ -112,12 +112,12 @@ export function documentToolChanges(calls, input, resolveCell) {
   }
   const changes = [], tables = [], formulas = new Map(), columnChanges = new Map();
   let formulaBudget = tableCellLimit;
-  function proposeFormula(address, expression, onlyEmpty) {
+  function proposeFormula(address, expression) {
     if (--formulaBudget < 0) invalid("公式补全超过单次可预览的单元格数量");
     const field = editableCell(address);
     if (!field) invalid("公式位置超出本次可编辑范围");
     const entry = input.cellContext.cells[address];
-    if (onlyEmpty && (field.text || entry?.formula) || entry?.formula === expression) return;
+    if (entry?.formula === expression) return;
     if (formulas.has(address)) invalid("同一单元格存在多项公式修改");
     formulas.set(address, {target:address,old_text:field.text,formula:expression});
   }
@@ -134,7 +134,7 @@ export function documentToolChanges(calls, input, resolveCell) {
           invalid("计算需要可完整编辑的单元格");
         changes.push(edit.calc ? {target:edit.target,calc:edit.calc} : edit);
       }
-    } else changes.push(edit);
+    } else changes.push({...edit, old_text:edit.old_text ?? fields.get(edit.target).text});
   }
 
   for (const op of args.operations ?? []) {
@@ -153,11 +153,11 @@ export function documentToolChanges(calls, input, resolveCell) {
       for (const {cell,text,calc,missing,formula} of op.cells) {
         const target = prefix + cell, field = editableCell(target);
         if (!field || table.cells[cell] !== field.text) invalid("单元格超出本次可编辑范围");
-        if (formula) proposeFormula(cell,formula,false);
+        if (formula) proposeFormula(cell,formula);
         else changes.push(calc ? {target,calc} : missing ? {target,missing} : {target,old_text:field.text,new_text:text});
       }
     } else if (op.op === "fill_range") {
-      for (const item of workbookRangeUpdates(op,formulaBudget)) proposeFormula(item.address,item.formula,op.only_empty);
+      for (const item of workbookRangeUpdates(op,formulaBudget)) proposeFormula(item.address,item.formula);
     } else if (op.op === "format_dates" || op.op === "calculate_column") {
       if (resolveCell) {
         const populatedRows = new Set(Object.keys(input.cellContext.cells).map(key => key.match(/\d+$/)[0]));

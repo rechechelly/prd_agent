@@ -43,7 +43,7 @@ function withoutCaretPrefix(edit, before, suffix, insertion) {
   const start = window.indexOf(oldText);
   if (start < 0 || window.indexOf(oldText, start + 1) >= 0) return edit;
   const prefix = left.slice(start);
-  if (!content.startsWith(prefix)) return edit;
+  if (!oldText.startsWith(prefix) || !content.startsWith(prefix)) return edit;
   const remaining = oldText.slice(prefix.length);
   const replacement = content.slice(prefix.length);
   return remaining ? { oldText: remaining, content: replacement } : { range: insertion, content: replacement };
