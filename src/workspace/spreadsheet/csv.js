@@ -1,6 +1,6 @@
 import { cellAddress, cellIndices } from "../../../shared/table-cells.mjs";
 import { maxAttachmentBytes } from "../../../shared/assistant-context.mjs";
-import { WORKBOOK_LIMITS, workbookValues } from "../../../shared/workbook.mjs";
+import { WORKBOOK_LIMITS, workbookCellLimitMessage, workbookValues } from "../../../shared/workbook.mjs";
 import { parseDelimited, quoteField } from "./delimited";
 
 function decode(bytes) {
@@ -39,7 +39,7 @@ export function readCsv(bytes, filename) {
     if (++row > WORKBOOK_LIMITS.rows || fields.length > WORKBOOK_LIMITS.columns) throw RangeError("CSV 行列数超出工作表范围");
     fields.forEach((field, col) => {
       if (!field) return;
-      if (++count > WORKBOOK_LIMITS.cells) throw RangeError("工作簿单元格数量超过上限");
+      if (++count > WORKBOOK_LIMITS.cells) throw RangeError(workbookCellLimitMessage);
       sheet.cells[cellAddress(row, col + 1)] = { value: csvValue(field) };
     });
   });

@@ -10,7 +10,8 @@ import {
 } from "./workbook-formulas.mjs";
 export { workbookValues, translateFormula } from "./workbook-formulas.mjs";
 
-export const WORKBOOK_LIMITS = { sheets: 100, cells: 200000, rows: MAX_ROWS, columns: MAX_COLS };
+export const WORKBOOK_LIMITS = { sheets: 100, cells: 2_000_000, batchCells: 200_000, rows: MAX_ROWS, columns: MAX_COLS };
+export const workbookCellLimitMessage = `每个工作簿最多支持 ${WORKBOOK_LIMITS.cells.toLocaleString("zh-CN")} 个已用单元格`;
 export const createWorkbook = () => ({ sheets: [{ id: "sheet-1", name: "Sheet1", cells: {} }] });
 export const cellText = (cell) => String(cell?.formula ?? cell?.value ?? "");
 export function cellFromText(input) {
@@ -93,7 +94,7 @@ export function validateWorkbook(book) {
         )
           throw Error("合并范围应从左上角到右下角并包含多个单元格");
         mergedCells += (right - left + 1) * (bottom - top + 1);
-        if (mergedCells > WORKBOOK_LIMITS.cells) throw Error("合并区域展开后超过 20 万个单元格");
+        if (mergedCells > WORKBOOK_LIMITS.batchCells) throw Error("合并区域展开后超过 20 万个单元格");
         for (let r = top; r <= bottom; r++)
           for (let c = left; c <= right; c++) {
             const index = (r - 1) * MAX_COLS + c;
@@ -119,8 +120,9 @@ export function validateWorkbook(book) {
           throw Error("筛选值需为文本、数字或布尔值");
       }
     }
-    for (const [address, cell] of Object.entries(sheet.cells)) {
-      if (++cells > WORKBOOK_LIMITS.cells) throw Error("每个工作簿最多 20 万个已用单元格");
+    for (const address in sheet.cells) {
+      const cell = sheet.cells[address];
+      if (++cells > WORKBOOK_LIMITS.cells) throw Error(workbookCellLimitMessage);
       if (!/^[A-Z]{1,3}[1-9]\d*$/.test(address)) throw Error("单元格坐标需使用大写 A1 格式");
       coordinate(address);
       checkCell(cell);
@@ -286,10 +288,10 @@ function prepareFill(operation, remaining) {
     throw Error("填充内容超过工作簿的 12 MB 容量，请缩小范围");
   return { box: { ...box, count }, cell, sequence };
 }
-export function workbookFillBounds(operation, remaining = WORKBOOK_LIMITS.cells) {
+export function workbookFillBounds(operation, remaining = WORKBOOK_LIMITS.batchCells) {
   return prepareFill(operation, remaining).box;
 }
-export function* workbookRangeUpdates(operation, remaining = WORKBOOK_LIMITS.cells) {
+export function* workbookRangeUpdates(operation, remaining = WORKBOOK_LIMITS.batchCells) {
   const { box: { top, bottom, left, right }, cell, sequence } = prepareFill(operation, remaining);
   for (let row = top; row <= bottom; row++) {
     for (let column = left; column <= right; column++) {
@@ -303,7 +305,7 @@ export function* workbookRangeUpdates(operation, remaining = WORKBOOK_LIMITS.cel
 export function applyWorkbookOperations(book, operations, querySheetCells) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供工作簿操作");
   let sheets = [...book.sheets];
-  let remainingCells = WORKBOOK_LIMITS.cells;
+  let remainingCells = WORKBOOK_LIMITS.batchCells;
   for (const op of operations) {
     if (op.op === "add_sheet" || (op.op === "query_to_sheet" && querySheetCells)) {
       availableName({ sheets }, op.name);

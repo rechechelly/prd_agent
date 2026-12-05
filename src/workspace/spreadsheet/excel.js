@@ -1,6 +1,5 @@
 import ExcelJS from "exceljs";
-import { cellAddress } from "../../../shared/table-cells.mjs";
-import { WORKBOOK_LIMITS } from "../../../shared/workbook.mjs";
+import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "../../../shared/workbook.mjs";
 import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
 import { fromExcelFormula, toExcelFormula } from "../../../shared/excel-formula-syntax.mjs";
 import { numberFormat } from "./cell-format";
@@ -49,13 +48,17 @@ function nativeStyle(cell, book) {
     native.numFmt = numberFormat(style);
   return native;
 }
-function importCell(source, date1904) {
-  const v = source.value;
-  if (source.type === ExcelJS.ValueType.Merge || v == null) return {};
-  if (source.type === ExcelJS.ValueType.Formula) return { formula: "=" + fromExcelFormula(source.formula) };
+function importCell(source, item, date1904) {
+  if (item.type === ExcelJS.ValueType.Formula)
+    return { formula: "=" + fromExcelFormula(item.formula ?? source.getCell(item.address).formula) };
+  if (item.type === ExcelJS.ValueType.RichText || item.type === ExcelJS.ValueType.Hyperlink) {
+    const native = source.getCell(item.address);
+    return { value: native.text, excelValue: native.value };
+  }
+  const v = item.value;
+  if (v == null) return {};
   if (v instanceof Date) return { value: v.getTime() / 86400000 + (date1904 ? 24107 : 25569) };
   if (v.error) return { value: v.error, excelError: true };
-  if (v.richText || v.hyperlink) return { value: source.text, excelValue: v };
   return { value: v };
 }
 export async function readExcel(bytes) {
@@ -63,31 +66,43 @@ export async function readExcel(bytes) {
   await excel.xlsx.load(bytes);
   const date1904 = !!excel.properties.date1904;
   if (excel.worksheets.length > WORKBOOK_LIMITS.sheets) throw RangeError("工作表数量超过上限");
-  const sheets = [], styles = [], indexes = new Map();
+  const sheets = [], styles = [], styleCache = new WeakMap(), stylesByContent = new Map();
+  function styleFields(native) {
+    let fields = styleCache.get(native);
+    if (fields) return fields;
+    const key = JSON.stringify(native);
+    fields = stylesByContent.get(key);
+    if (!fields) {
+      fields = { excelStyle: styles.length };
+      styles.push(native);
+      const style = sheetStyle(native);
+      if (Object.keys(style).length) fields.style = style;
+      stylesByContent.set(key, fields);
+    }
+    styleCache.set(native, fields);
+    return fields;
+  }
   let count = 0;
   for (const source of excel.worksheets) {
-    const sheet = { id: crypto.randomUUID(), name: source.name, cells: {} }, model = source.model;
-    for (const col of model.cols || []) if (col.width != null) {
-      for (let index = col.min; index <= col.max; index++)
-        (sheet.columnWidths ||= {})[cellAddress(1, index).slice(0, -1)] = col.width;
-    }
-    for (const row of model.rows) {
+    const sheet = { id: crypto.randomUUID(), name: source.name, cells: {} };
+    const mergeEnds = new Map();
+    for (const col of source.columns || []) if (!col.isDefault && col.width != null)
+      (sheet.columnWidths ||= {})[col.letter] = col.width;
+    const lastRow = source.rowCount;
+    for (let number = 1; number <= lastRow; number++) {
+      const row = source.findRow(number);
+      if (!row) continue;
       if (row.height != null) (sheet.rowHeights ||= {})[row.number] = row.height;
-      for (const item of row.cells) {
-        const native = source.getCell(item.address), cell = importCell(native, date1904);
-        if (Object.keys(native.style).length) {
-          const key = JSON.stringify(native.style);
-          if (!indexes.has(key)) { indexes.set(key, styles.length); styles.push(native.style); }
-          cell.excelStyle = indexes.get(key);
-          const style = sheetStyle(native.style);
-          if (Object.keys(style).length) cell.style = style;
-        }
+      for (const item of row.model?.cells ?? []) {
+        if (item.type === ExcelJS.ValueType.Merge) mergeEnds.set(item.master, item.address);
+        const cell = importCell(source, item, date1904);
+        if (Object.keys(item.style).length) Object.assign(cell, styleFields(item.style));
         if (!Object.keys(cell).length) continue;
-        if (++count > WORKBOOK_LIMITS.cells) throw RangeError("工作簿单元格数量超过上限");
+        if (++count > WORKBOOK_LIMITS.cells) throw RangeError(workbookCellLimitMessage);
         sheet.cells[item.address] = cell;
       }
     }
-    if (model.merges.length) sheet.merges = model.merges;
+    if (mergeEnds.size) sheet.merges = Array.from(mergeEnds, ([start, end]) => start + ":" + end);
     sheets.push(sheet);
   }
   return { sheets, ...(date1904 && { date1904 }), ...(styles.length && { excelStyles: styles }) };

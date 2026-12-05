@@ -80,7 +80,7 @@ export function workbookCompletionContext(book, sheetId, cursor) {
 export async function workbookCompletionEdits(context, sourceCells, reply, signal) {
   if (reply.sheet !== context.sheet || !sourceCells) return [];
   const edits = [];
-  let remaining = WORKBOOK_LIMITS.cells;
+  let remaining = WORKBOOK_LIMITS.batchCells;
   const include = edit => {
     if (isCompletionCell(context,edit.address,sourceCells)) edits.push(edit);
   };

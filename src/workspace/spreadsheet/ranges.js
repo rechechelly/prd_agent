@@ -2,7 +2,7 @@ import { WORKBOOK_LIMITS } from "../../../shared/workbook.mjs";
 import { address } from "./geometry";
 
 export function checkSize(rows, columns) {
-  if (rows * columns > WORKBOOK_LIMITS.cells) throw RangeError("选区超过工作簿支持的 20 万个单元格");
+  if (rows * columns > WORKBOOK_LIMITS.batchCells) throw RangeError("选区超过工作簿支持的 20 万个单元格");
 }
 export function rowsBetween(geo, area) {
   if (geo.visible) return geo.visible.filter((row) => row >= area.top && row <= area.bottom);

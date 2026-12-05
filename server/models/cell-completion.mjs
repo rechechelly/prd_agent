@@ -72,7 +72,7 @@ export async function workbookSuggestions(title, input, config, signal) {
   const seen = new Set();
   const hasFill = args.operations.some(operation => operation.op === "fill_range");
   const {writable} = context, focus = coordinate(context.cursor);
-  let remaining = WORKBOOK_LIMITS.cells;
+  let remaining = WORKBOOK_LIMITS.batchCells;
   for (const operation of args.operations) {
     if (operation.op === "fill_range") {
       const {op,sheet,...fill} = operation;

@@ -10,12 +10,14 @@ export function installSheetImport() {
     generation++;
     input.parentElement.hidden = kind.value !== "表格";
     input.value = "";
+    input.setCustomValidity("");
     imported = undefined;
     submit.disabled = false;
   });
   input.onchange = async () => {
     const serial = ++generation, file = input.files[0];
     imported = undefined;
+    input.setCustomValidity("");
     if (!file) { submit.disabled = false; return; }
     submit.disabled = true;
     try {
@@ -24,7 +26,10 @@ export function installSheetImport() {
       imported = book;
       if (!name.value.trim()) name.value = file.name.replace(/\.[^.]+$/, "");
     } catch (error) {
-      if (serial === generation && input.isConnected) { input.value = ""; toast(error.message); }
+      if (serial === generation && input.isConnected) {
+        input.setCustomValidity(error.message);
+        input.reportValidity();
+      }
     } finally {
       if (serial === generation && input.isConnected) submit.disabled = false;
     }

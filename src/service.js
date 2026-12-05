@@ -3,17 +3,20 @@ import { $, toast } from "./shared";
 export const online =
   location.protocol === "http:" || location.protocol === "https:";
 export async function api(path, body, options) {
-  const res = await fetch(
-    "./api/" + path,
-    body === undefined
-      ? {}
-      : {
-          ...options,
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        },
-  );
+  let request;
+  if (body !== undefined) {
+    const headers = { "content-type": "application/json" };
+    let payload = JSON.stringify(body);
+    if (path === "workspace" && typeof CompressionStream === "function") {
+      const source = new Blob([payload]);
+      if (source.size >= 1024 * 1024) {
+        payload = await new Response(source.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+        headers["content-encoding"] = "gzip";
+      }
+    }
+    request = { ...options, method: "POST", headers, body: payload };
+  }
+  const res = await fetch("./api/" + path, request);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== "login") location.reload();

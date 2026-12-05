@@ -20,6 +20,8 @@ import {
 } from "./sharing/files.mjs";
 import { imageAttachment, uploadAttachment } from "./attachments/attachments.mjs";
 import http from "node:http";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
@@ -58,18 +60,39 @@ function send(res, data, status = 200, mime = "application/json") {
   res.writeHead(status, { "Content-Type": mime + "; charset=utf-8" });
   res.end(mime === "application/json" ? JSON.stringify(data) : data);
 }
-async function body(req) {
+const unzipBody = promisify(gunzip);
+const workspaceBodyLimit = 128 * 1024 * 1024;
+async function body(req, { workspaceSave = false } = {}) {
   if (!req.headers["content-type"]?.startsWith("application/json"))
     fault("需要 JSON 请求", 415);
+  const encoding = (req.headers["content-encoding"] || "identity").toLowerCase();
+  if (encoding !== "identity" && !(workspaceSave && encoding === "gzip"))
+    fault("不支持此请求的内容编码", 415);
+  const limit = workspaceSave ? workspaceBodyLimit : 50e6;
+  function tooLarge() {
+    req.resume();
+    fault(workspaceSave ? "工作区单次保存最多 128 MiB" : "工作区超出单次保存大小", 413);
+  }
+  if (Number(req.headers["content-length"]) > limit) tooLarge();
   let n = 0;
   const chunks = [];
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     n += chunk.length;
-    if (n > 50e6) fault("工作区超出单次保存大小", 413);
+    if (n > limit) tooLarge();
     chunks.push(chunk);
   }
+  let bytes = Buffer.concat(chunks, n);
+  chunks.length = 0;
+  if (encoding === "gzip") {
+    try {
+      bytes = await unzipBody(bytes, { maxOutputLength: limit });
+    } catch (error) {
+      if (error.code === "ERR_BUFFER_TOO_LARGE") tooLarge();
+      fault("工作区保存请求的 gzip 数据损坏或不完整");
+    }
+  }
   try {
-    return JSON.parse(Buffer.concat(chunks));
+    return JSON.parse(bytes);
   } catch {
     fault("请求格式不正确");
   }
@@ -264,7 +287,7 @@ const server = http.createServer(async (req, res) => {
           ...profiles(),
         });
       }
-      return send(res, await saveWorkspace(await body(req)));
+      return send(res, await saveWorkspace(await body(req, { workspaceSave: true })));
     }
     if (p === "/api/workspace/file" && method === "GET")
       return send(res, { ...fileDetail(workspace(), url.searchParams.get("id")), revision: workspaceRow().revision });
