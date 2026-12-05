@@ -1,3 +1,4 @@
+import { optionPicker } from "./option-picker";
 import { keywordMatch, rowFilter } from "../../../shared/workbook-filters.mjs";
 import { columnName } from "./geometry";
 import { control } from "./toolbar";
@@ -27,10 +28,7 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
   const ordered = [...counts.keys()].sort(
     (a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, "zh-CN"),
   );
-  const search = document.createElement("input"),
-    mode = document.createElement("select");
-  const color = document.createElement("select"),
-    list = document.createElement("div");
+  const search = document.createElement("input"), list = document.createElement("div");
   const tools = document.createElement("div"),
     footer = document.createElement("div"),
     summary = document.createElement("output");
@@ -51,21 +49,13 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
         actions.sort(key);
       });
   }
-  mode.setAttribute("aria-label", "文本匹配方式");
-  for (const [id, label] of [
-    ["contains", "包含"],
-    ["equals", "等于"],
-    ["starts", "开头是"],
-    ["ends", "结尾是"],
-  ])
-    mode.add(new Option(label, id));
-  mode.value = rule.mode || "contains";
-  color.setAttribute("aria-label", "按填充颜色筛选");
-  color.add(new Option("全部颜色", "*"));
+  const mode = optionPicker(tools, "文本匹配方式", [
+    ["contains", "包含"], ["equals", "等于"], ["starts", "开头是"], ["ends", "结尾是"],
+  ], searchChanged, { initial: rule.mode });
   if (rule.color != null) colors.add(rule.color);
-  for (const c of colors) color.add(new Option(c || "无填充", c));
-  color.value = rule.color ?? "*";
-  tools.append(mode, color);
+  const color = optionPicker(tools, "按填充颜色筛选",
+    [["*", "全部颜色"], ...Array.from(colors, c => [c, c || "无填充"])],
+    searchChanged, { initial: rule.color });
   search.type = "search";
   search.setAttribute("aria-label", name + " 列关键词");
   search.placeholder = "搜索，多个关键词用 + 分隔";
@@ -153,13 +143,11 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
       close(e.key === "Enter");
     }
   };
-  search.oninput =
-    mode.onchange =
-    color.onchange =
-      () => {
-        limit = 150;
-        update();
-      };
+  function searchChanged() {
+    limit = 150;
+    update();
+  }
+  search.oninput = searchChanged;
   menu.onkeydown = onKey;
   menu.hidden = false;
   update();

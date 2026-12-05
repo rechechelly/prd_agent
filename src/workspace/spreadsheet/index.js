@@ -1,3 +1,4 @@
+import { placeGridMenu } from "./grid-menu";
 import {
   applyWorkbookOperations,
   cellText,
@@ -68,7 +69,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     axis,
     lastCopy,
     statsTimer;
-  let previewFilters, cancelFilter;
+  let previewFilters, cancelFilter, filterColumn;
   const filterSettings = () => localFilters.get(sheet.id) || sheet;
   const filters = () => previewFilters || filterSettings().filters || {};
   formula.readOnly = readOnly;
@@ -151,6 +152,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     if (document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
     formula.classList.toggle("ss-proposed-formula", !!proposals?.has(key));
     toolbar(current?.style || {}, !!geo.filterHeaderRow);
+    floating.refresh(current?.style || {});
     if (announce) {
       onSelection?.(selection());
       clearTimeout(statsTimer);
@@ -326,6 +328,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     floating.hide();
     const baseline = filters(),
       selected = { a, b, axis, secondary };
+    filterColumn = column;
     cancelFilter = filterMenu(menu, sheet, column, baseline, geo, value, display, {
       preview(next) {
         previewFilters = next;
@@ -349,17 +352,16 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
         apply(replaceSheet(book, sheet, { cells }));
       })),
     });
-    const anchor = gridEl.querySelector('[data-filter-column="' + column + '"]') || bar;
-    const bounds = root.getBoundingClientRect(),
-      box = anchor.getBoundingClientRect();
-    menu.style.setProperty(
-      "--filter-left",
-      Math.max(4, Math.min(bounds.width - menu.offsetWidth - 4, box.left - bounds.left)) + "px",
-    );
-    menu.style.setProperty(
-      "--filter-top",
-      Math.max(4, Math.min(bounds.height - menu.offsetHeight - 4, box.bottom - bounds.top + 2)) + "px",
-    );
+    positionMenus();
+  }
+  function positionMenus() {
+    floating.position();
+    if (cancelFilter) {
+      const anchor = gridEl.querySelector('[data-filter-column="' + filterColumn + '"]');
+      if (anchor) placeGridMenu(menu, anchor, gridEl);
+      else cancelFilter();
+    }
+    if (assist) assist.position();
   }
   function switchSheet(id) {
     if (sheet.id === id) return;
@@ -460,7 +462,9 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     }
     return dr ? { row: geo.physical(index), column: pos.column } : { row: pos.row, column: index };
   }
+  const toggle = key => applyStyle({ [key]: !sheet.cells[address(a.row, a.column)]?.style?.[key] });
   const floating = selectionToolbar(root, {
+    toggle, style: applyStyle,
     ask:
       !readOnly &&
       onAskAgent &&
@@ -505,6 +509,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       single && sheet.merges?.includes(rangeLabel(area)),
       axis && hiddenSelection(sheet, axis, area).canRestore,
     );
+    floating.refresh(sheet.cells[address(a.row, a.column)]?.style || {});
   }
   const assist = !readOnly && formulaAssist(root, formula, (refs) => grid.highlight(refs));
   const grid = createGrid(
@@ -520,7 +525,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       axis: selectAxis,
       hideTools: floating.hide,
       showTools,
-      positionTools: floating.position,
+      positionTools: positionMenus,
       filter: showFilter,
       beginReference: (p) => assist && assist.begin(p),
       moveReference: (p) => assist.move(p),
@@ -580,7 +585,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
               };
         attempt(() => apply(replaceSheet(book, sheet, { freeze })));
       },
-      toggle: (key) => applyStyle({ [key]: !sheet.cells[address(a.row, a.column)]?.style?.[key] }),
+      toggle,
       style: applyStyle,
       filter: toggleFilter,
     },
@@ -769,6 +774,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       redraw(null, true);
     },
     dispose() {
+      for (const panel of root.querySelectorAll(":popover-open")) panel.hidePopover();
       cancelFilter?.();
       stopped = true;
       completion?.clear();

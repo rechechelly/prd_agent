@@ -27,30 +27,25 @@
   display: none !important;
 }
 .sheet-editor button,
-.sheet-editor select,
 .sheet-editor input {
   font: inherit;
   color: inherit;
 }
-.sheet-editor button,
-.sheet-editor select {
+.sheet-editor button {
   border: 0;
   border-radius: 5px;
   background: transparent;
   cursor: pointer;
   padding: 4px 7px;
 }
-.sheet-editor button:focus-visible,
-.sheet-editor select:focus-visible {
+.sheet-editor button:focus-visible {
   outline: 2px solid var(--ss-active);
 }
 .sheet-editor button:disabled {
   opacity: 0.35;
   cursor: default;
 }
-.sheet-editor button:hover:enabled,
-.sheet-editor select:hover,
-.sheet-editor label.ss-color:hover {
+:where(.sheet-editor) button:where(:hover:enabled) {
   background: #f1eff6;
 }
 .ss-toolbar {
@@ -73,12 +68,12 @@
   padding-left: 6px;
   border-left: 1px solid var(--ss-edge);
 }
-.ss-group button {
+:is(.ss-ribbon-row, .ss-data-tools) > button {
   min-width: 27px;
   min-height: 27px;
   line-height: 1;
 }
-.ss-group button[aria-pressed="true"] {
+:is(.ss-ribbon-row, .ss-data-tools) > button[aria-pressed="true"] {
   color: #4f3d99;
   background: var(--ss-tint);
 }
@@ -100,22 +95,6 @@
 }
 .sheet-editor .ss-strike {
   text-decoration: line-through;
-}
-.ss-color {
-  position: relative;
-  padding: 2px 6px;
-  border-radius: 5px;
-  cursor: pointer;
-  line-height: 18px;
-}
-.ss-color input {
-  opacity: 0;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  cursor: pointer;
 }
 .ss-formula {
   display: flex;
@@ -325,7 +304,7 @@
   gap: 5px;
   font-weight: 600;
 }
-.ss-pop select {
+.ss-pop .ss-choice-trigger {
   border: 1px solid var(--ss-edge);
   max-width: min(260px, 50vw);
 }
@@ -350,13 +329,13 @@
 
 .ss-head.ss-axis-selected { background: var(--ss-tint); color: var(--ss-active); font-weight: 650; }
 .ss-formula-ref { position:absolute; pointer-events:none; z-index:3; border:2px dashed currentColor; background:color-mix(in srgb,currentColor 9%,transparent); }
-.ss-selection-tools, .ss-functions {
+.ss-functions {
   position: absolute; z-index: 12; max-width: calc(100% - 8px);
   border: 1px solid var(--ss-edge); border-radius: 8px;
   background: white; box-shadow: 0 4px 18px #24203226; font-size: 13px;
 }
-.ss-selection-tools { display:flex; align-items:center; flex-wrap:wrap; padding:3px; gap:2px; }
-.ss-selection-tools button, .ss-selection-tools select { white-space:nowrap; }
+.ss-structure-tools { display:contents; }
+.ss-selection-tools button { white-space:nowrap; }
 .ss-selection-tools input { width:4.5em; padding:2px 4px; border:1px solid var(--ss-edge); border-radius:4px; }
 .ss-functions { display:flex; align-items:flex-start; max-height: min(250px,44%); overflow:auto; padding:5px; gap:7px; }
 .ss-function-list { display:flex; flex-direction:column; min-width:85px; }
@@ -380,15 +359,14 @@
 .ss-stack { align-items:flex-start; }
 .ss-ribbon-row, .ss-ribbon-command { display:flex; align-items:center; }
 .ss-ribbon-row { gap:2px; }
-.ss-ribbon-row select[aria-label="字体"], .ss-ribbon-row select[aria-label="字号"] {
+.ss-ribbon-row .ss-choice-trigger[aria-label="字体"], .ss-ribbon-row .ss-choice-trigger[aria-label="字号"] {
   border:1px solid var(--ss-edge); padding:2px 4px; height:23px;
 }
-.ss-ribbon-row select[aria-label="字体"] { width:7.5em; }
-.ss-ribbon-row select[aria-label="字号"] { width:4em; }
+.ss-ribbon-row .ss-choice-trigger[aria-label="字体"] { width:7.5em; }
+.ss-ribbon-row .ss-choice-trigger[aria-label="字号"] { width:4em; }
 .ss-toolbar { font-size:12px; gap:8px; }
 .ss-toolbar .ss-ribbon-command { gap:4px; justify-content:center; min-width:39px; min-height:48px; cursor:pointer; }
-.ss-ribbon-command select { padding:1px; max-width:5em; }
-.ss-color { border-bottom:3px solid var(--swatch); padding:2px 4px; }
+.ss-ribbon-command .ss-choice-trigger { padding:1px; max-width:5em; }
 .ss-cell { align-content:center; font:11pt/1.35 "宋体","Songti SC",SimSun,serif; }
 .ss-pinned-head { z-index:5; }
 .ss-corner { z-index:6; }
@@ -401,7 +379,7 @@
 .ss-header-filter[aria-pressed=true] { color:var(--ss-active); background:var(--ss-tint); }
 .ss-filter-panel { width:min(355px,calc(100% - 12px)); display:grid; gap:7px; }
 .ss-filter-panel > div { display:flex; align-items:center; gap:4px; }
-.ss-filter-panel select { min-width:0; max-width:115px; }
+.ss-filter-panel .ss-choice-trigger { min-width:0; max-width:115px; }
 .ss-filter-panel button { background:transparent; color:inherit; }
 .ss-filter-panel input[type=search] { width:100%; padding:6px; border:1px solid var(--ss-edge); border-radius:4px; }
 .ss-filter-panel output { margin-left:auto; color:#666; font-size:12px; }
@@ -420,9 +398,9 @@
 .ss-dedup > div:last-child { display:flex; justify-content:flex-end; gap:8px; }
 .ss-dedup > div:last-child button:last-child { color:white; background:var(--ss-active); }
 
-.ss-filter-panel { left:var(--filter-left, 4px); right:auto; top:var(--filter-top, 61px); }
+.ss-filter-panel { right:auto; overflow:auto; }
 .ss-selection-tools { position:fixed; width:max-content; }
-.ss-selection-tools.tableToolsDocked { position:static; flex:none; align-self:center; }
+
 .ss-formula-actions { display:none; align-items:center; gap:1px; padding-inline:3px; }
 .sheet-editor:has(.ss-editor:focus, .ss-formula label input:focus) .ss-formula-actions { display:flex; }
 .ss-formula-actions button { min-width:26px; font:18px/1 system-ui; }
@@ -430,6 +408,29 @@
 .ss-format-dialog::backdrop { background:#25233244; }
 .ss-format-dialog h3 { margin:0 0 12px; }
 .ss-format-dialog label { display:grid; grid-template-columns:6em minmax(0,1fr); align-items:center; gap:8px; margin:8px 0; }
-.ss-format-dialog :is(select,input,output) { min-width:0; width:100%; padding:5px; }
+.ss-format-dialog :is(.ss-choice-trigger,input,output) { min-width:0; width:100%; padding:5px; }
 .ss-format-dialog output { min-height:2em; overflow-wrap:anywhere; background:var(--ss-tint); }
 .ss-format-dialog footer { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+
+.ss-toolbar { margin-bottom:var(--picker-space, 0px); }
+.ss-choice { display:inline-flex; min-width:0; }
+.ss-choice-trigger {
+  display:inline-flex; justify-content:space-between; align-items:center; gap:5px; white-space:nowrap;
+}
+.ss-choice-trigger::after {
+  content:""; flex:none; width:5px; height:5px; margin-inline:2px;
+  border:solid currentColor; border-width:0 1px 1px 0; transform:translateY(-1px) rotate(45deg);
+}
+.ss-options {
+  position:fixed; inset:auto; margin:0; padding:3px; width:max-content; max-width:calc(100vw - 12px);
+  overflow:auto; overscroll-behavior:contain; color:#292838; background:white; border:1px solid #dce0e6;
+  border-radius:6px; box-shadow:0 3px 12px #29324a24;
+}
+.sheet-editor .ss-options > button {
+  display:block; width:100%; min-height:26px; padding:3px 9px; text-align:start; color:inherit;
+  white-space:normal; background:transparent;
+}
+.ss-options > button:is(:hover,:focus-visible,[aria-selected=true]) { background:#eeeafa; color:#504197; }
+
+.sheet-editor .ss-menu-docked { position:static; flex:none; order:1; align-self:flex-start; overflow:auto; }
+.sheet-editor:has(.ss-menu-docked:not([hidden])) .ss-foot { order:2; }

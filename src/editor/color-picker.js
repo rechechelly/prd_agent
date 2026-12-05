@@ -1,3 +1,4 @@
+import { toolbarButton as button } from "./floating-toolbar";
 import { installToolbarPopover, placeToolbarPopover } from "./toolbar-popover";
 
 const fontColors = [
@@ -12,7 +13,7 @@ const backgrounds = [
   ["黄色", "#ffe928"], ["绿色", "#62d257"], ["蓝色", "#a3bdfe"], ["紫色", "#c6a9fa"],
 ];
 
-export function installColorPicker(bar, button, applyColors) {
+export function installColorPicker(bar, applyColors) {
   const trigger = button("字体和背景颜色", "A");
   trigger.className = "colorPickerTrigger";
   const panel = document.createElement("div");
@@ -25,6 +26,7 @@ export function installColorPicker(bar, button, applyColors) {
   const swatches = [];
   const cssColor = document.createElement("span").style;
   function normalize(value) {
+    cssColor.color = "";
     cssColor.color = value;
     return cssColor.color;
   }
@@ -40,7 +42,7 @@ export function installColorPicker(bar, button, applyColors) {
     grid.ariaLabel = label;
     for (const [name, hex, legacy] of palette) {
       const font = mark === "textColor", color = normalize(hex);
-      const item = button(label + " · " + name, font ? "A" : "", () => apply({ [mark]: color }));
+      const item = button(label + " · " + name, font ? "A" : "", () => apply({ [mark]: hex }));
       item.className = font ? "fontSwatch" : color ? "backgroundSwatch" : "clearSwatch";
       item.style.setProperty("--swatch", color);
       grid.append(item);
@@ -54,7 +56,7 @@ export function installColorPicker(bar, button, applyColors) {
   reset.className = "resetColors";
   panel.append(reset);
 
-  installToolbarPopover(panel, trigger, bar, () => panel.querySelector('[aria-pressed="true"]') || swatches[0].item);
+  installToolbarPopover(panel, trigger, () => panel.querySelector('[aria-pressed="true"]') || swatches[0].item);
   return function refresh(values) {
     if (!values) {
       if (panel.matches(":popover-open")) panel.hidePopover();
@@ -64,11 +66,14 @@ export function installColorPicker(bar, button, applyColors) {
     trigger.disabled = fonts.size === 0 && fills.size === 0;
     const [font] = fonts, [fill] = fills;
     trigger.style.color = fonts.size === 1 && font ? font : "";
+    const selected = {
+      textColor: fonts.size === 1 ? normalize(font || "") || swatches[0].color : null,
+      backgroundColor: fills.size === 1 ? normalize(fill || "") : null,
+    };
     for (const { item, mark, color, legacy } of swatches) {
-      const value = mark === "textColor" ? (fonts.size === 1 ? font || swatches[0].color : null)
-        : fills.size === 1 ? fill || "" : null;
+      const value = selected[mark];
       item.setAttribute("aria-pressed", value === color || (legacy != null && value === legacy));
     }
-    if (panel.matches(":popover-open")) placeToolbarPopover(panel, trigger, bar);
+    if (panel.matches(":popover-open")) placeToolbarPopover(panel, trigger);
   };
 }

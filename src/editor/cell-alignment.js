@@ -64,7 +64,7 @@ export function installAlignmentMenu(bar, editor, button) {
     }
     panel.append(group);
   }
-  installToolbarPopover(panel, trigger, bar, () => panel.querySelector('[aria-checked="true"]') || items[0].item);
+  installToolbarPopover(panel, trigger, () => panel.querySelector('[aria-checked="true"]') || items[0].item);
   panel.onkeydown = event => {
     const at = items.findIndex(({item}) => item === event.target);
     let next;
@@ -100,6 +100,6 @@ export function installAlignmentMenu(bar, editor, button) {
       trigger.innerHTML = icon(glyph);
       trigger.dataset.glyph = glyph;
     }
-    if (panel.matches(":popover-open")) placeToolbarPopover(panel, trigger, bar);
+    if (panel.matches(":popover-open")) placeToolbarPopover(panel, trigger);
   };
 }

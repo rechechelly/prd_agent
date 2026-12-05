@@ -1,17 +1,38 @@
-import { control } from "./toolbar";
-import { placeTableToolbar } from "../../editor/floating-toolbar";
+import { optionPicker } from "./option-picker";
+import { control, sheetColors } from "./toolbar";
+import { placeTableToolbar, textMarks } from "../../editor/floating-toolbar";
 import { rangeLabel } from "./ranges";
 
 export function selectionToolbar(root, actions) {
   const bar = document.createElement("div");
-  bar.className = "ss-selection-tools";
+  bar.className = "textSelectionBar cellToolbar ss-selection-tools";
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "选区工具");
   bar.hidden = true;
   const grid = root.querySelector(".ss-grid");
-  grid.after(bar);
+  grid.before(bar);
+  const structure = document.createElement("span");
+  structure.className = "ss-structure-tools";
+  bar.append(structure);
+  const marks = [];
+  for (const [key, label, symbol] of textMarks) {
+    const mark = control(bar, label, () => actions.toggle(key), null, symbol);
+    mark.dataset.mark = key;
+    marks.push(mark);
+  }
+  const refreshColors = sheetColors(bar, actions.style);
+  control(bar, "单元格格式", actions.format, null, "格式");
+  control(bar, "复制", actions.copy, "copy");
+  optionPicker(bar, "粘贴", [["values", "粘贴为数值"], ["formulas", "粘贴为公式"]], actions.paste, {command: true});
+  control(bar, "清空内容", actions.clear);
+  if (actions.ask) control(bar, "问 Agent", actions.ask);
+  function refresh(style) {
+    if (bar.hidden) return;
+    for (const mark of marks) mark.setAttribute("aria-pressed", !!style[mark.dataset.mark]);
+    refreshColors(style);
+  }
   function show(axis, area, canMerge, canUnmerge, canRestore) {
-    bar.replaceChildren();
+    structure.replaceChildren();
     bar.hidden = false;
     if (axis) {
       const rows = axis === "row",
@@ -22,40 +43,22 @@ export function selectionToolbar(root, actions) {
       count.step = "1";
       count.value = String(rows ? area.bottom - area.top + 1 : area.right - area.left + 1);
       count.setAttribute("aria-label", "插入" + unit + "数");
-      bar.append(count);
+      structure.append(count);
       for (const [side, label] of [
         ["before", rows ? "上" : "左"],
         ["after", rows ? "下" : "右"],
       ]) {
-        control(bar, "向" + label + "插入" + unit, () => {
+        control(structure, "向" + label + "插入" + unit, () => {
           if (count.reportValidity() && Number.isSafeInteger(count.valueAsNumber) && count.valueAsNumber > 0)
             actions.structure("insert_" + (rows ? "rows" : "columns"), side, count.valueAsNumber);
         });
       }
-      control(bar, "删除选中" + unit, () => actions.structure("delete_" + (rows ? "rows" : "columns")));
-      control(bar, "隐藏" + unit, () => actions.visibility(false));
-      control(bar, "取消隐藏" + unit, () => actions.visibility(true)).disabled = !canRestore;
+      control(structure, "删除选中" + unit, () => actions.structure("delete_" + (rows ? "rows" : "columns")));
+      control(structure, "隐藏" + unit, () => actions.visibility(false));
+      control(structure, "取消隐藏" + unit, () => actions.visibility(true)).disabled = !canRestore;
     } else {
-      control(bar, canUnmerge ? "取消合并" : "合并单元格", actions.merge).disabled = !(canMerge || canUnmerge);
+      control(structure, canUnmerge ? "取消合并" : "合并单元格", actions.merge, null, canUnmerge ? "拆分" : "合并").disabled = !(canMerge || canUnmerge);
     }
-    if (actions.ask) control(bar, "问 Agent", actions.ask);
-    control(bar, "单元格格式", actions.format, null, "格式");
-    control(bar, "复制", actions.copy, "copy");
-    const paste = document.createElement("select");
-    paste.setAttribute("aria-label", "选择粘贴方式");
-    for (const [id, label] of [
-      ["", "粘贴"],
-      ["values", "粘贴为数值"],
-      ["formulas", "粘贴为公式"],
-    ])
-      paste.add(new Option(label, id));
-    paste.onchange = () => {
-      const mode = paste.value;
-      paste.value = "";
-      if (mode) actions.paste(mode);
-    };
-    bar.append(paste);
-    control(bar, "清空内容", actions.clear);
     bar.title = rangeLabel(area);
   }
   function position() {
@@ -73,7 +76,9 @@ export function selectionToolbar(root, actions) {
   return {
     show,
     position,
+    refresh,
     hide: () => {
+      for (const panel of bar.querySelectorAll(":popover-open")) panel.hidePopover();
       bar.hidden = true;
     },
     contains: (el) => bar.contains(el),

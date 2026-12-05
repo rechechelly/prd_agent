@@ -1,3 +1,4 @@
+import { toolbarButton as button } from "./floating-toolbar";
 // Handles live outside the editable DOM, so copied and saved documents contain only content.
 import { CellSelection, TableMap } from "@tiptap/pm/tables";
 import { closeHistory } from "@tiptap/pm/history";
@@ -71,15 +72,6 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
     overlay = document.createElement("div");
   overlay.className = "blockTools";
   document.body.append(overlay);
-  const button = (name, text, click) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.title = b.ariaLabel = name;
-    b.textContent = text;
-    b.onmousedown = (e) => e.preventDefault();
-    b.onclick = click;
-    return b;
-  };
   installTextToolbar(editor, button, installBlockSelection(editor), quoteSelection);
   const cellBar = installCellToolbar(editor, button, quoteSelection, getFile);
   const handle = button("段落工具", "+ ", () => showMenu());

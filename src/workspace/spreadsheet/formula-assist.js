@@ -1,3 +1,4 @@
+import { placeGridMenu } from "./grid-menu";
 import { FUNCTION_NAMES, callAt, functionSignature, nameAt, refAt, scanReferences } from "xlcalc";
 import { functionDescription } from "xlcalc/function-text";
 import { rangeLabel } from "./ranges";
@@ -89,17 +90,10 @@ export function formulaAssist(root, bar, onReferences) {
       panel.append(tip);
     }
     panel.hidden = !panel.childNodes.length;
-    if (panel.hidden) return;
-    const base = root.getBoundingClientRect(),
-      box = editor.getBoundingClientRect();
-    const left = Math.max(4, Math.min(box.left - base.left, root.clientWidth - panel.offsetWidth - 4));
-    const above = box.top - base.top - panel.offsetHeight - 4;
-    panel.style.left = left + "px";
-    panel.style.top =
-      Math.max(
-        0,
-        above >= 0 ? above : Math.min(root.clientHeight - panel.offsetHeight, box.bottom - base.top + 3),
-      ) + "px";
+    position();
+  }
+  function position() {
+    if (editor && !panel.hidden) placeGridMenu(panel, editor, root.querySelector(".ss-grid"));
   }
   function replace(from, to, replacement, caret) {
     editor.setRangeText(replacement, from, to, "end");
@@ -151,6 +145,7 @@ export function formulaAssist(root, bar, onReferences) {
       }
     });
   return {
+    position,
     begin(point) {
       if (!editor?.value.startsWith("=")) return false;
       const text = editor.value,

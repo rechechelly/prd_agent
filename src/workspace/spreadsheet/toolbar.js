@@ -1,3 +1,6 @@
+import { textMarks } from "../../editor/floating-toolbar";
+import { installColorPicker } from "../../editor/color-picker";
+import { optionPicker } from "./option-picker";
 import { icon } from "../../icons";
 
 export function control(parent, label, fn, symbol, text = label) {
@@ -28,62 +31,36 @@ function row(parent) {
   return el;
 }
 
-function choice(parent, title, items, action, command = false) {
-  const select = document.createElement("select");
-  select.title = title;
-  select.setAttribute("aria-label", title);
-  if (command) select.add(new Option(title, ""));
-  for (const [value, label] of items) select.add(new Option(label, value));
-  select.onchange = () => {
-    const value = select.value;
-    if (command) select.value = "";
-    action(value);
-  };
-  parent.append(select);
-  return select;
-}
-
-function colorControl(parent, label, glyph, value, action) {
-  const wrap = document.createElement("label"),
-    input = document.createElement("input");
-  wrap.className = "ss-color";
-  wrap.title = label;
-  wrap.innerHTML = icon(glyph);
-  input.type = "color";
-  input.value = value;
-  input.setAttribute("aria-label", label);
-  input.onchange = () => action(input.value);
-  wrap.append(input);
-  parent.append(wrap);
-  return (color) => {
-    input.value = /^#[0-9a-f]{6}$/i.test(color) ? color : value;
-    wrap.style.setProperty("--swatch", input.value);
-  };
+export function sheetColors(parent, applyStyle) {
+  const refresh = installColorPicker(parent, colors => {
+    const style = {};
+    if ("textColor" in colors) style.color = colors.textColor;
+    if ("backgroundColor" in colors) style.background = colors.backgroundColor;
+    applyStyle(style);
+  });
+  return style => refresh(style && {
+    textColor: new Set([style.color || ""]), backgroundColor: new Set([style.background || ""]),
+  });
 }
 
 const sizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 48, 72];
 const fonts = ["宋体", "微软雅黑", "等线", "黑体", "Arial", "Calibri", "Times New Roman", "Courier New"];
-function reflect(select, value) {
-  if (![...select.options].some((o) => o.value === value)) select.add(new Option(value, value));
-  select.value = value;
-}
-
 export function makeToolbar(el, actions, readOnly) {
   const refresh = [];
   if (!readOnly) {
     const text = group(el, "字体设置", "ss-group ss-stack"),
       face = row(text),
       marks = row(text);
-    const font = choice(
+    const font = optionPicker(
       face,
       "字体",
       fonts.map((f) => [f, f]),
       (fontFamily) => actions.style({ fontFamily }),
     );
-    const size = choice(
+    const size = optionPicker(
       face,
       "字号",
-      sizes.map((s) => [s, s]),
+      sizes.map((s) => [String(s), String(s)]),
       (value) => actions.style({ fontSize: Number(value) }),
     );
     for (const [sign, label] of [
@@ -98,20 +75,15 @@ export function makeToolbar(el, actions, readOnly) {
         sign === 1 ? "A⁺" : "A⁻",
       );
     refresh.push((style) => {
-      reflect(font, style.fontFamily || "宋体");
-      reflect(size, String(style.fontSize || 11));
+      font.value = style.fontFamily || "宋体";
+      size.value = String(style.fontSize || 11);
     });
-    for (const [key, label, symbol] of [
-      ["bold", "加粗", "B"],
-      ["italic", "斜体", "I"],
-      ["underline", "下划线", "U"],
-      ["strike", "删除线", "S"],
-    ]) {
+    for (const [key, label, symbol] of textMarks) {
       const b = control(marks, label, () => actions.toggle(key), null, symbol);
       b.className = "ss-" + key;
       refresh.push((style) => b.setAttribute("aria-pressed", !!style[key]));
     }
-    choice(
+    optionPicker(
       marks,
       "边框",
       [
@@ -121,15 +93,9 @@ export function makeToolbar(el, actions, readOnly) {
         ["none", "无框线"],
       ],
       actions.border,
-      true,
+      {command: true},
     );
-    for (const [key, label, glyph, initial] of [
-      ["background", "填充颜色", "paint", "#fff29b"],
-      ["color", "字体颜色", "fontColor", "#242333"],
-    ]) {
-      const sync = colorControl(marks, label, glyph, initial, (v) => actions.style({ [key]: v }));
-      refresh.push((style) => sync(style[key]));
-    }
+    refresh.push(sheetColors(marks, actions.style));
     control(marks, "清除格式", () => actions.style(null), "erase");
     const alignment = group(el, "对齐方式", "ss-group ss-stack"),
       vertical = row(alignment),
@@ -165,7 +131,7 @@ export function makeToolbar(el, actions, readOnly) {
     control(vertical, "增加缩进", () => actions.indent(1), "indent");
     const wrap = control(horizontal, "自动换行", () => actions.toggle("wrap"), "wrap");
     refresh.push((style) => wrap.setAttribute("aria-pressed", !!style.wrap));
-    choice(
+    optionPicker(
       horizontal,
       "合并",
       [
@@ -173,16 +139,16 @@ export function makeToolbar(el, actions, readOnly) {
         ["split", "取消合并"],
       ],
       actions.merge,
-      true,
+      {command: true},
     );
   }
   const data = group(el, "数据工具", "ss-group ss-data-tools");
   function command(title, glyph, items, fn) {
-    const label = document.createElement("label");
+    const label = document.createElement("div");
     label.className = "ss-ribbon-command";
     label.innerHTML = icon(glyph);
     data.append(label);
-    choice(label, title, items, fn, true);
+    optionPicker(label, title, items, fn, {command: true});
   }
   function button(title, glyph, fn) {
     const b = control(data, title, fn, glyph);

@@ -1,4 +1,4 @@
-import { floatingToolbar, placeToolbar } from "./floating-toolbar";
+import { floatingToolbar, placeToolbar, textMarks } from "./floating-toolbar";
 import { AllSelection, TextSelection } from "@tiptap/pm/state";
 import { installColorPicker } from "./color-picker";
 import { applySelectionMarks, selectionMarkValues, toggleSelectionMark } from "./selection-marks";
@@ -39,10 +39,7 @@ export function installSourceToolbar(view, bounds, quote) {
 }
 
 export function installMarkControls(bar, editor, button, getRanges) {
-  const marks = [
-    ["bold", "加粗", "B"], ["italic", "斜体", "I"], ["strike", "删除线", "S"],
-    ["underline", "下划线", "U"], ["code", "行内代码", "</>"],
-  ];
+  const marks = [...textMarks, ["code", "行内代码", "</>"]];
   const controls = marks.map(([name, label, symbol]) => {
     const control = button(label, symbol, () => toggleSelectionMark(editor, getRanges(), name));
     control.dataset.mark = name;
@@ -50,7 +47,7 @@ export function installMarkControls(bar, editor, button, getRanges) {
     return control;
   });
   const names = [...marks.map(([name]) => name), "textColor", "backgroundColor"];
-  const refreshColors = installColorPicker(bar, button, colors => applySelectionMarks(editor, getRanges(), colors));
+  const refreshColors = installColorPicker(bar, colors => applySelectionMarks(editor, getRanges(), colors));
   let lastState, values;
   return () => {
     if (bar.hidden) { refreshColors(); return; }

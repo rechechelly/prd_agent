@@ -1,3 +1,18 @@
+export const textMarks = [
+  ["bold", "加粗", "B"], ["italic", "斜体", "I"],
+  ["strike", "删除线", "S"], ["underline", "下划线", "U"],
+];
+
+export function toolbarButton(name, text, click) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.title = b.ariaLabel = name;
+  b.textContent = text;
+  b.onmousedown = (e) => e.preventDefault();
+  b.onclick = click;
+  return b;
+}
+
 export function floatingToolbar(label) {
   const bar = document.createElement("div");
   bar.className = "textSelectionBar";

@@ -1,6 +1,4 @@
 const paths = {
-  paint: "M4 11l8-8 8 8-8 8z M6 11h12 M6 2l6 6 M20 16l2 4a2 2 0 0 1-4 0z",
-  fontColor: "M5 18l6-15h2l6 15 M7 13h10 M3 21h18",
   dedup: "M3 4h12v13H3z M8 7h12v13H8z M12 11l5 5 M17 11l-5 5",
   erase: "M4 13L15 2l7 7L11 20H8z M8 9l7 7 M10 20h12",
   indent: "M3 4h18 M11 9h10 M11 15h10 M3 20h18 M3 8l4 4-4 4",
