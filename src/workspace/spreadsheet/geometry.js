@@ -1,10 +1,11 @@
-import { cellAddress, cellIndices } from "../../../shared/table-cells.mjs";
+import { rowFilter } from "../../../shared/workbook-filters.mjs";
+import { cellAddress, cellIndices, columnLabel } from "../../../shared/table-cells.mjs";
 
 import { WORKBOOK_LIMITS } from "../../../shared/workbook.mjs";
 
 export const { rows: ROWS, columns: COLS } = WORKBOOK_LIMITS;
 export const address = (r, c) => cellAddress(r + 1, c + 1);
-export const columnName = (c) => address(0, c).slice(0, -1);
+export const columnName = (c) => columnLabel(c + 1);
 export const limit = (n, low, high) => Math.min(high, Math.max(low, n));
 
 export function selectionBounds(a, b) {
@@ -49,13 +50,44 @@ export function sizedAxis(count, regular, exceptions) {
   return { count, offset, index, size: (i) => offset(i + 1) - offset(i) };
 }
 
-export function sheetGeometry(sheet, value, filters) {
+export function visibleIndex(index, step, hidden, maximum) {
+  if (!hidden.has(index)) return index;
+  let next = index;
+  while (next >= 0 && next < maximum && hidden.has(next)) next += step;
+  if (next >= 0 && next < maximum) return next;
+  next = index;
+  while (hidden.has(next)) next -= step;
+  return next;
+}
+
+const layoutCache = new WeakMap();
+function measureSheet(sheet, value) {
   let lastRow = 0,
     lastCol = 0;
-  const rows = new Set([0]);
+  const rows = new Set([0]),
+    rowHeights = { ...sheet.rowHeights };
+  let context;
   for (const key of Object.keys(sheet.cells)) {
     const { row, column } = cellIndices(key);
     rows.add(row);
+    const cell = sheet.cells[key],
+      style = cell.style;
+    if ((style?.wrap || style?.fontSize > 14) && !sheet.rowHeights?.[row + 1]) {
+      const size = style.fontSize || 11;
+      let lines = 1;
+      if (style.wrap) {
+        context ||= document.createElement("canvas").getContext("2d");
+        context.font = (style.bold ? "bold " : "") + size + "pt " + (style.fontFamily || "serif");
+        const width = Math.max(
+          12,
+          (sheet.columnWidths?.[columnName(column)] || 16) * 7 - 12 - (style.indent || 0) * 12,
+        );
+        lines = String(value(sheet.id, key))
+          .split("\n")
+          .reduce((n, line) => n + Math.max(1, Math.ceil(context.measureText(line).width / width)), 0);
+      }
+      rowHeights[row + 1] = Math.max(rowHeights[row + 1] || 0, Math.ceil(lines * size * 1.35 + 7));
+    }
     lastRow = Math.max(lastRow, row);
     lastCol = Math.max(lastCol, column);
   }
@@ -67,33 +99,58 @@ export function sheetGeometry(sheet, value, filters) {
     lastRow = Math.max(lastRow, area.bottom);
     lastCol = Math.max(lastCol, area.right);
   }
-  const matches = Object.entries(filters);
-  const visible = matches.length
-    ? [...rows]
-        .sort((a, b) => a - b)
-        .filter(
-          (row) =>
-            row === 0 ||
-            matches.every(
-              ([col, expected]) => String(value(sheet.id, col + (row + 1)) ?? "") === String(expected),
-            ),
-        )
+  const hiddenRows = new Set((sheet.hiddenRows || []).map((n) => n - 1));
+  const hiddenCols = new Set((sheet.hiddenColumns || []).map((n) => n - 1));
+  for (const n of hiddenRows) lastRow = Math.min(ROWS - 1, Math.max(lastRow, n + 1));
+  for (const n of hiddenCols) lastCol = Math.min(COLS - 1, Math.max(lastCol, n + 1));
+  return {
+    dataRows: [...rows].sort((a, b) => a - b),
+    lastRow,
+    lastCol,
+    merges,
+    hiddenRows,
+    hiddenCols,
+    rowHeights,
+  };
+}
+
+export function sheetGeometry(sheet, value, filters, display) {
+  let base = layoutCache.get(sheet);
+  if (!base || base.value !== value) {
+    base = { ...measureSheet(sheet, value), value };
+    layoutCache.set(sheet, base);
+  }
+  const { dataRows, lastRow, lastCol, merges, hiddenRows, hiddenCols, rowHeights } = base;
+  const accepts = rowFilter(sheet, filters, value, display);
+  const visible = Object.keys(filters).length
+    ? dataRows.filter((row) => !hiddenRows.has(row) && (!row || accepts(row)))
     : null;
+  if (visible && !visible.length) visible.push(visibleIndex(0, 1, hiddenRows, ROWS));
   const ranks = visible && new Map(visible.map((row, i) => [row, i]));
   return {
     visible,
+    hiddenRows,
+    hiddenCols,
+    dataRows,
     rank: (row) => (ranks ? ranks.get(row) : row),
     physical: (i) => (visible ? visible[i] : i),
     lastRow,
     lastCol,
     merges,
-    widths: Object.entries(sheet.columnWidths || {}).map(([col, w]) => [
-      cellIndices(col + "1").column,
-      limit(Math.round(w * 7 + 5), 28, 800),
-    ]),
-    heights: Object.entries(sheet.rowHeights || {}).flatMap(([row, h]) => {
-      const i = ranks ? ranks.get(Number(row) - 1) : Number(row) - 1;
-      return i == null ? [] : [[i, limit(Math.round((h * 4) / 3), 18, 400)]];
-    }),
+    widths: [
+      ...Object.entries(sheet.columnWidths || {})
+        .map(([col, w]) => [cellIndices(col + "1").column, limit(Math.round(w * 7 + 5), 28, 800)])
+        .filter(([i]) => !hiddenCols.has(i)),
+      ...Array.from(hiddenCols, (i) => [i, 0]),
+    ],
+    heights: [
+      ...Object.entries(rowHeights).flatMap(([row, h]) => {
+        const i = ranks ? ranks.get(Number(row) - 1) : Number(row) - 1;
+        return i == null || hiddenRows.has(Number(row) - 1)
+          ? []
+          : [[i, limit(Math.round((h * 4) / 3), 18, 400)]];
+      }),
+      ...(ranks ? [] : Array.from(hiddenRows, (i) => [i, 0])),
+    ],
   };
 }

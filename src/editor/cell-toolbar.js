@@ -3,6 +3,7 @@ import { CellSelection, isInTable, selectedRect } from "@tiptap/pm/tables";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { icon } from "../shared";
 import { installAlignmentMenu } from "./cell-alignment";
+import { fillableRange, fillDocumentCells } from "./table-fill";
 import { downloadCellRange } from "./table-csv";
 import { cellMarkRanges } from "./selection-marks";
 import { floatingToolbar, placeToolbar } from "./floating-toolbar";
@@ -14,7 +15,9 @@ export function installCellToolbar(editor, button, quote, getFile) {
   const root = editor.view.dom;
   const merge = button("合并单元格", "合并", () => editor.chain().focus().mergeCells().run());
   const split = button("取消合并单元格", "拆分", () => editor.chain().focus().splitCell().run());
-  bar.append(merge, split);
+  const fillDown = button("向下填充（以选区首行为准）", "向下填充", () => fillDocumentCells(editor, true));
+  const fillRight = button("向右填充（以选区首列为准）", "向右填充", () => fillDocumentCells(editor, false));
+  bar.append(merge, split, fillDown, fillRight);
   const refreshAlign = installAlignmentMenu(bar, editor, button);
   const refreshMarks = installMarkControls(bar, editor, button, () => cellMarkRanges(editor.state));
   const csv = button("下载所选单元格为 CSV", "", () => {
@@ -65,6 +68,9 @@ export function installCellToolbar(editor, button, quote, getFile) {
     const left = Math.max(a.left, clip.left), right = Math.min(b.right, clip.right);
     // Leave the column selection rail above the table free for the next drag or Shift-click.
     const top = rect.top === 0 ? a.top - 26 : a.top;
+    const canFill = selection instanceof CellSelection && fillableRange(rect, offsets);
+    fillDown.hidden = !canFill || rect.bottom - rect.top < 2;
+    fillRight.hidden = !canFill || rect.right - rect.left < 2;
     merge.disabled = !editor.can().mergeCells();
     split.disabled = !editor.can().splitCell();
     if (left >= right || b.bottom <= bounds.top || a.top >= bounds.bottom) bar.hidden = true;

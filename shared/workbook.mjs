@@ -1,4 +1,5 @@
 import { cellAddress } from "./table-cells.mjs";
+import { validFilter } from "./workbook-filters.mjs";
 import { workbookSeries } from "./workbook-series.mjs";
 import {
   coordinate,
@@ -58,9 +59,12 @@ function checkCell(cell) {
   if (cell.style != null && !plain(cell.style)) throw Error("单元格样式需为对象");
   for (const [key, val] of Object.entries(cell.style ?? {})) {
     if (val == null) continue;
-    if (["bold", "italic", "underline", "strike"].includes(key) && typeof val !== "boolean")
+    if (key === "fontSize" && (!Number.isFinite(val) || val < 1 || val > 409) ||
+        key === "border" && (!Number.isInteger(val) || val < 0 || val > 15) ||
+        key === "indent" && (!Number.isInteger(val) || val < 0 || val > 250)) throw Error("无效的单元格格式");
+    if (["bold", "italic", "underline", "strike","wrap"].includes(key) && typeof val !== "boolean")
       throw Error("字体样式开关应为布尔值");
-    if (["color", "background", "align", "format", "numberFormat"].includes(key) && typeof val !== "string")
+    if (["color", "background", "align", "format", "numberFormat","vertical","fontFamily"].includes(key) && typeof val !== "string")
       throw Error("颜色、对齐和数值格式应为文本");
   }
 }
@@ -81,6 +85,16 @@ export function validateWorkbook(book) {
       selectors.add(key);
     }
     if (!plain(sheet.cells)) throw Error("工作表缺少单元格");
+    for (const [field, limit] of [["hiddenRows", MAX_ROWS], ["hiddenColumns", MAX_COLS]]) {
+      const indexes = sheet[field];
+      if (indexes !== undefined && (!Array.isArray(indexes) || indexes.length >= limit ||
+          indexes.some(i => !Number.isSafeInteger(i) || i < 1 || i > limit) || new Set(indexes).size !== indexes.length))
+        throw Error("隐藏行列需要有效且不重复的编号，并保留至少一行或一列可见");
+    }
+    if (sheet.freeze !== undefined && (!plain(sheet.freeze) ||
+        !Number.isInteger(sheet.freeze.rows) || sheet.freeze.rows < 0 || sheet.freeze.rows >= MAX_ROWS ||
+        !Number.isInteger(sheet.freeze.columns) || sheet.freeze.columns < 0 || sheet.freeze.columns >= MAX_COLS))
+      throw Error("冻结窗格超出工作表范围");
     if (sheet.merges !== undefined) {
       if (!Array.isArray(sheet.merges)) throw Error("合并区域需为坐标范围列表");
       const occupied = new Set();
@@ -116,8 +130,7 @@ export function validateWorkbook(book) {
         }
         if (field !== "filters" && (!Number.isFinite(value) || value < 0))
           throw Error("行高和列宽应为非负数字");
-        if (field === "filters" && !["string", "number", "boolean"].includes(typeof value))
-          throw Error("筛选值需为文本、数字或布尔值");
+        if (field === "filters" && !validFilter(value)) throw Error("列筛选条件无效");
       }
     }
     for (const address in sheet.cells) {
@@ -233,6 +246,12 @@ function resizeSheet(sheet, op) {
       x = move(rows ? row : column);
     if (x) out.cells[cellAddress(rows ? x[0] : row, rows ? column : x[0])] = cell;
   }
+  const dimension = rows ? "rows" : "columns";
+  const frozen = sheet.freeze?.[dimension];
+  if (frozen && at <= frozen) out.freeze = {...sheet.freeze,
+    [dimension]: insert ? Math.min(limit - 1,frozen + count) : frozen - Math.min(count,frozen - at + 1)};
+  const hidden = rows ? "hiddenRows" : "hiddenColumns";
+  if (sheet[hidden]) out[hidden] = sheet[hidden].flatMap(index => move(index)?.slice(0, 1) ?? []);
   if (sheet.merges)
     out.merges = sheet.merges.flatMap((range) => {
       const { top, bottom, left, right } = workbookRange(range);

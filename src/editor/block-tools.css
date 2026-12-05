@@ -175,24 +175,27 @@
   color: #68727f;
 }
 
-.tiptap .tableWrapper { margin-block: 32px 12px; }
+#editor .tableWrapper { padding: 24px 0 0 26px; margin-block: 8px 12px; }
+#editor [data-doc-column]::before, #editor [data-doc-row]::after {
+  position: absolute; display: grid; place-items: center;
+  color: var(--muted); background: #f3f4f8; font: 500 11px/1 system-ui;
+  pointer-events: none; user-select: none;
+}
+#editor [data-doc-column]::before { content: attr(data-doc-column); inset: -24px 0 auto; height: 22px; }
+#editor [data-doc-row]::after { content: attr(data-doc-row); inset: 0 auto 0 -26px; width: 24px; }
+#editor .selectedCell[data-doc-row] { box-shadow: inset 0 0 0 100vmax #507de83b; }
 .tableRail { position:fixed; pointer-events:auto; touch-action:none; user-select:none; }
 .tableRail.rows { width:26px; }
 .tableRail.columns { height:26px; }
 .tableRail .axisHandle {
   position:absolute; padding:0; border:0; border-radius:0;
-  background:transparent; cursor:pointer;
+  background:#e3e7f0; cursor:pointer; color:#414957; font:500 11px/1 system-ui;
 }
 .tableRail.columns .axisHandle { top:0; height:100%; }
 .tableRail.rows .axisHandle { left:0; width:100%; }
-.axisHandle::before {
-  content:""; position:absolute; background:#e3e7f0; border-radius:4px;
-}
-.columns .axisHandle::before { inset:6px 1px 2px; }
-.rows .axisHandle::before { inset:1px 2px 1px 6px; }
-.axisHandle:hover::before, .axisHandle:focus-visible::before { background:#c1b6ed; }
-.axisHandle[aria-pressed=true]::before { background:#9686d2; }
-.tiptap .selectedCell::after {
+.axisHandle:hover, .axisHandle:focus-visible { background:#c1b6ed; }
+.axisHandle[aria-pressed=true] { background:#9686d2; }
+.tiptap .selectedCell:not([data-doc-row])::after {
   content: "";
   position: absolute;
   inset: 0;

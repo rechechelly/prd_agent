@@ -1,4 +1,5 @@
 import { address, columnName, limit, ROWS, COLS, sizedAxis, selectionBounds } from "./geometry";
+import { frozenAxis } from "./frozen-axis";
 import { fillExtent } from "./fill";
 import { paintCell } from "./clipboard";
 
@@ -30,7 +31,8 @@ export function createGrid(el, events, readOnly) {
     frame,
     drag,
     lastCell,
-    editing;
+    editing,
+    references = [];
   const stop = new AbortController(),
     signal = stop.signal;
   function layout() {
@@ -56,10 +58,14 @@ export function createGrid(el, events, readOnly) {
       nodes = document.createDocumentFragment();
     const x0 = el.scrollLeft,
       y0 = el.scrollTop;
-    const r0 = h.index(y0),
-      c0 = w.index(x0);
-    const r1 = h.index(y0 + el.clientHeight),
-      c1 = w.index(x0 + el.clientWidth);
+    const { horizontal, vertical } = panes();
+    function rectBox(cls, text, left, right, top, bottom) {
+      const x = horizontal.span(left, right),
+        y = vertical.span(top, bottom);
+      const node = box(cls, text, gutter + x.from, heading + y.from, x.size, y.size);
+      if (x.clip || y.clip) node.style.clipPath = `inset(${y.clip}px 0 0 ${x.clip}px)`;
+      return node;
+    }
     function box(cls, text, x, y, width, height) {
       const e = document.createElement("div");
       e.className = cls;
@@ -69,26 +75,38 @@ export function createGrid(el, events, readOnly) {
       return e;
     }
     const visibleMerges = geo.merges.filter(
-      (m) => m.bottom >= geo.physical(r0) && m.top <= geo.physical(r1) && m.right >= c0 && m.left <= c1,
+      (m) =>
+        vertical.indexes.some((i) => m.top <= geo.physical(i) && m.bottom >= geo.physical(i)) &&
+        horizontal.indexes.some((c) => m.left <= c && m.right >= c),
     );
     function cellAt(row, column, topRank, endRank, endColumn) {
+      if (w.offset(endColumn + 1) === w.offset(column) || h.offset(endRank + 1) === h.offset(topRank)) return;
       const key = address(row, column),
         style = sheet.cells[key]?.style;
-      const cell = box(
-        "ss-cell",
-        display(key),
-        gutter + w.offset(column),
-        heading + h.offset(topRank),
-        w.offset(endColumn + 1) - w.offset(column),
-        h.offset(endRank + 1) - h.offset(topRank),
-      );
+      const cell = rectBox("ss-cell", display(key), column, endColumn, topRank, endRank);
       cell.dataset.cell = key;
+      if (row === 0 && sheet.cells[key] && !editing && !references.length) {
+        const filter = document.createElement("button");
+        filter.type = "button";
+        filter.dataset.filterColumn = column;
+        filter.className = "ss-header-filter";
+        filter.setAttribute("aria-label", "筛选 " + columnName(column) + " 列");
+        filter.setAttribute("aria-pressed", Object.hasOwn(view.filters, columnName(column)));
+        filter.textContent = "▾";
+        filter.onclick = (e) => {
+          e.stopPropagation();
+          events.filter(column);
+        };
+        cell.append(filter);
+      }
       cell.id = view.uid + "-" + key;
       cell.setAttribute("role", "gridcell");
       cell.setAttribute("aria-rowindex", String(row + 1));
       cell.setAttribute("aria-colindex", String(column + 1));
       const selected = view.areas.some(
-        (rect) => rect.top <= row && rect.bottom >= row && rect.left <= column && rect.right >= column,
+        (rect) =>
+          (rect.axis === "column" || (rect.top <= row && rect.bottom >= row)) &&
+          (rect.axis === "row" || (rect.left <= column && rect.right >= column)),
       );
       cell.setAttribute("aria-selected", String(selected));
       const proposal = view.proposals?.get(key);
@@ -115,29 +133,39 @@ export function createGrid(el, events, readOnly) {
       const topRank = geo.rank(m.top);
       if (topRank != null) cellAt(m.top, m.left, topRank, geo.rank(m.bottom) ?? topRank, m.right);
     }
-    for (let i = r0; i <= r1; i++) {
+    for (const i of vertical.indexes) {
       const row = geo.physical(i),
-        top = heading + h.offset(i);
+        top = heading + vertical.span(i, i).from;
       const merged = visibleMerges.filter((m) => m.top <= row && m.bottom >= row);
-      for (let c = c0; c <= c1; c++)
+      for (const c of horizontal.indexes)
         if (!merged.some((m) => m.left <= c && m.right >= c)) cellAt(row, c, i, i, c);
       const rowhead = box("ss-head ss-row", String(row + 1), x0, top, gutter, h.size(i));
       rowhead.setAttribute("role", "rowheader");
       rowhead.dataset.row = row;
+      if (i < vertical.freeze) rowhead.classList.add("ss-pinned-head");
+      rowhead.classList.toggle(
+        "ss-axis-selected",
+        view.areas.some((r) => r.axis === "row" && r.top <= row && r.bottom >= row),
+      );
     }
-    for (let c = c0; c <= c1; c++) {
+    for (const c of horizontal.indexes) {
       const col = columnName(c),
         filtered = Object.hasOwn(view.filters, col);
       const node = box(
         "ss-head ss-col",
         col + (filtered ? " ▾" : ""),
-        gutter + w.offset(c),
+        gutter + horizontal.span(c, c).from,
         y0,
         w.size(c),
         heading,
       );
       node.setAttribute("role", "columnheader");
       node.dataset.column = c;
+      if (c < horizontal.freeze) node.classList.add("ss-pinned-head");
+      node.classList.toggle(
+        "ss-axis-selected",
+        view.areas.some((r) => r.axis === "column" && r.left <= c && r.right >= c),
+      );
       if (filtered) node.classList.add("ss-filtered");
     }
     const corner = box("ss-head ss-corner", "◢", x0, y0, gutter, heading);
@@ -148,47 +176,74 @@ export function createGrid(el, events, readOnly) {
         top = geo.rank(preview.top),
         bottom = geo.rank(preview.bottom);
       if (top != null && bottom != null)
-        box(
-          "ss-outline ss-fill-preview",
-          "",
-          gutter + w.offset(preview.left),
-          heading + h.offset(top),
-          w.offset(preview.right + 1) - w.offset(preview.left),
-          h.offset(bottom + 1) - h.offset(top),
-        );
+        rectBox("ss-outline ss-fill-preview", "", preview.left, preview.right, top, bottom);
     }
     for (const [i, rect] of view.areas.entries()) {
       const topRank = geo.rank(rect.top),
         bottomRank = geo.rank(rect.bottom);
       if (topRank == null || bottomRank == null) continue;
-      const x = gutter + w.offset(rect.left),
-        y = heading + h.offset(topRank);
-      const width = w.offset(rect.right + 1) - w.offset(rect.left),
-        height = h.offset(bottomRank + 1) - h.offset(topRank);
+      const right = rect.axis === "row" ? colCount - 1 : rect.right;
+      const bottom = rect.axis === "column" ? rowCount - 1 : bottomRank;
       const active = i === view.areas.length - 1;
-      box(active ? "ss-outline" : "ss-outline ss-secondary", "", x, y, width, height);
-      if (!readOnly && view.areas.length === 1) {
-        const handle = box("ss-handle", "", x + width - 5, y + height - 5, 8, 8);
+      rectBox(active ? "ss-outline" : "ss-outline ss-secondary", "", rect.left, right, topRank, bottom);
+      if (!readOnly && !rect.axis && view.areas.length === 1) {
+        const x = horizontal.span(right, right),
+          y = vertical.span(bottom, bottom);
+        if (x.clip >= x.size || y.clip >= y.size) continue;
+        const handle = box("ss-handle", "", gutter + x.from + x.size - 5, heading + y.from + y.size - 5, 8, 8);
         handle.dataset.fill = "";
         handle.title = "拖动填充";
       }
     }
+    for (const ref of references) {
+      if (ref.sheet && ref.sheet.toLowerCase() !== sheet.name.toLowerCase()) continue;
+      const top = geo.rank(ref.top - 1),
+        bottom = geo.rank(ref.bottom - 1);
+      if (top == null || bottom == null) continue;
+      const mark = rectBox("ss-formula-ref", "", ref.left - 1, ref.right - 1, top, bottom);
+      mark.style.color = ref.color;
+    }
     el.setAttribute("aria-activedescendant", view.uid + "-" + address(a.row, a.column));
     layer.replaceChildren(nodes);
+    if (editing) {
+      const rank = geo.rank(editing.row);
+      if (rank != null) {
+        edit.style.left = gutter + horizontal.span(editing.column, editing.column).from + "px";
+        edit.style.top = heading + vertical.span(rank, rank).from + "px";
+      }
+    }
   }
   const draw = () => {
     if (!frame) frame = requestAnimationFrame(render);
   };
+  function panes() {
+    const freeze = view.sheet.freeze;
+    const rows =
+      freeze?.rows && view.geo.visible
+        ? view.geo.visible.findIndex((row) => row >= freeze.rows)
+        : freeze?.rows || 0;
+    return {
+      horizontal: frozenAxis(w, freeze?.columns, el.scrollLeft, el.clientWidth - gutter),
+      vertical: frozenAxis(
+        h,
+        rows < 0 ? view.geo.visible.length : rows,
+        el.scrollTop,
+        el.clientHeight - heading,
+      ),
+    };
+  }
   function point(event) {
     const rect = el.getBoundingClientRect();
     const cx = limit(event.clientX - rect.left - gutter, 0, Math.max(0, el.clientWidth - gutter - 1));
     const cy = limit(event.clientY - rect.top - heading, 0, Math.max(0, el.clientHeight - heading - 1));
-    return { row: view.geo.physical(h.index(cy + el.scrollTop)), column: w.index(cx + el.scrollLeft) };
+    const { horizontal, vertical } = panes();
+    return { row: view.geo.physical(vertical.index(cy)), column: horizontal.index(cx) };
   }
   el.addEventListener(
     "scroll",
     () => {
       if (!view) return;
+      events.hideTools();
       const growRows =
         !view.geo.visible && rowCount < ROWS && el.scrollTop + el.clientHeight >= stage.offsetHeight - 20;
       const growCols = colCount < COLS && el.scrollLeft + el.clientWidth >= stage.offsetWidth - 20;
@@ -204,9 +259,8 @@ export function createGrid(el, events, readOnly) {
   el.addEventListener(
     "pointerdown",
     (e) => {
-      if (!view || e.button !== 0 || e.target === edit) return;
-      if (editing) finish(true);
-      el.focus({ preventScroll: true });
+      if (!view || e.button !== 0 || e.target === edit || e.target.closest("[data-filter-column]")) return;
+      events.hideTools();
       e.preventDefault();
       const target = e.target,
         p = point(e);
@@ -218,6 +272,13 @@ export function createGrid(el, events, readOnly) {
         p.row = row;
         p.column = column;
       }
+      if (target.dataset.cell && events.beginReference(p)) {
+        drag = { kind: "reference" };
+        el.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (editing) finish(true);
+      el.focus({ preventScroll: true });
       if (target.hasAttribute("data-corner")) {
         events.selectAll();
         return;
@@ -245,7 +306,7 @@ export function createGrid(el, events, readOnly) {
           events.edit();
           return;
         }
-        lastCell = { address: address(p.row, p.column), time: e.timeStamp };
+        lastCell = null;
         drag = { kind: "cells", start: e.shiftKey && !add ? view.a : p, keep };
         events.select(drag.start, p, undefined, keep);
       }
@@ -263,8 +324,11 @@ export function createGrid(el, events, readOnly) {
       if (e.clientX > rect.right - 12) el.scrollLeft += 30;
       if (e.clientX < rect.left + gutter) el.scrollLeft -= 30;
       const p = point(e);
-      if (drag.kind === "cells") events.select(drag.start, p, undefined, drag.keep);
-      else if (drag.kind === "row") events.axis("row", drag.start.row, p.row, drag.keep);
+      if (drag.kind === "reference") events.moveReference(p);
+      else if (drag.kind === "cells") {
+        if (drag.start.row !== p.row || drag.start.column !== p.column) drag.moved = true;
+        events.select(drag.start, p, undefined, drag.keep);
+      } else if (drag.kind === "row") events.axis("row", drag.start.row, p.row, drag.keep);
       else if (drag.kind === "column") events.axis("column", drag.start.column, p.column, drag.keep);
       else {
         drag.to = p;
@@ -276,9 +340,12 @@ export function createGrid(el, events, readOnly) {
   el.addEventListener(
     "pointerup",
     (e) => {
-      if (drag?.kind === "fill" && drag.to) events.fillTo(drag.to);
+      if (drag?.kind === "cells" && !drag.moved && !e.shiftKey && !e.ctrlKey && !e.metaKey)
+        lastCell = { address: address(drag.start.row, drag.start.column), time: e.timeStamp };
+      if (drag?.kind === "fill") { if (drag.to) events.fillTo(drag.to); draw(); }
+      if (drag?.kind === "reference") events.endReference();
+      else if (drag && drag.kind !== "fill") events.showTools({ x: e.clientX, y: e.clientY });
       drag = null;
-      draw();
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
     },
     { signal },
@@ -286,6 +353,7 @@ export function createGrid(el, events, readOnly) {
   el.addEventListener(
     "pointercancel",
     () => {
+      if (drag?.kind === "reference") events.endReference();
       drag = null;
       draw();
     },
@@ -310,10 +378,7 @@ export function createGrid(el, events, readOnly) {
       el.focus({ preventScroll: true });
       if (e.key === "Tab" && events.completionKey?.(e)) return;
       if (e.key !== "Escape")
-        events.move(
-          e.key === "Enter" ? (e.shiftKey ? -1 : 1) : 0,
-          e.key === "Tab" ? (e.shiftKey ? -1 : 1) : 0,
-        );
+        events.move(e.key === "Enter" ? (e.shiftKey ? -1 : 1) : 0, e.key === "Tab" ? (e.shiftKey ? -1 : 1) : 0);
     },
     { signal },
   );
@@ -322,14 +387,24 @@ export function createGrid(el, events, readOnly) {
     if (row == null) return;
     const x = w.offset(p.column),
       y = h.offset(row);
-    if (x < el.scrollLeft) el.scrollLeft = x;
-    else if (w.offset(p.column + 1) > el.scrollLeft + el.clientWidth - gutter)
+    const { horizontal, vertical } = panes();
+    if (p.column >= horizontal.freeze && x < el.scrollLeft + horizontal.seam)
+      el.scrollLeft = x - horizontal.seam;
+    else if (p.column >= horizontal.freeze && w.offset(p.column + 1) > el.scrollLeft + el.clientWidth - gutter)
       el.scrollLeft = w.offset(p.column + 1) - el.clientWidth + gutter;
-    if (y < el.scrollTop) el.scrollTop = y;
-    else if (h.offset(row + 1) > el.scrollTop + el.clientHeight - heading)
+    if (row >= vertical.freeze && y < el.scrollTop + vertical.seam) el.scrollTop = y - vertical.seam;
+    else if (row >= vertical.freeze && h.offset(row + 1) > el.scrollTop + el.clientHeight - heading)
       el.scrollTop = h.offset(row + 1) - el.clientHeight + heading;
   }
   return {
+    resetClick() {
+      lastCell = null;
+    },
+    highlight(refs) {
+      if (refs.length === references.length && refs.every((ref,i) => ref.text === references[i].text)) return;
+      references = refs;
+      draw();
+    },
     update(next, scrollTo) {
       const sheetChanged = next.sheet.id !== view?.sheet.id;
       const relayout =
@@ -357,10 +432,11 @@ export function createGrid(el, events, readOnly) {
       editing = pos;
       edit.hidden = false;
       edit.value = text;
+      const { horizontal, vertical } = panes();
       place(
         edit,
-        gutter + w.offset(pos.column),
-        heading + h.offset(i),
+        gutter + horizontal.span(pos.column, pos.column).from,
+        heading + vertical.span(i, i).from,
         Math.max(100, w.size(pos.column)),
         h.size(i),
       );

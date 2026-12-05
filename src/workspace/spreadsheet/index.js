@@ -5,23 +5,40 @@ import {
   createWorkbook,
   workbookValues,
 } from "../../../shared/workbook.mjs";
-import { address, limit, readAddress, ROWS, COLS, selectionBounds, sheetGeometry } from "./geometry";
-import { readClipboard, writeClipboard } from "./clipboard";
+import {
+  address,
+  limit,
+  readAddress,
+  ROWS,
+  COLS,
+  selectionBounds,
+  sheetGeometry,
+  visibleIndex,
+} from "./geometry";
+import { readClipboard, writeClipboard, copyToSystem, pasteFromSystem, pasteSelection } from "./clipboard";
 import { formatValue } from "./cell-format";
-import { checkSize, clipboardAxes, rangeLabel, selectedChanges } from "./ranges";
+import { clipboardAxes, rangeLabel, selectedChanges, selectionStats } from "./ranges";
+import { deduplicate } from "./deduplicate";
+import { sortedCells, summaryCells, showFind } from "./data-actions";
 import { filterMenu } from "./filter";
 import { fillCells } from "./fill";
 import { createGrid } from "./grid";
 import { sheetCompletion } from "./completion";
 import { control, makeToolbar } from "./toolbar";
+import { sheetTabs } from "./sheet-tabs";
+import { formulaAssist } from "./formula-assist";
+import { selectionToolbar } from "./selection-toolbar";
+import { hiddenSelection, mergeSelection, replaceSheet, selectionBorder } from "./selection-edits";
 import "./spreadsheet.css";
+
+const statFormat = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 14 });
 
 export function mountSpreadsheet(container, initial = createWorkbook(), options = {}) {
   const { readOnly = false, onChange, onSelection, onAskAgent } = options;
   const root = document.createElement("div");
   root.className = "sheet-editor";
   root.innerHTML =
-    '<div class="ss-toolbar" role="toolbar" aria-label="工作表工具"></div><div class="ss-formula"><input class="ss-address" aria-label="名称框" spellcheck="false"><label><i>ƒx</i><input aria-label="公式编辑栏" spellcheck="false" autocomplete="off"></label></div><div class="ss-grid"></div><div class="ss-foot"><div class="ss-tabs" role="tablist" aria-label="工作表"></div><div class="ss-sheet-actions"></div></div><div class="ss-pop" hidden></div><div class="ss-notice" role="status" hidden></div>';
+    '<div class="ss-toolbar" role="toolbar" aria-label="工作表工具"></div><div class="ss-formula"><input class="ss-address" aria-label="名称框" spellcheck="false"><label><i>ƒx</i><input aria-label="公式编辑栏" spellcheck="false" autocomplete="off"></label></div><div class="ss-grid"></div><div class="ss-foot"><div class="ss-tabs" role="tablist" aria-label="工作表"></div><div class="ss-sheet-actions"></div><output class="ss-stats" aria-label="选区统计"></output></div><div class="ss-pop" hidden></div><div class="ss-notice" role="status" hidden></div>';
   container.replaceChildren(root);
   const $ = (sel) => root.querySelector(sel),
     bar = $(".ss-toolbar"),
@@ -44,8 +61,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     value,
     geo,
     timer,
-    stopped = false;
-  const filters = () => localFilters.get(sheet.id) || sheet.filters || {};
+    stopped = false,
+    axis,
+    lastCopy,
+    statsTimer;
+  let previewFilters, cancelFilter;
+  const filters = () => previewFilters || localFilters.get(sheet.id) || sheet.filters || {};
   formula.readOnly = readOnly;
   posBox.setAttribute("aria-description", "输入 A1:B4，多个区域用逗号分隔");
   function warn(error) {
@@ -64,22 +85,34 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     }
   }
   function areas() {
-    const main = selectionBounds(a, b),
+    const main = { ...selectionBounds(a, b), axis },
       key = rangeLabel(main);
     return [...secondary.filter((area) => rangeLabel(area) !== key), main];
   }
   function selection() {
-    const ranges = areas().map(rangeLabel);
+    const ranges = areas().map((area) =>
+      rangeLabel({
+        ...area,
+        ...(area.axis === "row" && { left: 0, right: COLS - 1 }),
+        ...(area.axis === "column" && { top: 0, bottom: ROWS - 1 }),
+      }),
+    );
     return { sheetId: sheet.id, sheetName: sheet.name, range: ranges.at(-1), ranges };
   }
-  function calculate() {
-    value = workbookValues(book);
-    geo = sheetGeometry(sheet, value, filters());
+  function calculate(reuse = false) {
+    if (!reuse) value = workbookValues(book);
+    geo = sheetGeometry(sheet, value, filters(), display);
     const row = geo.rank(a.row) == null ? geo.physical(0) : a.row;
     const end = geo.rank(b.row) == null ? row : b.row;
     secondary = secondary.filter((area) => geo.rank(area.top) != null && geo.rank(area.bottom) != null);
-    a = { ...a, row };
-    b = { ...b, row: end };
+    a = {
+      row: visibleIndex(row, 1, geo.hiddenRows, ROWS),
+      column: visibleIndex(a.column, 1, geo.hiddenCols, COLS),
+    };
+    b = {
+      row: visibleIndex(end, 1, geo.hiddenRows, ROWS),
+      column: visibleIndex(b.column, 1, geo.hiddenCols, COLS),
+    };
   }
   const display = (key) => formatValue(value(sheet.id, key), sheet.cells[key]?.style, !!book.date1904);
   const completion =
@@ -113,14 +146,28 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     posBox.style.setProperty("--ss-ref-width", Math.min(33, Math.max(12, posBox.value.length + 3)) + "ch");
     if (document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
     formula.classList.toggle("ss-proposed-formula", !!proposals?.has(key));
-    toolbar(current?.style || {}, undo.length > 0, redo.length > 0, Object.keys(filters()).length > 0);
-    if (announce) onSelection?.(selection());
+    toolbar(current?.style || {}, Object.keys(filters()).length > 0);
+    if (announce) {
+      onSelection?.(selection());
+      clearTimeout(statsTimer);
+      statsTimer = setTimeout(() => {
+        const { average, count, sum } = selectionStats(sheet, geo, areas(), value);
+        $(".ss-stats").textContent =
+          "平均值 " +
+          (average == null ? "—" : statFormat.format(average)) +
+          "　计数 " +
+          count +
+          "　求和 " +
+          statFormat.format(sum);
+      }, 60);
+    }
   }
-  function select(start, end = start, scrollTo, keep = []) {
-    if (start.row === end.row && start.column === end.column) {
+  function select(start, end = start, scrollTo, keep = [], selectedAxis) {
+    axis = selectedAxis;
+    floating.hide();
+    if (!axis && start.row === end.row && start.column === end.column) {
       const merged = geo.merges.find(
-        (m) =>
-          m.top <= start.row && m.bottom >= start.row && m.left <= start.column && m.right >= start.column,
+        (m) => m.top <= start.row && m.bottom >= start.row && m.left <= start.column && m.right >= start.column,
       );
       if (merged) {
         start = { row: merged.top, column: merged.left };
@@ -141,8 +188,16 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       if (undo.length > 40) undo.shift();
       redo.length = 0;
     }
+    const index = book.sheets.indexOf(sheet);
     book = next;
-    sheet = book.sheets.find((item) => item.id === sheet.id) || book.sheets[0];
+    const retained = book.sheets.find((item) => item.id === sheet.id);
+    if (!retained) {
+      selections.delete(sheet.id);
+      a = b = { row: 0, column: 0 };
+      secondary = [];
+      axis = undefined;
+    }
+    sheet = retained || book.sheets[Math.min(index, book.sheets.length - 1)];
     calculate();
     renderTabs();
     redraw(null, true);
@@ -171,7 +226,10 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     const row = geo.visible
       ? geo.physical(limit(index + dr, 0, geo.visible.length - 1))
       : limit(pos.row + dr, 0, ROWS - 1);
-    const end = { row, column: limit(pos.column + dc, 0, COLS - 1) };
+    const end = {
+      row: visibleIndex(row, dr || 1, geo.hiddenRows, ROWS),
+      column: visibleIndex(limit(pos.column + dc, 0, COLS - 1), dc || 1, geo.hiddenCols, COLS),
+    };
     select(extend ? a : end, end, end, extend ? secondary : []);
   }
   function undoChange(back) {
@@ -193,95 +251,149 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     if (dest) select({ row: area.top, column: area.left }, { row: area.bottom, column: area.right });
     gridEl.focus({ preventScroll: true });
   }
-  function structure(op) {
+  function structure(op, side = "before", count) {
     if (areas().length > 1) return warn("插入或删除行列时请选择一个连续区域");
     const area = selectionBounds(a, b),
       rows = op.endsWith("rows");
     const start = rows ? area.top : area.left,
       end = rows ? area.bottom : area.right;
     const deleting = op.startsWith("delete");
-    if (deleting && !window.confirm("删除选中的 " + (end - start + 1) + (rows ? " 行" : " 列") + "？"))
-      return;
-    change({ op, at: start + 1, count: end - start + 1 });
+    if (deleting && !window.confirm("删除选中的 " + (end - start + 1) + (rows ? " 行" : " 列") + "？")) return;
+    floating.hide();
+    change({ op, at: side === "after" ? end + 2 : start + 1, count: count ?? end - start + 1 });
     gridEl.focus({ preventScroll: true });
   }
   function edit(text) {
     if (readOnly) return;
     completion?.clear();
     const start = text ?? cellText(sheet.cells[address(a.row, a.column)]);
+    floating.hide();
     grid.edit(a, start, true);
+    formula.value = start;
   }
-  function showFilter() {
-    filterMenu(menu, sheet, a.column, filters(), value, (next) => {
-      if (readOnly) {
-        localFilters.set(sheet.id, next);
-        calculate();
-        redraw(null, true);
-      } else
-        apply({ ...book, sheets: book.sheets.map((s) => (s.id === sheet.id ? { ...s, filters: next } : s)) });
-      gridEl.focus({ preventScroll: true });
+  function find() {
+    cancelFilter?.();
+    showFind(
+      menu,
+      (query) =>
+        Object.keys(sheet.cells)
+          .filter((key) => {
+            const p = readAddress(key);
+            return (
+              geo.rank(p.row) != null &&
+              !geo.hiddenRows.has(p.row) &&
+              !geo.hiddenCols.has(p.column) &&
+              [display(key), sheet.cells[key].formula].some((text) => text?.toLowerCase().includes(query))
+            );
+          })
+          .sort((x, y) => {
+            const a = readAddress(x),
+              b = readAddress(y);
+            return a.row - b.row || a.column - b.column;
+          }),
+      (p) => select(p, p, p),
+    );
+  }
+  function merge(mode) {
+    if (axis || areas().length !== 1) return warn("合并或拆分时请选择一个连续的单元格区域");
+    const area = selectionBounds(a, b),
+      merged = sheet.merges?.includes(rangeLabel(area));
+    if ((mode === "split" && !merged) || (mode === "merge" && merged)) return;
+    if (!merged && area.top === area.bottom && area.left === area.right) return warn("请先选择多个单元格");
+    attempt(() => apply(mergeSelection(book, sheet, area, geo.merges)));
+    floating.hide();
+  }
+  function sortRows(direction, column = a.column, area = selectionBounds(a, b)) {
+    if (areas().length !== 1) return warn("请选择一个连续区域进行排序");
+    attempt(() => {
+      const cells = sortedCells(sheet, geo, area, column, direction, value);
+      apply(replaceSheet(book, sheet, { cells }));
     });
+  }
+  function showFilter(column = a.column) {
+    cancelFilter?.();
+    floating.hide();
+    const baseline = filters(),
+      selected = { a, b, axis, secondary };
+    cancelFilter = filterMenu(menu, sheet, column, baseline, geo, value, display, {
+      preview(next) {
+        previewFilters = next;
+        calculate(true);
+        redraw(null, true);
+      },
+      finish(next) {
+        cancelFilter = previewFilters = undefined;
+        menu.onkeydown = null;
+        ({ a, b, axis, secondary } = selected);
+        if (next && !readOnly && JSON.stringify(next) !== JSON.stringify(baseline))
+          apply(replaceSheet(book, sheet, { filters: next }));
+        else {
+          if (next && readOnly) localFilters.set(sheet.id, next);
+          calculate(true);
+          redraw(null, true);
+        }
+        gridEl.focus({ preventScroll: true });
+      },
+      sort: !readOnly && ((direction) => sortRows(direction, column, { top: 0, bottom: 0 })),
+    });
+    const anchor = gridEl.querySelector('[data-filter-column="' + column + '"]') || bar;
+    const bounds = root.getBoundingClientRect(),
+      box = anchor.getBoundingClientRect();
+    menu.style.setProperty(
+      "--filter-left",
+      Math.max(4, Math.min(bounds.width - menu.offsetWidth - 4, box.left - bounds.left)) + "px",
+    );
+    menu.style.setProperty(
+      "--filter-top",
+      Math.max(4, Math.min(bounds.height - menu.offsetHeight - 4, box.bottom - bounds.top + 2)) + "px",
+    );
   }
   function switchSheet(id) {
     if (sheet.id === id) return;
+    cancelFilter?.();
     completion?.clear();
-    selections.set(sheet.id, { a, b, secondary });
+    floating.hide();
+    selections.set(sheet.id, { a, b, secondary, axis });
     sheet = book.sheets.find((s) => s.id === id);
-    ({ a, b, secondary } = selections.get(id) || {
+    ({ a, b, secondary, axis } = selections.get(id) || {
       secondary: [],
       a: { row: 0, column: 0 },
       b: { row: 0, column: 0 },
     });
     menu.hidden = true;
     calculate();
-    renderTabs();
     redraw(a, true);
     gridEl.focus({ preventScroll: true });
   }
-  function renderTabs() {
-    tabs.replaceChildren(
-      ...book.sheets.map((item) => {
-        const tab = document.createElement("button");
-        tab.type = "button";
-        tab.textContent = item.name;
-        tab.setAttribute("role", "tab");
-        tab.setAttribute("aria-selected", String(item.id === sheet.id));
-        tab.onclick = () => switchSheet(item.id);
-        return tab;
-      }),
-    );
-  }
-  function sheetActions() {
-    if (readOnly) return;
-    const host = $(".ss-sheet-actions");
-    control(
-      host,
-      "新增工作表",
-      () => {
-        let n = 1;
-        while (book.sheets.some((s) => s.name.toLowerCase() === "sheet" + n)) n++;
-        change({ op: "add_sheet", name: "Sheet" + n });
-        switchSheet(book.sheets.at(-1).id);
+  const renderSheetTabs = sheetTabs(
+    tabs,
+    {
+      switch: switchSheet,
+      rename: (sheet, name) => change({ op: "rename_sheet", sheet, name }),
+      remove: (sheet) => change({ op: "delete_sheet", sheet }),
+      reorder(from, to) {
+        const reordered = book.sheets.slice();
+        const target = reordered.findIndex((s) => s.id === to);
+        const [moved] = reordered.splice(
+          reordered.findIndex((s) => s.id === from),
+          1,
+        );
+        reordered.splice(target, 0, moved);
+        apply({ ...book, sheets: reordered });
       },
-      "plus",
-    );
-    const act = document.createElement("select");
-    act.setAttribute("aria-label", "管理工作表");
-    act.title = "管理工作表";
-    act.add(new Option("工作表", ""));
-    act.add(new Option("重命名", "rename"));
-    act.add(new Option("删除工作表", "delete"));
-    act.onchange = () => {
-      const id = act.value;
-      act.value = "";
-      if (id === "rename") {
-        const name = window.prompt("工作表名称", sheet.name)?.trim();
-        if (name && name !== sheet.name) change({ op: "rename_sheet", name });
-      }
-      if (id === "delete" && window.confirm("删除工作表「" + sheet.name + "」？"))
-        change({ op: "delete_sheet" });
-    };
-    host.append(act);
+    },
+    readOnly,
+  );
+  const renderTabs = () => renderSheetTabs(book, sheet.id);
+  function addSheet() {
+    let n = 1;
+    while (book.sheets.some((s) => s.name.toLowerCase() === "sheet" + n)) n++;
+    const previous = book;
+    change({ op: "add_sheet", name: "Sheet" + n });
+    if (book !== previous) {
+      switchSheet(book.sheets.at(-1).id);
+      renderTabs();
+    }
   }
   function navigate() {
     attempt(() => {
@@ -290,7 +402,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
         if (edges.length > 2) throw Error("请输入 A1 或 A1:B4，多个区域用逗号分隔");
         const start = readAddress(edges[0]),
           end = readAddress(edges[1] ?? edges[0]);
-        if (geo.rank(start.row) == null || geo.rank(end.row) == null) throw Error("该单元格已被筛选隐藏");
+        if (
+          [start, end].some(
+            (p) => geo.rank(p.row) == null || geo.hiddenRows.has(p.row) || geo.hiddenCols.has(p.column),
+          )
+        )
+          throw Error("该单元格已隐藏");
         return { start, end };
       });
       const { start, end } = pairs.pop();
@@ -306,8 +423,8 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   }
   function selectAxis(which, start, end, keep = []) {
     if (which === "row")
-      select({ row: start, column: 0 }, { row: end, column: geo.lastCol }, undefined, keep);
-    else select({ row: 0, column: start }, { row: geo.lastRow, column: end }, undefined, keep);
+      select({ row: start, column: 0 }, { row: end, column: geo.lastCol }, undefined, keep, which);
+    else select({ row: 0, column: start }, { row: geo.lastRow, column: end }, undefined, keep, which);
   }
   function blockBoundary(pos, dr, dc) {
     const current = dr ? geo.rank(pos.row) : pos.column,
@@ -329,6 +446,54 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     }
     return dr ? { row: geo.physical(index), column: pos.column } : { row: pos.row, column: index };
   }
+  const floating = selectionToolbar(root, {
+    ask:
+      !readOnly &&
+      onAskAgent &&
+      (() => {
+        floating.hide();
+        onAskAgent(selection());
+      }),
+    style: applyStyle,
+    structure,
+    merge: () => merge(),
+    visibility(unhide) {
+      const hidden = hiddenSelection(sheet, axis, selectionBounds(a, b));
+      attempt(() => apply(replaceSheet(book, sheet, hidden.update(unhide))));
+      floating.hide();
+    },
+    copy() {
+      attempt(() => {
+        copy(new DataTransfer());
+        copyToSystem(lastCopy).catch(warn);
+      });
+    },
+    async paste(mode) {
+      const target = sheet,
+        ranges = areas();
+      try {
+        const paste = await pasteFromSystem(lastCopy, mode);
+        if (sheet === target && paste) pasteSelection(paste, sheet, geo, ranges, set, select);
+      } catch (error) {
+        warn(error);
+      }
+    },
+    clear: clearCells,
+  });
+  function showTools(point) {
+    if (readOnly) return;
+    const area = selectionBounds(a, b),
+      single = areas().length === 1;
+    floating.show(
+      point,
+      single ? axis : undefined,
+      area,
+      single && !axis && (area.top !== area.bottom || area.left !== area.right),
+      single && sheet.merges?.includes(rangeLabel(area)),
+      axis && hiddenSelection(sheet, axis, area).canRestore,
+    );
+  }
+  const assist = !readOnly && formulaAssist(root, formula, (refs) => grid.highlight(refs));
   const grid = createGrid(
     gridEl,
     {
@@ -339,6 +504,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       completionKey: (event) => completion?.keydown(event),
       selectAll: () => select({ row: 0, column: 0 }, { row: geo.lastRow, column: geo.lastCol }),
       axis: selectAxis,
+      hideTools: floating.hide,
+      showTools,
+      filter: showFilter,
+      beginReference: (p) => assist && assist.begin(p),
+      moveReference: (p) => assist.move(p),
+      endReference: () => assist.end(),
       fillTo: (dest) => attempt(() => fill(null, dest)),
     },
     readOnly,
@@ -346,16 +517,60 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   const toolbar = makeToolbar(
     bar,
     {
-      undo: () => undoChange(true),
-      redo: () => undoChange(false),
+      merge,
+      find,
+      deduplicate() {
+        if (areas().length !== 1) return warn("请选择一个连续区域进行去重");
+        cancelFilter?.();
+        const target = sheet,
+          baseline = book;
+        deduplicate(root, sheet, geo, selectionBounds(a, b), value, (cells) =>
+          attempt(() => {
+            if (sheet !== target || book !== baseline) throw Error("工作表已更新，请重新预览重复项");
+            apply(replaceSheet(book, sheet, { cells }));
+          }),
+        );
+      },
+      indent(delta) {
+        attempt(() =>
+          set(
+            selectedChanges(geo, areas(), (r, c, key) => ({
+              style: { indent: limit((sheet.cells[key]?.style?.indent || 0) + delta, 0, 15) },
+            })),
+          ),
+        );
+      },
+      border(mode) {
+        const ranges = areas();
+        attempt(() =>
+          set(
+            selectedChanges(geo, ranges, (row, column) => ({
+              style: { border: selectionBorder(mode, ranges, row, column) },
+            })),
+          ),
+        );
+      },
+      summary(fn) {
+        if (axis || areas().length !== 1) return warn("请选择连续的数据区域或空白结果格");
+        attempt(() => set(summaryCells(sheet, selectionBounds(a, b), fn)));
+      },
+      sort: sortRows,
+      freeze(mode) {
+        const freeze =
+          mode === "none"
+            ? undefined
+            : {
+                rows: mode === "row" ? 1 : mode === "cell" ? a.row : 0,
+                columns: mode === "column" ? 1 : mode === "cell" ? a.column : 0,
+              };
+        attempt(() => apply(replaceSheet(book, sheet, { freeze })));
+      },
       toggle: (key) => applyStyle({ [key]: !sheet.cells[address(a.row, a.column)]?.style?.[key] }),
       style: applyStyle,
-      structure,
       fill: (dir) => attempt(() => fill(dir)),
-      filter: showFilter,
+      filter: () => showFilter(),
     },
     readOnly,
-    !readOnly && onAskAgent ? () => onAskAgent(selection()) : undefined,
   );
   posBox.onkeydown = (e) => {
     if (e.key === "Enter") {
@@ -383,12 +598,23 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     if (!readOnly) commit(a, formula.value);
   };
   formula.onfocus = () => {
+    floating.hide();
     completion?.clear();
     formula.value = cellText(sheet.cells[address(a.row, a.column)]);
   };
   gridEl.addEventListener("blur", () => completion?.clear());
   root.onpointerdown = (e) => {
-    if (!menu.hidden && !menu.contains(e.target) && !bar.contains(e.target)) menu.hidden = true;
+    if (!gridEl.contains(e.target)) grid.resetClick();
+    if (!floating.contains(e.target) && !gridEl.contains(e.target)) floating.hide();
+    if (
+      !menu.hidden &&
+      !menu.contains(e.target) &&
+      !bar.contains(e.target) &&
+      !e.target.closest("[data-filter-column]")
+    ) {
+      cancelFilter?.();
+      menu.hidden = true;
+    }
   };
   gridEl.addEventListener("keydown", (e) => {
     if (e.target !== gridEl || e.isComposing) return;
@@ -427,6 +653,11 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       select(e.shiftKey ? a : p, p, p, e.shiftKey ? secondary : []);
       return;
     }
+    if (mod && key === "f") {
+      e.preventDefault();
+      find();
+      return;
+    }
     if (mod && key === "a") {
       e.preventDefault();
       select({ row: 0, column: 0 }, { row: geo.lastRow, column: geo.lastCol });
@@ -456,9 +687,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       attempt(() => fill(key === "d" ? "down" : "right"));
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
-      attempt(() =>
-        set(selectedChanges(geo, areas(), (r, c, key) => (sheet.cells[key] ? { value: null } : null))),
-      );
+      clearCells();
     } else if (e.key === "F2") {
       e.preventDefault();
       edit();
@@ -469,65 +698,34 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       edit(e.key);
     }
   });
+  function copy(data) {
+    const { rows, columns } = clipboardAxes(geo, areas());
+    writeClipboard(data, sheet, rows, columns, display, value);
+    lastCopy = new DataTransfer();
+    for (const type of data.types) lastCopy.setData(type, data.getData(type));
+  }
+  function clearCells() {
+    attempt(() =>
+      set(selectedChanges(geo, areas(), (r, c, key) => (sheet.cells[key] ? { value: null } : null))),
+    );
+  }
   for (const kind of ["copy", "cut", "paste"])
     gridEl.addEventListener(kind, (e) => {
       if (e.target !== gridEl || !e.clipboardData || (readOnly && kind !== "copy")) return;
       attempt(() => {
-        const area = selectionBounds(a, b);
-        if (kind !== "paste") {
+        if (kind === "paste") {
+          const paste = readClipboard(e.clipboardData);
+          if (!paste) return;
           e.preventDefault();
-          const { rows, columns } = clipboardAxes(geo, areas());
-          writeClipboard(e.clipboardData, sheet, rows, columns, display);
-          if (kind === "cut") set(selectedChanges(geo, areas(), () => ({ value: null })));
-          return;
+          pasteSelection(paste, sheet, geo, areas(), set, select);
+        } else {
+          e.preventDefault();
+          copy(e.clipboardData);
+          if (kind === "cut") clearCells();
         }
-        const paste = readClipboard(e.clipboardData);
-        if (!paste) return;
-        e.preventDefault();
-        const { matrix } = paste,
-          height = matrix.length,
-          width = matrix.reduce((max, r) => Math.max(max, r.length), 0);
-        checkSize(height, width);
-        if (!height || !width) return;
-        const selected = areas();
-        if (selected.length > 1) {
-          if (height !== 1 || width !== 1) throw Error("粘贴多行或多列时请选择一个连续区域");
-          const changes = selectedChanges(geo, selected, (r, c) => ({
-            value: null,
-            ...paste.at(matrix[0][0] || {}, 0, 0, r, c),
-          }));
-          set(
-            changes.flatMap((cell) =>
-              paste.styled && sheet.cells[cell.address]?.style
-                ? [{ address: cell.address, style: null }, cell]
-                : [cell],
-            ),
-          );
-          return;
-        }
-        const startRank = geo.rank(area.top) ?? 0,
-          lastRank = startRank + height - 1;
-        if ((geo.visible && lastRank >= geo.visible.length) || lastRank >= ROWS || area.left + width > COLS)
-          throw Error("粘贴内容超出工作表可见范围");
-        const cells = [];
-        matrix.forEach((line, r) => {
-          const row = geo.physical(startRank + r);
-          for (let c = 0; c < width; c++) {
-            const col = area.left + c,
-              key = address(row, col),
-              raw = paste.at(line[c] || {}, r, c, row, col);
-            if (paste.styled && sheet.cells[key]?.style) cells.push({ address: key, style: null });
-            cells.push({ address: key, value: null, ...raw });
-          }
-        });
-        set(cells);
-        select(
-          { row: area.top, column: area.left },
-          { row: geo.physical(lastRank), column: area.left + width - 1 },
-        );
       });
     });
-  sheetActions();
+  if (!readOnly) control($(".ss-sheet-actions"), "新增工作表", addSheet, "plus");
   calculate();
   renderTabs();
   redraw(null, true);
@@ -537,6 +735,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     clearCompletion: () => completion?.clear(),
     update(next) {
       if (book === next) return;
+      cancelFilter?.();
       completion?.clear();
       book = next;
       sheet = book.sheets.find((s) => s.id === sheet.id) || book.sheets[0];
@@ -546,9 +745,11 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       redraw(null, true);
     },
     dispose() {
+      cancelFilter?.();
       stopped = true;
       completion?.clear();
       grid.dispose();
+      clearTimeout(statsTimer);
       clearTimeout(timer);
       root.remove();
     },

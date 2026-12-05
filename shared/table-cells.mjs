@@ -1,9 +1,13 @@
 // One-based spreadsheet coordinates keep references stable even in a sparse preview.
-export function cellAddress(row, column) {
+export function columnLabel(column) {
   let letters = "";
   for (let n = column; n > 0; n = Math.floor((n - 1) / 26))
     letters = String.fromCharCode(65 + (n - 1) % 26) + letters;
-  return letters + row;
+  return letters;
+}
+
+export function cellAddress(row, column) {
+  return columnLabel(column) + row;
 }
 
 export function cellIndices(address) {

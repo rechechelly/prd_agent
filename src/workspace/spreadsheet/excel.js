@@ -14,9 +14,17 @@ function asArgb(color) {
 function sheetStyle(native) {
   const style = {}, font = native?.font;
   for (const key of ["bold", "italic", "underline", "strike"]) if (font?.[key]) style[key] = true;
+  if (font?.name) style.fontFamily = font.name;
+  if (font?.size) style.fontSize = font.size;
+  const alignment = native?.alignment;
+  if (["top","middle","bottom"].includes(alignment?.vertical)) style.vertical = alignment.vertical;
+  if (alignment?.indent) style.indent = alignment.indent;
+  if (alignment?.wrapText) style.wrap = true;
+  const border = ["top","right","bottom","left"].reduce((n,side,i) => n | (native?.border?.[side]?.style ? 1 << i : 0),0);
+  if (border) style.border = border;
   if (rgb(font?.color)) style.color = rgb(font.color);
   if (native?.fill?.pattern === "solid" && rgb(native.fill.fgColor)) style.background = rgb(native.fill.fgColor);
-  if (["left", "center", "right"].includes(native?.alignment?.horizontal)) style.align = native.alignment.horizontal;
+  if (["left", "center", "right", "justify"].includes(native?.alignment?.horizontal)) style.align = native.alignment.horizontal;
   const format = native?.numFmt;
   if (format && format !== "General") {
     style.numberFormat = format;
@@ -39,10 +47,20 @@ function nativeStyle(cell, book) {
     if (style.background) native.fill = { type: "pattern", pattern: "solid", fgColor: asArgb(style.background) };
     else delete native.fill;
   }
-  if (style.align !== before.align) {
-    native.alignment ||= {};
-    if (style.align) native.alignment.horizontal = style.align;
-    else delete native.alignment.horizontal;
+  for (const [key,group,attr] of [
+    ["fontFamily","font","name"], ["fontSize","font","size"], ["align","alignment","horizontal"],
+    ["vertical","alignment","vertical"], ["wrap","alignment","wrapText"], ["indent","alignment","indent"],
+  ]) {
+    if (style[key] === before[key]) continue;
+    native[group] ||= {};
+    if (style[key]) native[group][attr] = style[key];
+    else delete native[group][attr];
+  }
+  if (style.border !== before.border) {
+    native.border = {};
+    ["top","right","bottom","left"].forEach((side,i) => {
+      if (style.border & (1 << i)) native.border[side] = {style:"thin",color:{argb:"FF454752"}};
+    });
   }
   if (style.numberFormat !== before.numberFormat || style.format !== before.format)
     native.numFmt = numberFormat(style);
@@ -85,13 +103,18 @@ export async function readExcel(bytes) {
   let count = 0;
   for (const source of excel.worksheets) {
     const sheet = { id: crypto.randomUUID(), name: source.name, cells: {} };
+    const pane = source.views?.find(view => view.state === "frozen");
+    if (pane) sheet.freeze = {rows:pane.ySplit || 0,columns:pane.xSplit || 0};
     const mergeEnds = new Map();
-    for (const col of source.columns || []) if (!col.isDefault && col.width != null)
-      (sheet.columnWidths ||= {})[col.letter] = col.width;
+    for (const col of source.columns || []) {
+      if (!col.isDefault && col.width != null) (sheet.columnWidths ||= {})[col.letter] = col.width;
+      if (col.hidden) (sheet.hiddenColumns ||= []).push(col.number);
+    }
     const lastRow = source.rowCount;
     for (let number = 1; number <= lastRow; number++) {
       const row = source.findRow(number);
       if (!row) continue;
+      if (row.hidden) (sheet.hiddenRows ||= []).push(row.number);
       if (row.height != null) (sheet.rowHeights ||= {})[row.number] = row.height;
       for (const item of row.model?.cells ?? []) {
         if (item.type === ExcelJS.ValueType.Merge) mergeEnds.set(item.master, item.address);
@@ -114,8 +137,12 @@ export async function writeExcel(book) {
   excel.calcProperties.fullCalcOnLoad = true;
   for (const sheet of book.sheets) {
     const target = excel.addWorksheet(sheet.name);
+    if (sheet.freeze?.columns || sheet.freeze?.rows)
+      target.views = [{state:"frozen",xSplit:sheet.freeze.columns,ySplit:sheet.freeze.rows}];
     for (const [col, width] of Object.entries(sheet.columnWidths || {})) target.getColumn(col).width = width;
     for (const [row, height] of Object.entries(sheet.rowHeights || {})) target.getRow(Number(row)).height = height;
+    for (const row of sheet.hiddenRows || []) target.getRow(row).hidden = true;
+    for (const col of sheet.hiddenColumns || []) target.getColumn(col).hidden = true;
     for (const range of sheet.merges || []) target.mergeCells(range);
     for (const [address, cell] of Object.entries(sheet.cells)) {
       const native = target.getCell(address);

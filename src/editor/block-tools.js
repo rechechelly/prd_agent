@@ -4,6 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { NodeRange } from "@tiptap/pm/model";
 import { Selection } from "@tiptap/pm/state";
 import { liftTarget } from "@tiptap/pm/transform";
+import { columnLabel } from "../../shared/table-cells.mjs";
 import { dialog, icon } from "../shared";
 import { installBlockSelection } from "./block-selection";
 import { installCellToolbar } from "./cell-toolbar";
@@ -115,7 +116,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
       let control = rail.children[i];
       if (!control) {
         const label = "选中第 " + (i + 1) + " " + name;
-        control = button(label, "", e => {
+        control = button(label, horizontal ? String(i + 1) : columnLabel(i + 1), e => {
           if (!e.detail) selectAxis(horizontal, i, e.shiftKey);
         });
         control.title = label + "（拖动或 Shift 点击可连续选择）";
