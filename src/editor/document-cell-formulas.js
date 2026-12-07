@@ -1,12 +1,12 @@
 import { Extension } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
 import { Mapping } from "@tiptap/pm/transform";
 import { documentCellInput, documentTableValues } from "../../shared/document-cell-formulas.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { restructureFormula } from "../../shared/workbook-formulas.mjs";
-import { formulaCellEditor } from "./formula-cell-editor";
+import { commitEditedCellFormula, formulaCellEditor, plainCellParagraph } from "./formula-cell-editor";
 
 const isCell = node => ["cell", "header_cell"].includes(node?.type.spec.tableRole);
 function cellText(node) {
@@ -14,12 +14,6 @@ function cellText(node) {
   if (node.type.name === "hardBreak") return "\n";
   if (node.type.spec.tableRole === "table") return "";
   return node.children.map(cellText).join(isCell(node) ? "\n" : "");
-}
-
-function plainParagraph(cell) {
-  const paragraph = cell.firstChild;
-  return cell.childCount === 1 && paragraph.type.name === "paragraph" && paragraph.children.every(child => child.isText)
-    ? paragraph : null;
 }
 
 function cellAttribute(name, attribute, valid) {
@@ -83,7 +77,7 @@ function updateTable(tr, table, start, previousCell) {
       const before = previousCell(pos);
       if (isCell(before) && before.attrs.formula === formula && before.attrs.cellType === cellType &&
           !before.content.eq(cell.content) &&
-          (cellText(before) !== text || (formula && !plainParagraph(cell)))) {
+          (cellText(before) !== text || (formula && !plainCellParagraph(cell)))) {
         if (formula) {
           formula = null;
           tr.setNodeAttribute(tr.mapping.map(pos), "formula", null);
@@ -95,7 +89,7 @@ function updateTable(tr, table, start, previousCell) {
       }
     }
     cells[address] = documentCellInput(text, cellType, formula);
-    if (formula && plainParagraph(cell)) formulas.push({ address, pos, text, paragraph:cell.firstChild });
+    if (formula && plainCellParagraph(cell)) formulas.push({ address, pos, text, paragraph:cell.firstChild });
   });
   if (!formulas.length) return;
   const describe = documentTableValues(cells);
@@ -137,16 +131,10 @@ export const DocumentCellFormulas = Extension.create({
   } }],
   addKeyboardShortcuts() {
     return { Enter: () => {
-      const { state, view } = this.editor, { $from, empty } = state.selection;
-      if (!empty || $from.depth < 2 || view.composing) return false;
-      const cell = $from.node(-1);
-      if (!isCell(cell) || !plainParagraph(cell) || cell.attrs.formula || cell.attrs.cellType === "text") return false;
-      const formula = cell.textContent.trim();
-      if (!formula.startsWith("=") || formula.length < 2 || formula.length > 8192) return false;
-      const pos = $from.before($from.depth - 1);
-      view.dispatch(state.tr.setNodeAttribute(pos, "cellType", null).setNodeAttribute(pos, "formula", formula));
-      return true;
+      const { state, view } = this.editor;
+      if (state.selection instanceof TextSelection && !state.selection.empty) return false;
+      return commitEditedCellFormula(view);
     } };
   },
-  addProseMirrorPlugins: () => [documentFormulaPlugin, formulaCellEditor],
+  addProseMirrorPlugins: () => [formulaCellEditor, documentFormulaPlugin],
 });

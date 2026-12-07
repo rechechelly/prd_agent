@@ -1,10 +1,41 @@
-import { closeHistory } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
-import { goToNextCell } from "@tiptap/pm/tables";
+import { cellAround, CellSelection, goToNextCell } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { cellFromText } from "../../shared/workbook.mjs";
 
 const editing = new PluginKey("formulaCellEditor");
+
+export function plainCellParagraph(cell) {
+  const paragraph = cell.firstChild;
+  return cell.childCount === 1 && paragraph.type.name === "paragraph" && paragraph.children.every(child => child.isText)
+    ? paragraph : null;
+}
+
+function editingCell(selection) {
+  if (selection instanceof TextSelection) return cellAround(selection.$head);
+  if (selection instanceof CellSelection && selection.$anchorCell.pos === selection.$headCell.pos) return selection.$headCell;
+  return null;
+}
+
+function commitFormula(state, pos) {
+  if (pos == null) return;
+  const cell = state.doc.nodeAt(pos);
+  if (!["cell", "header_cell"].includes(cell?.type.spec.tableRole) || cell.attrs.formula || cell.attrs.cellType === "text") return;
+  const paragraph = plainCellParagraph(cell);
+  if (!paragraph || paragraph.children.some(child => child.marks.some(mark => mark.type.spec.code))) return;
+  const formula = paragraph.textContent.trim();
+  if (formula.startsWith("=") && formula.length > 1 && formula.length <= 8192)
+    return state.tr.setNodeAttribute(pos, "cellType", null).setNodeAttribute(pos, "formula", formula);
+}
+
+export function commitEditedCellFormula(view) {
+  if (!view.editable || view.composing) return false;
+  const tr = commitFormula(view.state, editingCell(view.state.selection)?.pos);
+  if (!tr) return false;
+  view.dispatch(tr);
+  return true;
+}
 
 function formulaInput(view, source) {
   const input = document.createElement("input");
@@ -46,7 +77,6 @@ function formulaInput(view, source) {
   return input;
 }
 
-// Keep the draft outside the document until it is committed.
 export const formulaCellEditor = new Plugin({
   key: editing,
   state: {
@@ -60,8 +90,24 @@ export const formulaCellEditor = new Plugin({
       return { ...active, pos: mapped.pos };
     },
   },
+  appendTransaction(transactions, before, state) {
+    if (before.selection.eq(state.selection) || transactions.some(isHistoryTransaction)) return;
+    const previous = editingCell(before.selection);
+    if (!previous) return;
+    let pos = previous.pos;
+    for (const tr of transactions) {
+      const mapped = tr.mapping.mapResult(pos);
+      if (mapped.deleted) return;
+      pos = mapped.pos;
+    }
+    if (editingCell(state.selection)?.pos !== pos) return commitFormula(state, pos);
+  },
   props: {
     handleDOMEvents: {
+      blur(view) {
+        commitEditedCellFormula(view);
+        return false;
+      },
       dblclick(view, event) {
         if (!view.editable || event.button !== 0 || event.target instanceof HTMLInputElement) return false;
         const dom = event.target.closest?.("td[data-formula],th[data-formula]");

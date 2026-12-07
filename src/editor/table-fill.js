@@ -3,6 +3,7 @@ import { Fragment } from "@tiptap/pm/model";
 import { CellSelection, selectedRect } from "@tiptap/pm/tables";
 import { documentCellInput } from "../../shared/document-cell-formulas.mjs";
 import { adjacentFillEnd, fillExtent, fillPattern } from "../../shared/table-fill.mjs";
+import { commitEditedCellFormula, plainCellParagraph } from "./formula-cell-editor";
 
 export function fillableRange(rect, offsets) {
   return offsets.length === (rect.right - rect.left) * (rect.bottom - rect.top) && offsets.every(offset => {
@@ -24,13 +25,13 @@ export function documentFillEnd(rect) {
 }
 
 function fillSeed(node) {
-  const para = node.firstChild;
-  const textOnly = node.childCount === 1 && para.type.name === "paragraph" && para.children.every(n => n.isText);
-  return { node, formula: node.attrs.formula, value: textOnly ? documentCellInput(para.textContent, node.attrs.cellType).value : undefined };
+  const para = plainCellParagraph(node);
+  return { node, formula: node.attrs.formula, value: para ? documentCellInput(para.textContent, node.attrs.cellType).value : undefined };
 }
 
 export function fillDocumentCells(editor, {direction, point}) {
   if (!point && !(editor.state.selection instanceof CellSelection)) return false;
+  commitEditedCellFormula(editor.view);
   const rect = selectedRect(editor.state), source = fillSource(rect);
   const bounds = point ? fillExtent(source, point) : {area: source, direction};
   const {area} = bounds;
