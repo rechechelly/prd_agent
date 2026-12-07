@@ -61,6 +61,28 @@ select:focus-visible {
 .tableFillHandle:hover {
   background: var(--purple);
 }
+.tableFillRange {
+  pointer-events: none;
+  border: 2px dashed var(--purple);
+  box-sizing: border-box;
+}
+.tableFillValue {
+  position: fixed;
+  z-index: 25;
+  pointer-events: none;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border: 1px solid #c9c0ed;
+  border-radius: 5px;
+  background: rgb(244 241 255 / 88%);
+  color: #55429a;
+  opacity: 0.88;
+  font: 500 13px/1.4 system-ui;
+  font-variant-numeric: tabular-nums;
+}
 [hidden] {
   display: none !important;
 }

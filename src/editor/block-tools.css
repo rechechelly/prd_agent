@@ -293,4 +293,3 @@
 .cellToolbar.tableToolsDocked { position:static; flex:none; align-self:center; width:max-content; }
 
 .docFillHandle, .docFillPreview { position: fixed; z-index: 21; }
-.docFillPreview { pointer-events: none; border: 2px dashed var(--accent); box-sizing: border-box; }

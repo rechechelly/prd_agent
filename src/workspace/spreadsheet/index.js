@@ -27,6 +27,7 @@ import { sortedCells } from "./data-actions";
 import { filterHeaderRow } from "../../../shared/workbook-filters.mjs";
 import { filterMenu } from "./filter";
 import { adjacentSheetFillEnd, fillCells } from "./fill";
+import { fillEndpoint } from "../../../shared/table-fill.mjs";
 import { createGrid } from "./grid";
 import { sheetCompletion } from "./completion";
 import { control, makeToolbar } from "./toolbar";
@@ -525,6 +526,15 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       moveReference: (p) => assist.move(p),
       endReference: () => assist.end(),
       fillTo: (dest) => attempt(() => fill(null, dest)),
+      previewFill(dest) {
+        const source = selectionBounds(a, b);
+        const end = fillEndpoint(source, dest);
+        const { cells } = fillCells(sheet, source, geo, null, dest);
+        const next = applyWorkbookOperations(book, [{op:"set_cells", sheet:sheet.id, cells}]);
+        const key = address(end.row, end.column);
+        const style = next.sheets.find(s => s.id === sheet.id).cells[key]?.style;
+        return { ...end, value: formatValue(workbookValues(next)(sheet.id, key), style, !!book.date1904) };
+      },
       autoFill() {
         const dest = adjacentSheetFillEnd(sheet, selectionBounds(a, b), geo);
         if (dest) attempt(() => fill(null, dest));

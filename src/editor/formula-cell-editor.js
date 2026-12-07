@@ -31,10 +31,14 @@ function commitFormula(state, pos) {
 
 export function commitEditedCellFormula(view) {
   if (!view.editable || view.composing) return false;
-  const tr = commitFormula(view.state, editingCell(view.state.selection)?.pos);
+  const tr = editedCellFormulaTransaction(view.state);
   if (!tr) return false;
   view.dispatch(tr);
   return true;
+}
+
+export function editedCellFormulaTransaction(state) {
+  return commitFormula(state, editingCell(state.selection)?.pos);
 }
 
 function formulaInput(view, source) {

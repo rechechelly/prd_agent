@@ -10,6 +10,14 @@ export function fillExtent(source, point) {
   return { area: { ...source, left, right }, direction: "right" };
 }
 
+export function fillEndpoint(source, point) {
+  const { area } = fillExtent(source, point);
+  return {
+    row: Math.max(area.top, Math.min(point.row, area.bottom)),
+    column: Math.max(area.left, Math.min(point.column, area.right)),
+  };
+}
+
 export function adjacentFillEnd(area, lastRow, occupied, visible = () => true) {
   if (!area.left) return;
   let bottom = area.bottom;

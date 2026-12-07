@@ -1,5 +1,6 @@
 import { fillExtent } from "../../shared/table-fill.mjs";
-import { documentFillEnd, fillDocumentCells, fillSource } from "./table-fill";
+import { documentFillEnd, fillDocumentCells, fillSource, previewDocumentFill } from "./table-fill";
+import { createFillPreview } from "./fill-preview";
 
 export function installTableFillHandle(editor) {
   const handle = document.createElement("button"), preview = document.createElement("div");
@@ -8,10 +9,11 @@ export function installTableFillHandle(editor) {
   handle.className = "tableFillHandle docFillHandle";
   handle.title = handle.ariaLabel = "拖动填充，或双击按左列向下填充";
   handle.textContent = "+";
-  preview.className = "docFillPreview";
+  preview.className = "tableFillRange docFillPreview";
   preview.ariaHidden = "true";
   handle.hidden = preview.hidden = true;
   editor.view.dom.after(handle, preview);
+  const valuePreview = createFillPreview();
   let shown, drag;
   const pane = editor.view.dom.closest("#paperScroll");
   const cellDOM = (rect, r, c) => editor.view.nodeDOM(rect.tableStart + rect.map.map[r * rect.map.width + c]);
@@ -33,6 +35,7 @@ export function installTableFillHandle(editor) {
     const id = drag?.id;
     drag = null;
     preview.hidden = true;
+    valuePreview.hide();
     if (id !== undefined && handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
   }
   function move(e) {
@@ -49,12 +52,19 @@ export function installTableFillHandle(editor) {
     const td = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches("td,th"));
     drag.point = null;
     preview.hidden = true;
+    valuePreview.hide();
     if (!td || td.closest("table") !== drag.table) return;
     const offset = editor.view.posAtDOM(td, 0) - 1 - source.tableStart;
     const {top:row, left:column} = source.map.findCell(offset);
     const seed = fillSource(source);
     if (row >= seed.top && row <= seed.bottom && column >= seed.left && column <= seed.right) return;
     drag.point = {row, column};
+    const key = row + ":" + column;
+    if (drag.previewKey !== key) {
+      drag.previewKey = key;
+      drag.result = previewDocumentFill(editor.state, drag.point);
+    }
+    if (!drag.result) { drag.point = null; return; }
     const {area} = fillExtent(seed, drag.point);
     const a = cellDOM(source, area.top, area.left).getBoundingClientRect();
     const b = cellDOM(source, area.bottom, area.right).getBoundingClientRect();
@@ -64,6 +74,8 @@ export function installTableFillHandle(editor) {
     Object.assign(preview.style, {left:left+"px", top:top+"px",
       width:Math.max(0, Math.min(b.right, clip.right, bounds.right) - left)+"px",
       height:Math.max(0, Math.min(b.bottom, bounds.bottom) - top)+"px"});
+    const end = cellDOM(source, drag.result.row, drag.result.column).getBoundingClientRect();
+    valuePreview.show(drag.result.value, end, bounds);
   }
   handle.onpointerdown = e => {
     if (e.button !== 0 || !e.isPrimary || !current(shown)) return;
@@ -101,6 +113,7 @@ export function installTableFillHandle(editor) {
     cancel();
     handle.remove();
     preview.remove();
+    valuePreview.remove();
   });
   return position;
 }

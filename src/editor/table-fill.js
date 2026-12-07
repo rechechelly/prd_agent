@@ -2,8 +2,8 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment } from "@tiptap/pm/model";
 import { CellSelection, selectedRect } from "@tiptap/pm/tables";
 import { documentCellInput } from "../../shared/document-cell-formulas.mjs";
-import { adjacentFillEnd, fillExtent, fillPattern } from "../../shared/table-fill.mjs";
-import { commitEditedCellFormula, plainCellParagraph } from "./formula-cell-editor";
+import { adjacentFillEnd, fillEndpoint, fillExtent, fillPattern } from "../../shared/table-fill.mjs";
+import { commitEditedCellFormula, editedCellFormulaTransaction, plainCellParagraph } from "./formula-cell-editor";
 
 export function fillableRange(rect, offsets) {
   return offsets.length === (rect.right - rect.left) * (rect.bottom - rect.top) && offsets.every(offset => {
@@ -29,10 +29,8 @@ function fillSeed(node) {
   return { node, formula: node.attrs.formula, value: para ? documentCellInput(para.textContent, node.attrs.cellType).value : undefined };
 }
 
-export function fillDocumentCells(editor, {direction, point}) {
-  if (!point && !(editor.state.selection instanceof CellSelection)) return false;
-  commitEditedCellFormula(editor.view);
-  const rect = selectedRect(editor.state), source = fillSource(rect);
+function fillTransaction(state, {direction, point}) {
+  const rect = selectedRect(state), source = fillSource(rect);
   const bounds = point ? fillExtent(source, point) : {area: source, direction};
   const {area} = bounds;
   const targetRect = { ...rect, ...area, right: area.right + 1, bottom: area.bottom + 1 };
@@ -42,7 +40,7 @@ export function fillDocumentCells(editor, {direction, point}) {
     source, rows: rowsOf(source), visibleRows: rowsOf(area), direction: bounds.direction, extend: !!point,
     cellAt: (r, c) => fillSeed(cellAt(rect, r, c)),
   });
-  const tr = closeHistory(editor.state.tr);
+  const tr = closeHistory(state.tr);
   // Reverse document order keeps the original offsets valid as cell contents change size.
   for (let row = area.bottom; row >= area.top; row--) {
     for (let col = area.right; col >= area.left; col--) {
@@ -66,6 +64,26 @@ export function fillDocumentCells(editor, {direction, point}) {
     const position = (r, c) => tr.mapping.map(rect.tableStart + offsetAt(rect, r, c));
     tr.setSelection(CellSelection.create(tr.doc, position(area.top, area.left), position(area.bottom, area.right)));
   }
+  return tr;
+}
+
+export function previewDocumentFill(state, point) {
+  const draft = editedCellFormulaTransaction(state);
+  if (draft) state = state.applyTransaction(draft).state;
+  const source = fillSource(selectedRect(state));
+  const tr = fillTransaction(state, {point});
+  if (!tr) return;
+  const next = state.applyTransaction(tr).state;
+  const end = fillEndpoint(source, point);
+  const cell = cellAt(selectedRect(next), end.row, end.column);
+  return { ...end, value: cell.textBetween(0, cell.content.size, "\n", "图片") };
+}
+
+export function fillDocumentCells(editor, options) {
+  if (!options.point && !(editor.state.selection instanceof CellSelection)) return false;
+  commitEditedCellFormula(editor.view);
+  const tr = fillTransaction(editor.state, options);
+  if (!tr) return false;
   if (tr.docChanged || tr.selectionSet) editor.view.dispatch(tr);
   editor.view.focus();
   return true;

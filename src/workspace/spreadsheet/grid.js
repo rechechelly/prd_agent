@@ -1,7 +1,8 @@
 import { address, columnName, limit, ROWS, COLS, sizedAxis, selectionBounds } from "./geometry";
 import { frozenAxis } from "./frozen-axis";
-import { fillExtent } from "../../../shared/table-fill.mjs";
+import { fillEndpoint, fillExtent } from "../../../shared/table-fill.mjs";
 import { paintCell } from "./clipboard";
+import { createFillPreview } from "../../editor/fill-preview";
 
 const gutter = 48,
   heading = 29;
@@ -31,6 +32,7 @@ export function createGrid(el, events, readOnly) {
   stage.append(layer, edit);
   if (!readOnly) stage.append(handle);
   el.append(stage);
+  const valuePreview = createFillPreview();
   let view,
     h,
     w,
@@ -179,12 +181,28 @@ export function createGrid(el, events, readOnly) {
     const corner = box("ss-head ss-corner", "◢", x0, y0, gutter, heading);
     corner.title = "选择数据区域";
     corner.dataset.corner = "";
+    valuePreview.hide();
     if (drag?.kind === "fill" && drag.to) {
       const { area: preview } = fillExtent(area, drag.to),
         top = geo.rank(preview.top),
         bottom = geo.rank(preview.bottom);
-      if (top != null && bottom != null)
-        rectBox("ss-outline ss-fill-preview", "", preview.left, preview.right, top, bottom);
+      const outside = drag.to.row < area.top || drag.to.row > area.bottom ||
+        drag.to.column < area.left || drag.to.column > area.right;
+      if (outside && top != null && bottom != null) {
+        const key = address(drag.to.row, drag.to.column);
+        if (drag.previewKey !== key) {
+          drag.previewKey = key;
+          try { drag.result = events.previewFill(drag.to); }
+          catch (error) { drag.result = { ...fillEndpoint(area, drag.to), value: error.message }; }
+        }
+        if (drag.result) {
+          rectBox("tableFillRange ss-fill-preview", "", preview.left, preview.right, top, bottom);
+          const end = drag.result, bounds = el.getBoundingClientRect();
+          const x = horizontal.span(end.column, end.column), rank = geo.rank(end.row), y = vertical.span(rank, rank);
+          const left = bounds.left + gutter + x.from - el.scrollLeft, cellTop = bounds.top + heading + y.from - el.scrollTop;
+          valuePreview.show(end.value, {left, top:cellTop, right:left+x.size, bottom:cellTop+y.size}, bounds);
+        }
+      }
     }
     handle.hidden = true;
     for (const [i, rect] of view.areas.entries()) {
@@ -359,19 +377,25 @@ export function createGrid(el, events, readOnly) {
         draw();
       }
       drag = null;
+      valuePreview.hide();
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
     },
     { signal },
   );
-  el.addEventListener(
-    "pointercancel",
-    () => {
-      if (drag?.kind === "reference") events.endReference();
-      drag = null;
-      draw();
-    },
-    { signal },
-  );
+  function cancelDrag() {
+    if (drag?.kind === "reference") events.endReference();
+    drag = null;
+    valuePreview.hide();
+    draw();
+  }
+  el.addEventListener("pointercancel", cancelDrag, {signal});
+  el.addEventListener("lostpointercapture", cancelDrag, {signal});
+  el.addEventListener("keydown", e => {
+    if (e.key === "Escape" && drag?.kind === "fill") {
+      e.preventDefault();
+      cancelDrag();
+    }
+  }, {signal});
   function finish(save) {
     if (!editing) return;
     const pos = editing;
@@ -421,6 +445,11 @@ export function createGrid(el, events, readOnly) {
       draw();
     },
     update(next, scrollTo) {
+      if (drag?.kind === "fill" && (view?.sheet !== next.sheet || view?.geo !== next.geo ||
+          view?.a !== next.a || view?.b !== next.b)) {
+        drag = null;
+        valuePreview.hide();
+      }
       const sheetChanged = next.sheet.id !== view?.sheet.id;
       const relayout =
         sheetChanged ||
@@ -463,6 +492,7 @@ export function createGrid(el, events, readOnly) {
       size.disconnect();
       cancelAnimationFrame(frame);
       stage.remove();
+      valuePreview.remove();
     },
   };
 }
