@@ -61,7 +61,7 @@ export function resizeImageColumn(editor, cell, width, tr) {
   setColumnWidths(tr, info.start, info.map, sizes);
 }
 
-export function installBlockTools(editor, chooseImage, quoteSelection, getFile) {
+export function installBlockTools(editor, chooseImage, quoteSelection, getFile, transcribe) {
   const root = editor.view.dom,
     overlay = document.createElement("div");
   overlay.className = "blockTools";
@@ -496,6 +496,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
       ])
         action(name, symbol, () => formatLine()?.[cmd]().run());
       group.append(undo);
+      action("语音转录", "语音转录", () => { focusLine()?.run(); transcribe(); }, menu);
       positionMenu();
       return;
     }
@@ -540,6 +541,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile) 
       },
       menu,
     );
+    action("语音转录", "语音转录", () => { focusLine()?.run(); transcribe(); }, menu);
     group.append(undo);
     const grid = document.createElement("div");
     grid.className = "tablePicker";

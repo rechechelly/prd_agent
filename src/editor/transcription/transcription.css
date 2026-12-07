@@ -1,0 +1,18 @@
+.transcriptionSlot { display: block; margin: 12px 0; }
+.transcriptionDraft { padding: 12px 14px; border: 1px solid #d8d1f0; border-radius: 10px; background: #fbfaff; font: 14px/1.5 system-ui, sans-serif; color: var(--ink, #30313f); cursor: auto; user-select: text; }
+.transcriptionHead, .transcriptionControls, .transcriptionFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.transcriptionHead { margin-bottom: 8px; }
+.transcriptionHead [role=status] { font-size: 12px; color: var(--muted); }
+.transcriptionHead .speechError { color: #b03e37; }
+.speechSettingsLink { margin-left: auto; font-size: 12px; color: var(--purple); }
+.transcriptionControls select { width: auto; max-width: 220px; font-size: 12px; padding: 4px 6px; }
+.transcriptionDraft button { padding: 5px 10px; font-size: 12px; }
+.transcriptionControls canvas { width: 100px; height: 28px; }
+.transcriptionDraft .speechThreshold { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 12px; color: var(--muted); }
+.speechThreshold input { width: 70px; padding: 0; accent-color: var(--purple); }
+.speechThreshold output { width: 3.5em; }
+.transcriptionDraft textarea { display: block; width: 100%; min-height: 84px; height: auto; max-height: none; margin: 10px 0; padding: 8px; font: inherit; color: inherit; line-height: 1.7; resize: none; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: white; tab-size: 4; }
+.transcriptionDraft textarea[readonly] { border-color: transparent; background: transparent; }
+.transcriptionFoot small { color: var(--muted); margin-right: auto; }
+#speechReviewDraft:empty { display: none; }
+#speechReviewDraft { margin: 12px 0; }

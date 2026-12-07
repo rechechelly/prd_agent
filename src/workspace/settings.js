@@ -1,6 +1,7 @@
 import { toolDescriptions, toolGroups } from "../../shared/agent-catalog.mjs";
 import { $, confirmDelete, toast } from "../shared";
 import { api, online } from "../service";
+import { installSpeechSettings } from "./speech-providers";
 
 async function openAgentSettings() {
   try {
@@ -101,6 +102,7 @@ async function openAgentSettings() {
 }
 
 export function installWorkspaceSettings() {
+  installSpeechSettings();
   const settingsDialog = $("settingsDialog");
   function settingsPane(pane) {
     for (const b of settingsDialog.querySelectorAll("[data-pane]")) {

@@ -85,6 +85,7 @@
                   </div>
                   <div id="changeBar" hidden></div>
                   <div id="draftPreview" class="tiptap" hidden></div>
+                  <div id="speechReviewDraft"></div>
                   <div id="editor"></div>
                 </article>
               </div>
@@ -261,7 +262,8 @@
       <nav class="settingsTabs" aria-label="设置分类">
         <button id="agentSettings" data-pane="agentPage">
           Agent 工具与技能</button
-        ><button id="models" data-pane="modelPage">供应商管理</button>
+        ><button id="models" data-pane="modelPage">对话模型</button>
+        <button id="speechSettings" data-pane="speechPage">语音模型</button>
       </nav>
       <section id="agentPage" class="subpage" hidden>
         <h1>Agent 设置</h1>
@@ -279,13 +281,13 @@
             <h3 id="providerListTitle">已配置的供应商</h3>
             <button type="button" id="newProvider" class="primary">新增供应商</button>
           </div>
-          <ul id="providerList" aria-label="已配置的供应商"></ul>
+          <ul id="providerList" class="providerList" aria-label="已配置的供应商"></ul>
           <p id="providerListStatus" role="status"></p>
         </section>
-        <form id="modelForm" aria-labelledby="providerFormTitle" hidden>
+        <form id="modelForm" class="providerForm" aria-labelledby="providerFormTitle" hidden>
           <button type="button" id="backToProviders">← 供应商列表</button>
           <h3 id="providerFormTitle"></h3>
-          <fieldset id="providerFields">
+          <fieldset id="providerFields" class="providerFields">
             <label>供应商名称<input name="name" maxlength="100" required></label>
             <label>Base URL<input name="base" type="url" required placeholder="https://api.example.com/v1"></label>
             <label>API Key<input name="apiKey" type="password" autocomplete="new-password"></label>
@@ -296,6 +298,7 @@
           <p id="modelStatus" role="status"></p>
         </form>
       </section>
+      <section id="speechPage" class="subpage" hidden></section>
     </dialog>
     <section id="historyDialog" popover="auto" aria-label="历史会话">
       <div class="historyHead">

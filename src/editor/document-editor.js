@@ -13,6 +13,7 @@ import { $ } from "../shared";
 import { DocumentImage, insertDocumentImage, pasteDocumentImages } from "./document-image";
 import { installBlockTools } from "./block-tools";
 import { installDocumentOutline } from "./document-outline";
+import { createTranscription } from "./transcription";
 
 function colorMark(name, property) {
   return Mark.create({
@@ -24,6 +25,7 @@ function colorMark(name, property) {
 }
 
 export function createDocumentEditor({ completion, getFile, quoteSelection, onChange }) {
+  const transcription = createTranscription();
   function addImage(file) {
     const owner = getFile();
     if (owner && file) void insertDocumentImage(editor, file, () => getFile() === owner);
@@ -52,6 +54,8 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
         },
       }),
       Markdown,
+      Extension.create({ name: "transcription", addStorage: () => transcription,
+        addProseMirrorPlugins: () => [transcription.plugin] }),
       Extension.create({ name: "inlineCompletion", addProseMirrorPlugins: () => [completion.plugin] }),
     ],
     editorProps: {
@@ -96,7 +100,8 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
     },
     onUpdate: ({ editor }) => onChange(editor),
   });
-  installBlockTools(editor, () => $("file").click(), quoteSelection, getFile);
+  transcription.attach(editor);
+  installBlockTools(editor, () => $("file").click(), quoteSelection, getFile, () => transcription.insert());
   installDocumentOutline(editor.view.dom);
   $("file").onchange = (e) => {
     addImage(e.target.files[0]);

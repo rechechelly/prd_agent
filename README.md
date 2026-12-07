@@ -27,7 +27,7 @@ npm start
 
 ## 连接模型
 
-1. 打开**工作区设置 → 供应商管理**，列表会显示已保存的供应商、接口地址和模型数量。点击一条记录可重新编辑；点击「新增供应商」打开空白表单，填写名称、Base URL 和 API Key。Base URL 应包含供应商要求的版本前缀，例如 `https://api.example.com/v1`。远程地址使用 HTTPS，本机兼容服务也支持 loopback HTTP。
+1. 打开**工作区设置 → 对话模型**，列表会显示已保存的供应商、接口地址和模型数量。点击一条记录可重新编辑；点击「新增供应商」打开空白表单，填写名称、Base URL 和 API Key。Base URL 应包含供应商要求的版本前缀，例如 `https://api.example.com/v1`。远程地址使用 HTTPS，本机兼容服务也支持 loopback HTTP。
 2. 点击「获取模型列表」从该地址的 `GET /models` 发现模型，或每行手动填写一个模型 ID。可测试首个模型后保存。保存后会回到供应商列表。
 3. 在 Agent 输入框下方选择对话模型，在文档或 HTML 源码的 自动补全开关旁选择补全模型。列表按 Base URL 分组，可按名称、模型 ID 或地址搜索。同名模型通过供应商区分。两处选择独立保存，下一次请求使用新选择。
 4. 修改供应商时，密钥留空可沿用同一地址的凭据。更换地址时需要重新输入密钥。删除模型后，默认选择会移到仍可用的模型。
@@ -35,6 +35,16 @@ npm start
 新工作区的供应商列表为空。供应商密钥用 AES-256-GCM 加密后写入工作区数据库，解密密钥在数据目录的 `master.key`。浏览器获取的是配置元数据与模型 ID。升级旧工作区时，服务按接口地址和原有凭据合并旧配置，并迁移原有模型选择。
 
 兼容接口使用 `POST /chat/completions`。Agent 需要流式响应及工具调用能力。在线补全需要模型支持必选工具调用。带图片的提问或补全需要模型支持图像输入。连接测试检查普通文本调用。自行设置模型输出上限时，请与实际供应商的窗口和输出限制匹配。
+
+## 文档语音转录
+
+在文档段落左侧的「+」或段落工具中选择「语音转录」。每篇文档最多有一个未完成草稿，默认开始收音，支持自动、中文、英语和日语。波形显示麦克风输入，噪音阈值可调整。暂停后可修改草稿，Tab 用于缩进；再次开始会接着已有文字转录。完成会把文字按段落插入原位置，丢弃则不改变正文。
+
+先在 **工作区设置 → 语音模型** 添加供应商、完整接口地址、API Key 和模型名，可配置多个供应商及多个模型。支持 vLLM 的 `/v1/realtime` 和 `/v1/audio/transcriptions`。配置独立于对话模型，项目没有预置供应商或密钥。自动语言使用 realtime 流；显式语言使用同地址下的 audio/transcriptions 流，因为 vLLM realtime 的 session.update 不接收语言参数。接口协议见 [vLLM Qwen3-ASR 文档](https://recipes.vllm.ai/Qwen/Qwen3-ASR-1.7B)。
+
+转录草稿在当前浏览器会话中保留，未完成前不进入文档、自动保存、分享、补全或 Agent 上下文。Agent 修改预览和 Keep 不会中断录音；切换文件会暂停，返回原文档可继续。刷新或关闭页面前请完成或复制草稿，页面会提示尚有未完成内容。
+
+麦克风需要 HTTPS 或 localhost。音频在浏览器转成 16kHz 单声道 PCM16，以语音停顿或最多 6 秒分段发送；服务端代理语音接口并逐步返回识别文本，不保存音频。接口失败或麦克风断开时自动暂停，保留已经显示的文字。暂停会立即停止当前识别；完成则等待最后一段识别结束后写入正文。
 
 ## 在工作台中工作
 
@@ -71,6 +81,7 @@ npm start
 | 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[skills/prd-writing/SKILL.md](skills/prd-writing/SKILL.md) |
 | 图片、附件和临时任务目录 | `server/agent/context.mjs`、`server/attachments/attachment-parser.mjs`、`server/runtime/task-environment.mjs` |
 | 会话续接、持久化记录和流式展示 | `server/agent/queue.mjs`、`src/chat/chat-queue.js`、`server/agent/conversation.mjs`、`server/agent/history.mjs`、`server/agent/stream.mjs`、`src/chat/chat-trace.js` |
+| 语音草稿、录音和识别 | `src/editor/transcription/` 管理临时装饰层、面板、音频采集和识别队列；`server/asr/` 管理加密配置及语音流代理；`src/workspace/speech-providers.js` 提供配置界面。 |
 | 供应商存储、选择与管理界面 | `server/models/providers.mjs`、`server/models/routes.mjs`、`src/workspace/providers.js` |
 | HTTP 入口、登录和工作区版本 | `server/index.mjs`、`server/storage.mjs`、`src/service.js` |
 | 会话与目标文件的对应关系 | [server/agent/routes.mjs](server/agent/routes.mjs) 解析请求所属文件，[server/agent/history.mjs](server/agent/history.mjs) 按文件与会话定位历史；目标文件的待审修改独立归档 |
@@ -210,6 +221,9 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 | POST `api/providers/save` | `{id?,name,base,apiKey?,models:[模型名]}`。返回更新后的目录和 `savedProviderId` |
 | POST `api/providers/discover`、`api/providers/test` | `{id?,base,apiKey?}`，测试另传 `model`。分别返回模型名称列表或连通结果 |
 | POST `api/providers/delete`、`api/models/switch` | 删除使用供应商 `id`；选择使用模型记录 `id` 和 `scope: "agent" / "completion"` |
+| GET `api/asr/providers` | 独立语音供应商清单，不返回密钥 |
+| POST `api/asr/providers/save`、`api/asr/providers/delete` | 保存 `{id?,name,endpoint,apiKey?,models:[模型名]}`，删除传 `id`；更换地址必须重新提供密钥 |
+| POST `api/asr/transcribe` | `{providerId,model,language,audio}`，language 为 auto/zh/en/ja；audio 为 16kHz 单声道 PCM16 的 base64，单段不超过 15 秒。NDJSON 返回 text、done 或 error；断开请求会终止上游识别 |
 | POST `api/agent` | `{mode:"chat",doc,chatId?,question,modelId?}` 或 `{mode:"complete",doc,before,after,blockPath?,atBlockEnd?,modelId?}`。聊天可通过 Accept `application/x-ndjson` 接收 progress、result、error |
 | POST `api/agent/queue` | 按 `doc`、`chatId` 获取队列（`list`）、追加消息（`add`）或将指定 `requestId` 移至队首（`prioritize`）。队列保存在 Pi Durable 会话文档中，出队与提交用户输入共用一次事务。 |
 | POST `api/agent/pause`、GET `api/agent/history` | 以 `doc` 和 `chatId` 定位会话，暂停携带对应 `attemptId`，历史支持通过 `tool` 查询工具明细 |
@@ -219,4 +233,4 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 ## 版本与许可证
 
-开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.2.0`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。
+开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.3.0`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。

@@ -279,6 +279,7 @@ function reviewDraft(focusIndex) {
     preview.hidden = !inline;
     $("editor").hidden = inline;
     $("work").classList.toggle("reviewing-inline", inline);
+    editor?.storage.transcription.review($("speechReviewDraft"), inline);
   }
 
   if (!pending) {
@@ -627,6 +628,7 @@ function updateBoard() {
 let navigation = 0;
 async function openDoc(d, replace = false) {
   const attempt = ++navigation;
+  if (d?.id !== loadedDoc?.id) editor?.storage.transcription.pauseForNavigation();
   const loading = $("fileLoading");
   loading.hidden = !d?.deferred;
   if (d?.deferred) {
@@ -645,6 +647,7 @@ async function openDoc(d, replace = false) {
   }
   const switching = loadedDoc !== d;
   if (switching) {
+    editor?.storage.transcription.activate(null);
     previewOriginal = false;
     latestSession(d);
   }
@@ -711,6 +714,7 @@ async function openDoc(d, replace = false) {
   $("docType").textContent = d.type;
   $("date").textContent = date;
   show("work");
+  editor.storage.transcription.activate(d);
   openDiscussion(d, editor.view.dom, () => {
     previewOriginal = true;
     reviewDraft();

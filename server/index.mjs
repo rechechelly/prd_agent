@@ -23,6 +23,7 @@ import http from "node:http";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { send } from "./http-response.mjs";
+import { speechRoute } from "./asr/routes.mjs";
 import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
@@ -332,6 +333,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/agent-catalog" && method === "GET")
       return send(res, agentCatalog());
+    if (p.startsWith("/api/asr/")) {
+      throttle("asr:" + auth, 240, 60000);
+      return await speechRoute(p, req, res, () => body(req));
+    }
     if (
       p === "/api/models" ||
       p.startsWith("/api/models/") ||
