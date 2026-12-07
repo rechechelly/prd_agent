@@ -22,6 +22,7 @@ import { imageAttachment, uploadAttachment } from "./attachments/attachments.mjs
 import http from "node:http";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
+import { send } from "./http-response.mjs";
 import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
@@ -56,10 +57,6 @@ function throttle(id, count, window) {
 setInterval(() => {
   for (const [k, v] of limits) if (v.end < Date.now()) limits.delete(k);
 }, 60000).unref();
-function send(res, data, status = 200, mime = "application/json") {
-  res.writeHead(status, { "Content-Type": mime + "; charset=utf-8" });
-  res.end(mime === "application/json" ? JSON.stringify(data) : data);
-}
 const unzipBody = promisify(gunzip);
 const workspaceBodyLimit = 128 * 1024 * 1024;
 async function body(req, { workspaceSave = false } = {}) {

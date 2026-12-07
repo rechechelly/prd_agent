@@ -70,9 +70,9 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     axis,
     lastCopy,
     statsTimer;
-  let previewFilters, cancelFilter, filterColumn;
+  let cancelFilter, filterColumn;
   const filterSettings = () => localFilters.get(sheet.id) || sheet;
-  const filters = () => previewFilters || filterSettings().filters || {};
+  const filters = () => filterSettings().filters || {};
   formula.readOnly = readOnly;
   posBox.setAttribute("aria-description", "输入 A1:B4，多个区域用逗号分隔");
   function warn(error) {
@@ -321,25 +321,15 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   function showFilter(column) {
     cancelFilter?.();
     floating.hide();
-    const baseline = filters(),
-      selected = { a, b, axis, secondary };
+    const baseline = filters();
     filterColumn = column;
     cancelFilter = filterMenu(menu, sheet, column, baseline, geo, value, display, {
-      preview(next) {
-        previewFilters = next;
-        calculate(true);
-        redraw(null, true);
-      },
+      position: positionMenus,
       finish(next) {
-        cancelFilter = previewFilters = undefined;
+        cancelFilter = undefined;
         menu.onkeydown = null;
-        ({ a, b, axis, secondary } = selected);
         if (next && JSON.stringify(next) !== JSON.stringify(baseline))
           setFilters(geo.filterHeaderRow, next);
-        else {
-          calculate(true);
-          redraw(null, true);
-        }
         gridEl.focus({ preventScroll: true });
       },
       sort: !readOnly && (direction => attempt(() => {

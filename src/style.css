@@ -776,20 +776,19 @@ dialog .actions {
 dialog textarea {
   height: 180px;
 }
-#toast {
+#toast, #fileLoading {
   position: fixed;
   z-index: 20;
   border-radius: 7px;
   padding: 9px 15px;
   font-size: 13px;
   max-width: 92vw;
-}
-#toast {
   bottom: 30px;
   left: 50%;
   transform: translateX(-50%);
   background: #28253a;
   color: white;
+  pointer-events: none;
 }
 .excalidraw button {
   padding: revert-layer;

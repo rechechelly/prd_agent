@@ -627,9 +627,13 @@ function updateBoard() {
 let navigation = 0;
 async function openDoc(d, replace = false) {
   const attempt = ++navigation;
+  const loading = $("fileLoading");
+  loading.hidden = !d?.deferred;
   if (d?.deferred) {
+    loading.textContent = "正在打开「" + d.title + "」…";
     try { await loadFile(d); }
-    catch (e) { toast(e.message); return false; }
+    catch (e) { if (attempt === navigation) toast(e.message); return false; }
+    finally { if (attempt === navigation) loading.hidden = true; }
     if (attempt !== navigation) return false;
   }
   visitFile(d, replace);

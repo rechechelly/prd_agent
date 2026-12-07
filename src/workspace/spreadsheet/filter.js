@@ -34,8 +34,7 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     summary = document.createElement("output");
   const bulk = document.createElement("div");
   let limit = 150,
-    visible = [],
-    frame;
+    visible = [];
   const events = new AbortController();
   menu.classList.add("ss-filter-panel");
   menu.setAttribute("aria-label", name + " 列筛选");
@@ -93,7 +92,6 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
       check.setAttribute("aria-label", t || "（空白）");
       check.onchange = () => {
         setChecked(t, check.checked);
-        preview();
       };
       item.append(check, document.createTextNode((t || "（空白）") + " (" + counts.get(t) + ")"));
       list.append(item);
@@ -104,15 +102,10 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
         update();
       });
     summary.textContent = visible.length + " 个匹配值";
-    preview();
-  }
-  function preview() {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => actions.preview(filtersForDraft()));
+    actions.position();
   }
   function close(save = false) {
     events.abort();
-    cancelAnimationFrame(frame);
     menu.hidden = true;
     menu.classList.remove("ss-filter-panel");
     actions.finish(save ? filtersForDraft() : null);
