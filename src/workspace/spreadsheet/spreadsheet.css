@@ -236,10 +236,6 @@
 }
 .ss-handle {
   z-index: 3;
-  background: var(--ss-active);
-  border: 1px solid white;
-  cursor: crosshair;
-  color:white; font:bold 10px/10px system-ui; text-align:center; user-select:none;
 }
 .sheet-editor .ss-editor {
   z-index: 6;

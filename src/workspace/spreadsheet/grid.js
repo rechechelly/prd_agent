@@ -22,7 +22,7 @@ export function createGrid(el, events, readOnly) {
   el.setAttribute("aria-description", "按住 Ctrl 或 Command 可追加不相邻的选区");
   el.setAttribute("aria-label", "工作表网格");
   el.setAttribute("aria-readonly", String(readOnly));
-  handle.className = "ss-handle";
+  handle.className = "tableFillHandle ss-handle";
   handle.dataset.fill = "";
   handle.title = "拖动填充，或双击按左列向下填充";
   handle.textContent = "+";
@@ -199,7 +199,8 @@ export function createGrid(el, events, readOnly) {
         const x = horizontal.span(right, right),
           y = vertical.span(bottom, bottom);
         if (x.clip >= x.size || y.clip >= y.size) continue;
-        place(handle, gutter + x.from + x.size - 6, heading + y.from + y.size - 6, 12, 12);
+        handle.style.left = gutter + x.from + x.size + "px";
+        handle.style.top = heading + y.from + y.size + "px";
         handle.hidden = false;
       }
     }

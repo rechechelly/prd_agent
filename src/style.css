@@ -41,6 +41,26 @@ button:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--purple);
 }
+.tableFillHandle {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 1px solid white;
+  border-radius: 1px;
+  background: var(--purple);
+  color: white;
+  font: bold 10px/1 system-ui;
+  text-align: center;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.tableFillHandle:hover {
+  background: var(--purple);
+}
 [hidden] {
   display: none !important;
 }

@@ -5,7 +5,7 @@ export function installTableFillHandle(editor) {
   const handle = document.createElement("button"), preview = document.createElement("div");
   handle.type = "button";
   handle.tabIndex = -1;
-  handle.className = "docFillHandle";
+  handle.className = "tableFillHandle docFillHandle";
   handle.title = handle.ariaLabel = "拖动填充，或双击按左列向下填充";
   handle.textContent = "+";
   preview.className = "docFillPreview";
