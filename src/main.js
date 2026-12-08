@@ -84,20 +84,15 @@ let quoted = [],
   previewOriginal = false;
 const sending = new Map();
 const edits = new WeakMap();
-const draftsBySession = new WeakMap();
 const pendingUploads = new WeakMap();
 let composerSession, composer, renderContextWindow;
 let closeDirectoryDrawer;
 let workbookPage;
 function switchComposer(target) {
   if (composerSession === target) return;
-  if (composerSession)
-    draftsBySession.set(composerSession, {
-      draft: composer.getDraft(),
-      refs: quoted,
-    });
+  if (composerSession) composer.remember(composerSession, composer.getDraft(), quoted);
   composerSession = target;
-  const state = target && draftsBySession.get(target);
+  const state = composer.remembered(target);
   quoted = state?.refs || [];
   composer.setDraft(state?.draft);
   $("agentContextInfo").open = false;
@@ -258,6 +253,25 @@ function updateHtmlView(sourceDiff, renderSource = doc.html) {
   if (rawMode && !sourceDiff && sourceEditor.set(doc.html)) htmlSearch?.refresh();
   mountCompletionControls($("resultRail"), rawMode && !sourceDiff);
 }
+function proposalPlan(pending, live, isHtml) {
+  const make = (base, proposed, local) => local === undefined
+    ? planEdits(base, proposed) : planEdits(documentBody(base), documentBody(proposed), documentBody(local));
+  let saved = editPlans.get(pending);
+  if (!saved) {
+    saved = {};
+    editPlans.set(pending, saved);
+  }
+  const original = () => saved.plan ??= isHtml ? sourceEdits(pending.base, pending.proposed)
+    : make(pending.base, pending.proposed, pending.reviewLocal);
+  const expected = pending.reviewCurrent ?? pending.base;
+  if (isHtml || expected === live) return { plan: original() };
+  const choices = pending.reviewChoices;
+  if (!saved.rebased || saved.rebased.live !== live || saved.rebased.expected !== expected || saved.rebased.choices !== choices) {
+    const proposed = choices ? original().content(i => choices[i] || "keep") : pending.proposed;
+    saved.rebased = { live, expected, proposed, choices, plan: make(expected, proposed, live) };
+  }
+  return saved.rebased;
+}
 function reviewDraft(focusIndex) {
   const target = doc;
 
@@ -271,7 +285,7 @@ function reviewDraft(focusIndex) {
 
   review.hidden = !pending;
   const stale =
-    pending &&
+    pending && isHtml &&
     (pending.reviewCurrent ?? pending.base) !== target.html;
   if (visibleProposal !== pending) previewOriginal = false;
   const inline = !!pending && !stale && !previewOriginal;
@@ -288,18 +302,15 @@ function reviewDraft(focusIndex) {
     visibleProposal = null;
     return;
   }
-  if (!editPlans.has(pending))
-    editPlans.set(
-      pending,
-      isHtml
-        ? sourceEdits(pending.base, pending.proposed)
-        : planEdits(pending.base, pending.proposed),
-    );
-  const plan = editPlans.get(pending),
+  const live = target.html;
+  const prepared = proposalPlan(pending, live, isHtml);
+  const { plan } = prepared,
     previousChoices = pending.reviewChoices,
-    choices = previousChoices || {};
-  const scopedDocument = !isHtml && pending.refsUsed?.some(r => r.kind === "range");
+    choices = prepared.live !== undefined ? {} : previousChoices || {};
+  const mergedDocument = prepared.live !== undefined || pending.reviewLocal !== undefined;
+  const scopedDocument = !isHtml && !mergedDocument && pending.refsUsed?.some(r => r.kind === "range");
   const remaining = scopedDocument ? 1 : plan.count - Object.keys(choices).length;
+  const conflicts = [...(plan.conflicts || [])].filter(i => !choices[i]).length;
   if (isHtml) {
     const renderSource = stale
       ? target.html
@@ -313,7 +324,7 @@ function reviewDraft(focusIndex) {
   bar.replaceChildren(
     stale
       ? "正文已变化，请放弃旧建议并重新请求修改。"
-      : remaining + " 处修改待审阅",
+      : remaining + " 处修改待审阅" + (conflicts ? "，其中 " + conflicts + " 处与当前正文冲突" : ""),
   );
   const action = (label, cb) => {
     const button = document.createElement("button");
@@ -322,7 +333,7 @@ function reviewDraft(focusIndex) {
     button.onclick = cb;
     bar.append(button);
   };
-  function decide(id, keep) {
+  function decide(id, keep, confirmed = false) {
     if (scopedDocument) id = null;
     if (
       target !== doc ||
@@ -333,10 +344,15 @@ function reviewDraft(focusIndex) {
       return;
     if (
       (keep || id !== null) &&
-      (pending.reviewCurrent ?? pending.base) !== target.html
+      (live !== target.html || stale)
     ) {
-      toast("正文已变化，请重新请求修改");
+      toast("正文已更新，请核对最新对比");
       reviewDraft();
+      return;
+    }
+    if (id === null && keep && conflicts && !confirmed) {
+      dialog("采纳冲突处的建议", "<p>有 " + conflicts + " 处内容被双方修改。继续将采用这些位置的 Agent 建议，其余位置保留已作出的选择。也可取消并逐处查看。</p>",
+        () => decide(null, true, true), "全部采纳");
       return;
     }
     const next = { ...choices };
@@ -345,7 +361,7 @@ function reviewDraft(focusIndex) {
         next[i] = keep ? "keep" : "undo";
     const done = id === null || Object.keys(next).length === plan.count;
     if (keep) {
-      const clean = plan.count && !scopedDocument
+      const clean = mergedDocument || (plan.count && !scopedDocument)
         ? plan.content((i) => next[i] || "undo")
         : pending.proposed;
       if (isHtml) doc.html = clean;
@@ -357,8 +373,11 @@ function reviewDraft(focusIndex) {
       }
       if (!done) pending.reviewCurrent = target.html;
     }
+    const earlier = prepared.live !== undefined
+      ? [...new Set([...(pending.reviewPrior || []), ...Object.values(previousChoices || {})])]
+      : pending.reviewPrior || [];
     if (done) {
-      const values = Object.values(next);
+      const values = [...earlier, ...Object.values(next)];
       pending.resolved =
         values.includes("keep") && values.includes("undo")
           ? "已部分采用"
@@ -369,9 +388,21 @@ function reviewDraft(focusIndex) {
       delete pending.proposed;
       delete pending.reviewChoices;
       delete pending.reviewCurrent;
+      delete pending.reviewLocal;
+      delete pending.reviewPrior;
       editPlans.delete(pending);
       previewOriginal = false;
-    } else pending.reviewChoices = next;
+    } else {
+      if (prepared.live !== undefined) {
+        pending.reviewLocal = live;
+        pending.base = prepared.expected;
+        pending.proposed = prepared.proposed;
+        pending.reviewCurrent = target.html;
+        if (earlier.length) pending.reviewPrior = earlier;
+        editPlans.set(pending, { plan });
+      }
+      pending.reviewChoices = next;
+    }
     changed();
     if (done) chat();
     else reviewDraft(id);
@@ -385,7 +416,7 @@ function reviewDraft(focusIndex) {
   if (stale || !remaining) action("放弃建议", () => decide(null, false));
   if (!stale && !remaining) action("Keep", () => decide(null, true));
   review.querySelector("span").textContent =
-    doc.title + " · " + remaining + " 处";
+    doc.title + " · " + remaining + " 处" + (conflicts ? "（" + conflicts + " 处冲突）" : "");
   $("adoptAgentEdit").disabled = !!stale;
   $("adoptAgentEdit").onclick = () => decide(null, true);
   $("discardAgentEdit").onclick = () => decide(null, false);
@@ -398,7 +429,7 @@ function reviewDraft(focusIndex) {
   if (!inline || (isHtml && !rawMode)) return;
   const content = plan.preview(choices);
   preview.replaceChildren(...content.body.childNodes);
-  wireEdits(preview, decide, focusIndex);
+  wireEdits(preview, decide, focusIndex, plan.conflicts);
 }
 function directory() {
   return directoryIndex(folders, docs);
@@ -1054,7 +1085,7 @@ function chat(focusIndex) {
     const state = queueState(session);
     const hold = hasProposal(file, session) ? "处理待采纳修改后继续发送" :
       turns.some(t => t.control === "ready") ? "取回已生成的回复后继续发送" : "";
-    renderQueue(session, pending, hold, item => prioritize(file, session, item));
+    renderQueue(session, pending, hold, item => prioritize(file, session, item), item => recall(file, session, item));
     if (!state.initialized) {
       state.initialized = true;
       state.stopped = !!session.pausedQuestion;
@@ -1329,8 +1360,8 @@ async function refreshChatWorkspace(revision) {
 }
 async function prioritize(file, session, item) {
   const state = queueState(session);
-  if (state.promoting) return;
-  state.promoting = true;
+  if (state.changing) return;
+  state.changing = true;
   const current = sending.get(session);
   const remote = !current && state.running;
   refreshChat(file, session);
@@ -1354,7 +1385,36 @@ async function prioritize(file, session, item) {
         await syncQueue(file, session, "list");
       } catch (error) { toast(error.message); }
     }
-    state.promoting = false;
+    state.changing = false;
+    refreshChat(file, session);
+    drainQueue(file, session);
+  }
+}
+async function recall(file, session, item) {
+  const state = queueState(session);
+  if (state.changing) return;
+  state.changing = true;
+  refreshChat(file, session);
+  try {
+    await syncQueue(file, session, "recall", { requestId: item.requestId });
+    const active = composerSession === session;
+    const saved = active ? { draft: composer.getDraft(), refs: quoted } : composer.remembered(session);
+    const draft = composer.appendDraft(saved?.draft, item.question);
+    const refs = saved?.refs || [];
+    for (const ref of item.refs || []) {
+      if (!refs.some(other => JSON.stringify(ref) === JSON.stringify(other))) refs.push(ref);
+    }
+    composer.remember(session, draft, refs);
+    if (active) {
+      composer.setDraft(draft);
+      renderQuotes();
+      composer.focus();
+    }
+  } catch (error) {
+    toast(error.message);
+    try { await syncQueue(file, session, "list"); } catch { /* Keep the current queue until the next refresh. */ }
+  } finally {
+    state.changing = false;
     refreshChat(file, session);
     drainQueue(file, session);
   }
@@ -1366,7 +1426,7 @@ function watchQueue(file, session) {
   setTimeout(async () => {
     try {
       const attempt = state.running?.attemptId;
-      if (sending.has(session) || state.promoting || !chats.includes(session)) return;
+      if (sending.has(session) || state.changing || !chats.includes(session)) return;
       const before = state.items;
       await syncQueue(file, session, "list");
       if (!state.running) {
@@ -1387,7 +1447,7 @@ function watchQueue(file, session) {
 }
 function drainQueue(file, session) {
   const state = queueState(session);
-  if (sending.has(session) || state.loading || state.promoting || state.watching ||
+  if (sending.has(session) || state.loading || state.changing || state.watching ||
       !chats.includes(session) || (!docs.includes(file) && !folders.includes(file))) return;
   if (state.running || state.refreshHistory || hasNewWorkspace(state.workspaceRevision)) return watchQueue(file, session);
   const transcript = transcripts.get(session);
@@ -1407,6 +1467,8 @@ async function ask(q, editIndex, editRefs, resume) {
   if (pendingUploads.get(session)) return toast("附件解析完成后即可发送");
   if ((editRefs ?? quoted).some(ref => (ref.kind === "range" || ref.kind === "sheet_range") && ref.id !== file.id))
     return toast("选区属于其他文件，请回原文件提问或移除选区");
+  if ((editRefs ?? quoted).filter(ref => ref.kind === "range").length > 1)
+    return toast("一次提问可以编辑一个文档选区，请移除多余的选区引用");
   if (!online || editIndex !== undefined || resume) {
     if (sending.has(session)) return;
     if (resume) queueState(session).stopped = false;
@@ -1701,6 +1763,9 @@ async function setup() {
     },
   });
   composer = installComposer(ask);
+  window.addEventListener("pagehide", () => {
+    if (composerSession) composer.remember(composerSession, composer.getDraft(), quoted);
+  });
   renderContextWindow = installContextWindow(currentContext);
   sourceEditor = installSourceEditor({
     completion: codeCompletion,

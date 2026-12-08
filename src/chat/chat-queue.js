@@ -26,7 +26,7 @@ export function syncQueue(file, session, action, input = {}) {
   return operation;
 }
 
-export function renderQueue(session, pending, hold, prioritize) {
+export function renderQueue(session, pending, hold, prioritize, recall) {
   const state = queueState(session);
   const panel = document.getElementById("messageQueue");
   const items = state.items.filter(item => item.requestId !== pending?.requestId);
@@ -48,13 +48,18 @@ export function renderQueue(session, pending, hold, prioritize) {
     const row = document.createElement("li");
     const text = document.createElement("span");
     text.textContent = text.title = item.question;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "立即发送";
-    button.ariaLabel = "立即发送：" + item.question;
-    button.disabled = !!state.promoting || !!hold;
-    button.onclick = () => prioritize(item);
-    row.append(text, button);
+    const controls = document.createElement("div");
+    controls.append(text);
+    for (const [label, action] of [["立即发送", prioritize], ["撤回", recall]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.ariaLabel = label + "：" + item.question;
+      button.disabled = !!state.changing || (action === prioritize && !!hold);
+      button.onclick = () => action(item);
+      controls.append(button);
+    }
+    row.append(controls);
     list.append(row);
   }
   panel.append(list);

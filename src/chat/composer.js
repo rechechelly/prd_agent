@@ -62,6 +62,7 @@ export function installComposer(ask) {
   };
   window.addEventListener("resize", () => resize(height));
   let placeholder = input.dataset.placeholder || "提问或描述想修改的内容…";
+  const drafts = new WeakMap();
   let compositionEnded = -Infinity;
   // Pass an unmodified Enter to the editor's own list, heading and code keymaps.
   const split = new KeyboardEvent("keydown", { key: "Enter", code: "Enter" });
@@ -134,11 +135,14 @@ export function installComposer(ask) {
       return first.textContent;
     return editor.getMarkdown();
   }
-  function setText(text) {
+  function stateFor(doc) {
     const { schema, plugins } = editor.state;
+    return EditorState.create({ schema, doc, selection: Selection.atEnd(doc), plugins });
+  }
+  function setText(text) {
+    const { schema } = editor.state;
     const doc = text ? schema.nodeFromJSON(editor.markdown.parse(text)) : schema.topNodeType.createAndFill();
-    // Sending or replacing a draft starts a new undo history.
-    editor.view.updateState(EditorState.create({ schema, doc, selection: Selection.atEnd(doc), plugins }));
+    editor.view.updateState(stateFor(doc));
   }
   function getDraft() {
     const view = editor.view, state = view.state;
@@ -163,6 +167,30 @@ export function installComposer(ask) {
     setText,
     getDraft,
     setDraft(state) { if (state) editor.view.updateState(state); else setText(""); },
+    remember(session, draft, refs) {
+      drafts.set(session, { draft, refs });
+      try {
+        const key = "xuye.chatDraft." + session.id;
+        if (refs.length || !draft.doc.eq(draft.schema.topNodeType.createAndFill()))
+          sessionStorage.setItem(key, JSON.stringify({ doc: draft.doc.toJSON(), refs }));
+        else sessionStorage.removeItem(key);
+      } catch { /* The in-memory draft remains available when tab storage is full. */ }
+    },
+    remembered(session) {
+      if (!session) return;
+      if (drafts.has(session)) return drafts.get(session);
+      try {
+        const saved = JSON.parse(sessionStorage.getItem("xuye.chatDraft." + session.id));
+        if (saved && Array.isArray(saved.refs))
+          return { draft: stateFor(editor.schema.nodeFromJSON(saved.doc)), refs: saved.refs };
+      } catch { /* Ignore unreadable browser data. */ }
+    },
+    appendDraft(draft, text) {
+      const addition = editor.schema.nodeFromJSON(editor.markdown.parse(text));
+      if (!draft || draft.doc.eq(editor.schema.topNodeType.createAndFill())) return stateFor(addition);
+      const tr = draft.tr.insert(draft.doc.content.size, addition.content);
+      return draft.apply(tr.setSelection(Selection.atEnd(tr.doc)));
+    },
     focus() { editor.commands.focus(); },
     setPlaceholder(value) {
       placeholder = value;

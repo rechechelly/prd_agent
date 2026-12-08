@@ -43,6 +43,7 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
     delete m.proposed; delete m.canvasPatch; delete m.canvasBase; delete m.base;
     delete m.resolved;
     delete m.reviewChoices; delete m.reviewCurrent;
+    delete m.reviewLocal; delete m.reviewPrior;
   }
   const cutoff = role === "user" ? last.userEntry : last.answerEntry;
   if (role === "user") {

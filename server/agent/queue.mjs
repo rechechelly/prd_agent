@@ -67,7 +67,8 @@ export async function messageQueue(path, action = "list", input = {}) {
         if (action === "add") {
           if (index < 0 && (await tx.doc(WorkspaceRun)).current?.requestId !== input.requestId)
             queue.items.push(input);
-        } else if (action === "rejectSelection") {
+        } else if (action === "rejectSelection" || action === "recall") {
+          if (index < 0 && action === "recall") fault("这条消息已离开队列", 409, "queue_changed");
           if (index >= 0) queue.items.splice(index, 1);
         } else if (action === "prioritize") {
           if (index < 0) fault("这条消息已离开队列", 409, "queue_changed");

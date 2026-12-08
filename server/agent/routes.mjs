@@ -34,7 +34,7 @@ function resolveChatFile(files, id, version) {
 
 function queueCommand(path, input) {
   const { action, requestId, question, refs = [], modelId, doc } = input;
-  if (!["list", "add", "prioritize"].includes(action)) fault("未知的队列操作");
+  if (!["list", "add", "prioritize", "recall"].includes(action)) fault("未知的队列操作");
   if (action !== "list" && !/^[0-9a-f-]{36}$/i.test(requestId || "")) fault("消息编号无效");
   if (action !== "add") return messageQueue(path, action, { requestId });
   if (typeof question !== "string" || !question.trim() || !Array.isArray(refs)) fault("消息内容无效");
