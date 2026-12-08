@@ -24,6 +24,7 @@ import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { send } from "./http-response.mjs";
 import { speechRoute } from "./asr/routes.mjs";
+import { attachSpeechRealtime } from "./asr/realtime.mjs";
 import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
@@ -394,6 +395,7 @@ const server = http.createServer(async (req, res) => {
     else res.end();
   }
 });
+attachSpeechRealtime(server, { origin, authenticate: session, throttle });
 migrateWorkspace();
 migrateWritingRule();
 server.listen(port, host, () => console.log("叙页工作台 " + origin));

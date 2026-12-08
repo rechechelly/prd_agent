@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { db, fault, seal, unseal, transaction } from "../storage.mjs";
+import { db, fault, seal, unseal, transaction, setting, set } from "../storage.mjs";
 
 db.exec(`CREATE TABLE IF NOT EXISTS asr_providers(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, endpoint TEXT NOT NULL, secret TEXT NOT NULL, models TEXT NOT NULL
@@ -21,8 +21,23 @@ export function speechEndpoint(value) {
   return url.href;
 }
 export function speechProviders() {
-  return { providers: db.prepare("SELECT id,name,endpoint,models FROM asr_providers ORDER BY name,rowid")
-    .all().map(row => ({ ...row, models: JSON.parse(row.models), hasKey: true })) };
+  const providers = db.prepare("SELECT id,name,endpoint,models FROM asr_providers ORDER BY name,rowid")
+    .all().map(row => ({ ...row, models: JSON.parse(row.models), hasKey: true }));
+  const stored = setting("asrSelection");
+  let selection;
+  try { selection = JSON.parse(stored); } catch {}
+  const provider = providers.find(p => p.id === selection?.providerId) || providers[0];
+  selection = provider ? { providerId: provider.id,
+    model: provider.models.includes(selection?.model) ? selection.model : provider.models[0] } : null;
+  const value = JSON.stringify(selection);
+  if (stored !== value) set("asrSelection", value);
+  return { providers, selection };
+}
+export function selectSpeechModel(input) {
+  const { providerId, model } = input || {};
+  speechConfig({ providerId, model });
+  set("asrSelection", JSON.stringify({ providerId, model }));
+  return speechProviders();
 }
 export function saveSpeechProvider(input) {
   const id = input.id || randomUUID(), name = String(input.name || "").trim();
@@ -36,10 +51,12 @@ export function saveSpeechProvider(input) {
   const prior = db.prepare("SELECT * FROM asr_providers WHERE id=?").get(id);
   const secret = String(input.apiKey || "").trim() || (prior?.endpoint === endpoint && unseal(prior.secret));
   if (!secret || secret.length > 8192 || /[\r\n]/.test(secret)) fault("请为此接口填写有效的 API Key");
-  db.prepare(`INSERT INTO asr_providers VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-    name=excluded.name,endpoint=excluded.endpoint,secret=excluded.secret,models=excluded.models`)
-    .run(id, name, endpoint, seal(secret), JSON.stringify(models));
-  return { ...speechProviders(), savedProviderId: id };
+  return transaction(() => {
+    db.prepare(`INSERT INTO asr_providers VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      name=excluded.name,endpoint=excluded.endpoint,secret=excluded.secret,models=excluded.models`)
+      .run(id, name, endpoint, seal(secret), JSON.stringify(models));
+    return { ...speechProviders(), savedProviderId: id };
+  });
 }
 export function removeSpeechProvider(id) {
   if (typeof id !== "string") fault("供应商编号无效");

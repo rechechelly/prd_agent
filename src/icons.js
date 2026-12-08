@@ -1,4 +1,6 @@
 const paths = {
+  play: "M8 5l11 7-11 7z",
+  pause: "M7 5h3v14H7z M14 5h3v14h-3z",
   dedup: "M3 4h12v13H3z M8 7h12v13H8z M12 11l5 5 M17 11l-5 5",
   erase: "M4 13L15 2l7 7L11 20H8z M8 9l7 7 M10 20h12",
   indent: "M3 4h18 M11 9h10 M11 15h10 M3 20h18 M3 8l4 4-4 4",

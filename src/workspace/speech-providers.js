@@ -7,14 +7,11 @@ export async function speechModels(refresh = false) {
   if (refresh || !cached) cached = api("asr/providers").catch(error => { cached = undefined; throw error; });
   return cached;
 }
-export function openSpeechSettings() {
-  if (!$("settingsDialog").open) $("workspaceSettings").click();
-  $("speechSettings").click();
-}
 export function installSpeechSettings() {
   const host = $("speechPage");
   host.innerHTML = `<section class="speechDirectory">
     <div class="providerHeading"><h3>语音供应商</h3><button type="button" class="primary speechNew">新增语音供应商</button></div>
+    <label>当前使用的语音模型<select aria-label="当前使用的语音模型" disabled></select></label>
     <ul class="providerList" aria-label="已配置的语音供应商"></ul></section>
     <form class="providerForm speechForm" hidden>
     <button type="button" class="speechBack">← 语音供应商列表</button><h3></h3>
@@ -26,8 +23,9 @@ export function installSpeechSettings() {
     <div class="providerFooter"><button type="button" class="danger speechRemove">删除供应商</button><button type="submit" class="primary">保存语音供应商</button></div>
     </fieldset></form><p role="status" class="speechConfigStatus"></p>`;
   const list = host.querySelector("ul"), directory = host.querySelector("section"), form = host.querySelector("form"),
-    fields = form.elements, status = host.querySelector("[role=status]"), fieldset = host.querySelector("fieldset");
-  let providers = [], epoch = 0;
+    fields = form.elements, status = host.querySelector("[role=status]"), fieldset = host.querySelector("fieldset"),
+    modelSelect = directory.querySelector("select");
+  let providers = [], selectedValue = "", epoch = 0;
   function edit(provider) {
     epoch++; directory.hidden = true; form.hidden = false; fieldset.disabled = false;
     form.dataset.id = provider?.id || "";
@@ -40,18 +38,29 @@ export function installSpeechSettings() {
     status.textContent = ""; fields.name.focus();
   }
   function render(data) {
-    providers = data.providers; list.replaceChildren();
+    providers = data.providers; list.replaceChildren(); modelSelect.replaceChildren();
     for (const provider of providers) {
+      for (const model of provider.models) {
+        const option = document.createElement("option");
+        option.value = JSON.stringify([provider.id, model]); option.textContent = provider.name + " / " + model;
+        modelSelect.append(option);
+      }
       const li = document.createElement("li"), row = document.createElement("button"),
         name = document.createElement("strong"), endpoint = document.createElement("small"), count = document.createElement("span");
       row.type = "button"; name.textContent = provider.name; endpoint.textContent = provider.endpoint;
       count.textContent = provider.models.length + " 个模型";
       row.append(name, endpoint, count); row.onclick = () => edit(provider); li.append(row); list.append(li);
     }
+    if (!providers.length) {
+      const option = document.createElement("option"); option.value = ""; option.textContent = "请先添加语音供应商";
+      modelSelect.append(option);
+    }
+    selectedValue = data.selection ? JSON.stringify([data.selection.providerId, data.selection.model]) : "";
+    modelSelect.value = selectedValue; modelSelect.disabled = !providers.length;
   }
   async function show() {
     const pass = ++epoch; form.reset(); form.hidden = true; directory.hidden = false;
-    status.textContent = "加载中…";
+    status.textContent = "加载中…"; modelSelect.disabled = true;
     try {
       const data = await speechModels(true);
       if (epoch !== pass) return;
@@ -67,13 +76,25 @@ export function installSpeechSettings() {
     try {
       const data = await api("asr/providers/" + (remove ? "delete" : "save"), remove ? { id:input.id } : input);
       cached = Promise.resolve(data);
-      document.dispatchEvent(new Event("speech-providers-changed"));
       if (epoch !== pass) return;
       form.reset(); form.hidden = true; directory.hidden = false; render(data);
       status.textContent = remove ? "语音供应商已删除" : "语音供应商已保存";
     } catch (error) { if (epoch === pass) status.textContent = error.message; }
     finally { if (epoch === pass) fieldset.disabled = false; }
   }
+  modelSelect.onchange = async () => {
+    const [providerId, model] = JSON.parse(modelSelect.value), pass = ++epoch;
+    modelSelect.disabled = true; status.textContent = "保存中…";
+    try {
+      const data = await api("asr/select", { providerId, model });
+      cached = Promise.resolve(data);
+      if (epoch !== pass) return;
+      render(data); status.textContent = "语音模型已切换，将在下次开始转录时使用";
+    } catch (error) {
+      if (epoch !== pass) return;
+      modelSelect.value = selectedValue; modelSelect.disabled = !providers.length; status.textContent = error.message;
+    }
+  };
   $("speechSettings").onclick = show;
   host.querySelector(".speechNew").onclick = () => edit();
   host.querySelector(".speechBack").onclick = show;

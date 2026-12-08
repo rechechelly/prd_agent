@@ -1,72 +1,66 @@
-import { microphone, speechSegments } from "./audio";
+import { microphone, speechFrames } from "./audio";
 
-function base64(pcm) {
-  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
-}
-async function recognize(pcm, config, signal, update) {
-  const response = await fetch("./api/asr/transcribe", { method: "POST", signal,
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...config, audio: base64(pcm) }) });
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw Error(error.error || "语音转录请求失败（HTTP " + response.status + "）");
-  }
-  const reader = response.body.getReader(), decoder = new TextDecoder();
-  let buffer = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) throw Error("转录连接已断开，已识别的文字仍保留");
-    buffer += decoder.decode(value, { stream: true });
-    let end;
-    while ((end = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
-      if (!line.trim()) continue;
-      const item = JSON.parse(line);
-      if (item.type === "error") throw Error(item.error);
-      if (item.type === "text") update(item.text);
-      if (item.type === "done") { update(item.text); await reader.cancel(); return; }
-    }
-  }
-}
 export async function startRecognition({ config, threshold, level, partial, settled, failed, signal }) {
-  const queue = [], requests = new AbortController();
-  let running, stopped = false;
-  const abort = () => { stopped = true; queue.length = 0; requests.abort(); };
-  signal.addEventListener("abort", abort, { once: true });
-  async function drain() {
-    if (running || stopped) return;
-    running = (async () => {
-      try {
-        while (queue.length && !stopped) {
-          await recognize(queue.shift(), config, requests.signal, partial);
-          if (!stopped) settled();
-        }
-      } catch (error) { if (!stopped) failed(error); }
-      finally { running = undefined; }
-    })();
-    await running;
+  if (signal.aborted) throw signal.reason;
+  const url = new URL("./api/asr/realtime", document.baseURI);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(url);
+  let stopMic = () => {}, closed = false, finishing = false, finishTimeout;
+  let resolveReady, rejectReady, resolveDone, rejectDone;
+  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  const done = new Promise((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
+  // A disconnect may precede the user's click on Finish.
+  void done.catch(() => {});
+  const connectTimeout = setTimeout(() => fail(Error("连接语音服务超时，请稍后重试")), 20000);
+  const abort = () => close(signal.reason || new DOMException("已暂停转录", "AbortError"));
+  function close(error) {
+    if (closed) return;
+    closed = true; clearTimeout(connectTimeout); clearTimeout(finishTimeout);
+    stopMic(); level(0); signal.removeEventListener("abort", abort); socket.close();
+    if (error) { rejectReady(error); rejectDone(error); } else resolveDone();
   }
-  const segments = speechSegments(threshold, pcm => {
-    if (stopped) return;
-    if (queue.reduce((n, item) => n + item.length, 0) + pcm.length > 480000) {
-      failed(Error("转录速度暂时跟不上录音，已暂停收音，请稍后继续")); return;
+  function fail(error) {
+    if (closed) return;
+    close(error); failed(error);
+  }
+  function send(data) {
+    if (closed) return;
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 960000) {
+      fail(Error("语音连接暂时跟不上录音，已暂停收音，请稍后继续")); return;
     }
-    queue.push(pcm); void drain();
-  });
+    socket.send(data);
+  }
+  signal.addEventListener("abort", abort, { once: true });
+  socket.onopen = () => send(JSON.stringify({ type:"start", ...config }));
+  socket.onerror = () => fail(Error("无法连接语音服务，请检查网络和工作区语音模型设置"));
+  socket.onclose = () => { if (!closed) fail(Error("语音连接已断开，已识别文字仍保留在草稿中")); };
+  socket.onmessage = event => {
+    if (closed) return;
+    try {
+      const item = JSON.parse(event.data);
+      if (item.type === "ready") { clearTimeout(connectTimeout); resolveReady(); }
+      else if (item.type === "text") partial(item.text);
+      else if (item.type === "done") {
+        if (item.final) close();
+        else { partial(item.text); settled(); }
+      } else if (item.type === "error") fail(Error(item.error));
+    } catch { fail(Error("语音服务返回了无效数据，已识别文字仍保留在草稿中")); }
+  };
+  const frames = speechFrames(threshold, pcm => send(pcm), () => send(JSON.stringify({ type:"end" })));
   try {
-    const stopMic = await microphone(signal, packet => { level(packet.level); segments.push(packet); },
-      () => failed(Error("麦克风已断开，转录已暂停")));
+    await ready;
+    stopMic = await microphone(signal, packet => { level(packet.level); frames.push(packet); },
+      () => fail(Error("麦克风已断开，转录已暂停")));
+    if (closed) { stopMic(); throw signal.reason || Error("语音连接已断开"); }
     return {
       async finish() {
-        stopMic(); level(0); segments.flush();
-        await drain();
-        while (running) await running;
-        signal.removeEventListener("abort", abort);
+        if (!finishing && !closed) {
+          finishing = true; stopMic(); level(0); frames.flush();
+          finishTimeout = setTimeout(() => fail(Error("最后一段转录未能及时完成，已识别文字保留在草稿中，可再次点击完成")), 45000);
+          send(JSON.stringify({ type:"finish" }));
+        }
+        await done;
       },
     };
-  } catch (error) {
-    signal.removeEventListener("abort", abort); abort(); throw error;
-  }
+  } catch (error) { close(error); throw error; }
 }

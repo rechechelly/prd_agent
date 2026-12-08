@@ -55,16 +55,11 @@ export async function microphone(signal, frame, ended) {
   } catch (error) { stop(); throw error; }
 }
 
-export function speechSegments(threshold, output) {
-  let pre = [], frames = [], active = false, voiced = 0, silence = 0, onset = 0;
+export function speechFrames(threshold, append, end) {
+  let pre = [], frames = 0, active = false, silence = 0, onset = 0;
   function flush() {
-    if (active && voiced >= 2 && frames.length) {
-      const pcm = new Int16Array(frames.reduce((n, frame) => n + frame.length, 0));
-      let offset = 0;
-      for (const frame of frames) { pcm.set(frame, offset); offset += frame.length; }
-      output(pcm);
-    }
-    pre = []; frames = []; active = false; voiced = silence = onset = 0;
+    if (active) end();
+    pre = []; frames = 0; active = false; silence = onset = 0;
   }
   return {
     push({ pcm, level }) {
@@ -73,10 +68,12 @@ export function speechSegments(threshold, output) {
         pre.push(pcm); if (pre.length > 4) pre.shift();
         onset = voice ? onset + 1 : 0;
         if (onset < 2) return;
-        active = true; frames = pre; pre = []; voiced = onset;
-      } else { frames.push(pcm); if (voice) voiced++; }
+        active = true; frames = pre.length;
+        for (const frame of pre) append(frame);
+        pre = [];
+      } else { append(pcm); frames++; }
       silence = voice ? 0 : silence + 1;
-      if (silence >= 7 || frames.length >= 60) flush();
+      if (silence >= 7 || frames >= 120) flush();
     },
     flush,
   };
