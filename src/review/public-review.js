@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const view = $("view"), source = $("source"), panel = $("publicDiscussion");
 const endpoint = "./api/public/" + document.querySelector("meta[name=public-token]").content;
 const openImage = installImageViewer();
-let item, part = "prd", version = 0, unbind;
+let item, part = "prd", version = 0, unbind, sheetGrid;
 const discussion = createPrdDiscussion(panel, {
   guest: true,
   async post(comment) {
@@ -22,6 +22,8 @@ const discussion = createPrdDiscussion(panel, {
 });
 
 function releaseDocument() {
+  sheetGrid?.dispose();
+  sheetGrid = undefined;
   unbind?.();
   unbind = undefined;
   discussion.unbind();
@@ -69,8 +71,7 @@ function show(nextPart) {
   $("publicSheet").hidden = !sheetView;
   if (sheetView) {
     source.hidden = true;
-    const grid = mountSpreadsheet($("publicSheet"), item.workbook, { readOnly: true });
-    unbind = () => grid.dispose();
+    sheetGrid = mountSpreadsheet($("publicSheet"), item.workbook, { readOnly: true });
     return;
   }
   view.setAttribute("sandbox", documentView ? "allow-same-origin" : "allow-scripts allow-forms");
@@ -116,7 +117,10 @@ async function refresh() {
     document.title = $("title").textContent = item.title;
     $("err").textContent = "";
     discussion.draw(item.comments);
-    if (changed) show(part);
+    if (changed) {
+      if (sheetGrid && item.kind === "spreadsheet") sheetGrid.update(item.workbook);
+      else show(part);
+    }
   } catch {
     if (request === version) $("err").textContent = "暂时无法更新评审内容";
   }

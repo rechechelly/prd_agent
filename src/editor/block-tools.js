@@ -551,15 +551,29 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
     grid.append(count);
     const cells = document.createElement("div");
     grid.append(cells);
-    const tableButton = button("选择表格大小", "表格  ›", () => {
-      grid.hidden = false;
+    const tableItem = document.createElement("div");
+    tableItem.className = "tableMenuItem";
+    const tableButton = button("选择表格大小", "表格  ›", () => showGrid(true));
+    tableButton.setAttribute("aria-expanded", "false");
+    function showGrid(open) {
+      if (grid.hidden === !open) return;
+      grid.hidden = !open;
+      tableButton.setAttribute("aria-expanded", String(open));
+      if (!open) {
+        count.textContent = "选择表格行列";
+        for (const box of cells.querySelectorAll(".marked")) box.classList.remove("marked");
+      }
       positionMenu();
-    });
-    tableButton.onmouseenter = () => {
-      grid.hidden = false;
-      positionMenu();
+    }
+    tableButton.onmouseenter = () => showGrid(true);
+    tableItem.onpointerleave = e => {
+      if (e.pointerType !== "touch") showGrid(false);
     };
-    menu.append(tableButton, grid);
+    tableItem.onfocusout = e => {
+      if (!tableItem.contains(e.relatedTarget)) showGrid(false);
+    };
+    tableItem.append(tableButton, grid);
+    menu.append(tableItem);
     for (let r = 1; r <= 8; r++)
       for (let c = 1; c <= 8; c++) {
         const b = button(r + " 行 " + c + " 列", "", () => addTable(r, c));
@@ -742,7 +756,14 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
     }
     activate(b, e.target.closest("td,th"), e);
   });
-  root.addEventListener("pointerleave", later);
+  root.addEventListener("pointerup", e => {
+    if (e.pointerType !== "touch" || !e.isPrimary) return;
+    const line = target(e.target, e);
+    if (line) activate(line, e.target.closest("td,th"), e);
+  });
+  root.addEventListener("pointerleave", e => {
+    if (e.pointerType !== "touch") later(e);
+  });
   root.addEventListener("keydown", (e) => {
     if (e.altKey && e.key === "/") {
       e.preventDefault();

@@ -133,8 +133,6 @@ async function saveWorkspace(input) {
   const state = workspaceRow();
   if (input.revision !== state.revision) fault("工作区已更新，请刷新", 409);
   const w = expandWorkspace(input.data, state.data);
-  if (!Array.isArray(w?.docs) || !Array.isArray(w.folders))
-    fault("工作区数据不完整");
   const kept = new Set(w.chats.map(s => s.id));
   const removed = state.data?.chats.filter(s => !kept.has(s.id)) || [];
   if (removed.some(isSessionRunning)) fault("请先暂停正在运行的会话再删除", 409);

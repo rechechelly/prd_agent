@@ -56,7 +56,7 @@ function insert(items, item, target, after) {
 }
 
 export function renderDirectory(options) {
-  const { folders, docs, view, selectDoc, quoteFile, createChild, remove, moved, renamed, selected } = options;
+  const { index, view, selectDoc, quoteFile, createChild, remove, moved, renamed, selected } = options;
   const tree = $("tree");
   const label = $("sidebar").querySelector(".treelabel");
   const scroll = tree.scrollTop;
@@ -69,7 +69,6 @@ export function renderDirectory(options) {
       .querySelectorAll("[data-drop]")
       .forEach((el) => delete el.dataset.drop);
   };
-  const index = directoryIndex(folders, docs);
   function destination(source, target, place) {
     if (!source || source === target) return null;
     const parent = !target
@@ -118,7 +117,6 @@ export function renderDirectory(options) {
       move(dragged, target, position(event));
     };
   }
-  const peers = new Map();
   function row(entry, depth, typeIcon, action, expanded) {
     const item = document.createElement("div");
     item.className = "tree-row";
@@ -210,9 +208,7 @@ export function renderDirectory(options) {
       dragged = undefined;
       clearDrop();
     };
-    const siblings = peers.get(entry.parent) || [];
-    peers.set(entry.parent, siblings);
-    siblings.push(entry);
+    const siblings = index.groups.get(entry.parent);
     button.onkeydown = (event) => {
       if (event.key === "F2") {
         event.preventDefault();

@@ -1,5 +1,5 @@
 import { floatingToolbar, placeToolbar, textMarks } from "./floating-toolbar";
-import { AllSelection, TextSelection } from "@tiptap/pm/state";
+import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { installColorPicker } from "./color-picker";
 import { applySelectionMarks, selectionMarkValues, toggleSelectionMark } from "./selection-marks";
 
@@ -96,6 +96,8 @@ export function installTextToolbar(editor, button, blocks, quoteSelection) {
         .find((r) => r.bottom > bounds.top && r.top < bounds.bottom);
     } else if (selection instanceof AllSelection) {
       rect = root.getBoundingClientRect();
+    } else if (selection instanceof NodeSelection && selection.node.type.name === "image") {
+      rect = editor.view.nodeDOM(selection.from)?.getBoundingClientRect();
     } else if (selection instanceof TextSelection && !selection.empty) {
       rect = selectionRect(root);
     }

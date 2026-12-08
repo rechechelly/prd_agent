@@ -6,7 +6,7 @@ import { onlineImages } from "../workspace/online-images.mjs";
 import { conversationFor } from "./conversation.mjs";
 import { createAgentTools, screenshotNote } from "./tools.mjs";
 import { runtimeModels } from "./model.mjs";
-import { loopPolicy, CompactionBoundary, compactionSettings } from "./policy.mjs";
+import { loopPolicy, EndToolRound, compactionSettings, repeatedToolFailures } from "./policy.mjs";
 import {
   agentInstructions,
   agentInput,
@@ -255,6 +255,8 @@ export async function runAgent(
     });
     const registry = createRegistry();
     const rounds = new Set();
+    const checkToolFailures = repeatedToolFailures();
+    let issuedCalls = [], toolStart = 0, repeatedFailure;
     let requestTokens = 0;
     let compactions = 0,
       correctionCount = 0;
@@ -294,7 +296,7 @@ export async function runAgent(
     const ext = defineExtension({
       name: "documents",
       tools: taskTools,
-      tasks: [CompactionBoundary],
+      tasks: [EndToolRound],
       hooks: [
         toolProgress(toolCalls, progress),
         work.resultHook,
@@ -311,13 +313,16 @@ export async function runAgent(
           },
           afterResponse(message) {
             if (message.stopReason === "error" || message.stopReason === "aborted") return;
+            issuedCalls = message.content.filter(part => part.type === "toolCall");
+            toolStart = toolCalls.length;
             const contextTokens = calculateContextTokens(message.usage) || requestTokens + estimateMessageTokens(message);
             progress?.({ label: "已收到模型响应", contextTokens });
           },
           afterTools(assistant) {
             rounds.add(assistant);
-            if (compactRequest !== undefined)
-              return { tasks: [hookTask(CompactionBoundary, null)] };
+            repeatedFailure = checkToolFailures(issuedCalls, toolCalls.slice(toolStart));
+            if (repeatedFailure || compactRequest !== undefined)
+              return { tasks: [hookTask(EndToolRound, null)] };
           },
           onYield(message) {
             if (message.stopReason !== "stop") return;
@@ -456,6 +461,7 @@ export async function runAgent(
           await root.waitForIdle(ctx);
           throw paused;
         }
+        if (repeatedFailure) fault(repeatedFailure, 422);
         return result;
       } finally {
         signal?.removeEventListener("abort", abort);

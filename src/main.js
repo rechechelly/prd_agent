@@ -405,10 +405,23 @@ function directory() {
 function reveal(key) {
   for (const entry of directory().ancestors(key)) treeView.reveal(entry.key);
 }
+function renderFolderContents(index) {
+  if (page !== "result" || !folders.includes(doc)) return;
+  const area = $("folderItems");
+  const children = index.groups.get(doc.id) || [];
+  area.replaceChildren(...children.map(child => {
+    const button = document.createElement("button");
+    button.textContent = child.title;
+    button.onclick = () => openDoc(child.item);
+    return button;
+  }));
+  if (!children.length) area.textContent = "文件夹为空";
+}
 function tree() {
+  const index = directory();
+  renderFolderContents(index);
   renderDirectory({
-    folders,
-    docs,
+    index,
     view: treeView,
     selectDoc: openDoc,
     quoteFile(ref) {
@@ -440,7 +453,8 @@ function tree() {
         if (page === "sheetPage") $("sheetTitle").textContent = doc.title;
       }
       renderQuotes();
-      if (page === "result" && doc) $("resultName").textContent = doc.title;
+      if (page === "result" && doc === entry.item) $("resultName").textContent = doc.title;
+      renderFolderContents(index);
       header();
     },
     remove: confirmDeletion,
@@ -674,15 +688,6 @@ async function openDoc(d, replace = false) {
         $("htmlDiff").hidden =
         $("htmlChangeBar").hidden =
           true;
-      const area = $("folderItems");
-      area.replaceChildren();
-      for (const child of directory().groups.get(d.id) || []) {
-        const b = document.createElement("button");
-        b.textContent = child.title;
-        b.onclick = () => openDoc(child.item);
-        area.append(b);
-      }
-      if (!area.childElementCount) area.textContent = "文件夹为空";
       chat();
     }
     return;

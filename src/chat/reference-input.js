@@ -15,7 +15,7 @@ export function installReferenceInput({ editor, getFile, sourceSelection, quoteS
   }
   editor.view.dom.addEventListener("dragstart", event => {
     const { selection } = editor.state;
-    if (!selection.empty && editor.state.doc.textBetween(selection.from, selection.to))
+    if (!selection.empty && (selection.node?.type.name === "image" || editor.state.doc.textBetween(selection.from, selection.to)))
       remember(event, selection);
   });
   htmlInput.addEventListener("dragstart", event => {
@@ -46,7 +46,6 @@ export function installReferenceInput({ editor, getFile, sourceSelection, quoteS
     if (draggingComposerText || !accepts(transfer)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (transfer.files.length) return uploadFiles(Array.from(transfer.files));
     if (transfer.types.includes(contextTransfer)) {
       try { attachFile(JSON.parse(transfer.getData(contextTransfer))); }
       catch { toast("无法读取这份文件引用"); }
@@ -57,6 +56,8 @@ export function installReferenceInput({ editor, getFile, sourceSelection, quoteS
           (!captured.raw && captured.doc !== editor.state.doc))
         return toast("选区来源已变化，请在当前文件重新划词");
       quoteSelection(captured.selection, captured.raw);
+    } else if (transfer.files.length) {
+      uploadFiles(Array.from(transfer.files));
     } else {
       const text = transfer.getData("text/plain");
       if (text.trim()) attachText(text);

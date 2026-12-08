@@ -97,7 +97,25 @@ export function expandWorkspace(input, previous) {
     if (!isContextWindow(contextWindow)) fault("会话上下文窗口必须是至少 32,000 的正整数");
     return { ...s, contextWindow, storeDoc: prior?.storeDoc, storeChat: prior?.storeChat };
   });
-  return { completionEnabled: input.completionEnabled, docs: input.docs.map(expand), folders: input.folders.map(expand), chats };
+  const docs = input.docs.map(expand), folders = input.folders.map(expand);
+  validateParents([...docs, ...folders]);
+  return { completionEnabled: input.completionEnabled, docs, folders, chats };
+}
+
+function validateParents(files) {
+  const parents = new Map(files.map(file => [file.id, file.parent ?? ""]));
+  const verified = new Set([""]);
+  for (const file of files) {
+    const path = new Set();
+    let id = file.id;
+    while (!verified.has(id)) {
+      if (path.has(id)) fault("目录层级不能循环引用");
+      if (!parents.has(id)) fault("目录的父节点不存在");
+      path.add(id);
+      id = parents.get(id);
+    }
+    for (const member of path) verified.add(member);
+  }
 }
 
 export async function branchWorkspace(input) {

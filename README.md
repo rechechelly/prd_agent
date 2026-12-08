@@ -93,7 +93,7 @@ npm start
 
 | 行为 | 默认值和含义 | 调整位置 |
 | --- | --- | --- |
-| Agent 工具循环 | `maxTurns: null`，普通工具轮数不限。工具串行执行，开启 Pi 重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
+| Agent 工具循环 | 工具串行执行，普通轮数不限。连续 3 轮使用相同工具及参数且整轮均返回相同错误时停止，并显示失败原因。Pi 开启重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
 | 错误纠正和截断续写 | `maxCorrections: 2`。纯文本达到输出上限时最多额外续写 3 次。连续 2 次续写都没有推进文件修改时停止自动续写，工具记录保存在会话中 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
 | Agent 模型预算 | 会话上下文默认 200,000 token，最低 32,000。接近窗口上限时，Pi 会压缩可归纳的旧消息。`XUYE_MAX_OUTPUT_TOKENS` 是单次输出预算，默认 32,768，可设置为 1–127,999，实际请求还受剩余上下文约束 | `shared/chat-sessions.mjs`、`server/agent/model.mjs`、`server/agent/policy.mjs` |
 | 文档及源码补全 | 自动补全在输入停顿 350 ms 后触发，双按 Tab 的间隔为 280 ms。光标前后分别取最多 3,500 和 1,000 个 UTF-16 代码单元，后续最多 24 个行或段落片段共用 4,000 字符。附近最多三张表共用 1,800 格、18,000 字符的快照预算，文档还可随附三张图片。模型的单次输出预算为 8,192 token。正文和代码的建议最多 32 处。文档单元格的单批预览预算为 1,800 格，工作簿为 20 万格，连续公式用一个范围表达。 | `src/editor/inline-completion.js`、`server/models/completion.mjs` |
@@ -234,4 +234,4 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 ## 版本与许可证
 
-开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.3.0`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。
+开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.3.1`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。

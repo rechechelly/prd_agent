@@ -1,10 +1,12 @@
 import { DEFAULT_COMPACTION_POLICY, defineTask } from "@earendil-works/pi-durable";
+import { isDeepStrictEqual } from "node:util";
 import { DEFAULT_CONTEXT_WINDOW } from "../../shared/chat-sessions.mjs";
 export const loopPolicy = {
   maxTurns: null,
   maxCorrections: 2,
   maxProseContinuations: 3,
   maxStalledContinuations: 2,
+  maxIdenticalFailedRounds: 3,
   settings: {
     toolExecution: "sequential",
     stream: { timeoutMs: 120000 },
@@ -24,7 +26,8 @@ export function compactionSettings(contextWindow = DEFAULT_CONTEXT_WINDOW) {
     backgroundTokens: Math.floor(backgroundTokens * scale),
   };
 }
-export const CompactionBoundary = defineTask({
+// Existing durable conversations may already have this registered task pending.
+export const EndToolRound = defineTask({
   name: "xuye.compaction-boundary",
   version: 1,
   initial: () => ({ phase: "finish" }),
@@ -44,3 +47,21 @@ export const CompactionBoundary = defineTask({
       context,
     ),
 });
+
+export function repeatedToolFailures() {
+  let previous, count = 0;
+  return (calls, results) => {
+    if (!calls.length || results.length !== calls.length ||
+        !results.every((result, i) => result.status === "failed" && result.name === calls[i].name)) {
+      previous = undefined;
+      count = 0;
+      return;
+    }
+    const round = calls.map(({ name, arguments: args }, i) =>
+      ({ name, args, error: results[i].error }));
+    count = isDeepStrictEqual(round, previous) ? count + 1 : 1;
+    previous = round;
+    if (count >= loopPolicy.maxIdenticalFailedRounds)
+      return `连续 ${count} 轮以相同参数调用 ${calls.map(c => c.name).join("、")} 均失败，本次任务已停止。${results[0].error || ""}`;
+  };
+}

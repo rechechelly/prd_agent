@@ -39,7 +39,12 @@
   max-height: 78vh;
   overflow: auto;
 }
-.blockMenu > button {
+.tableMenuItem {
+  margin-inline: -7px;
+  padding-inline: 7px;
+}
+.blockMenu > button,
+.tableMenuItem > button {
   display: block;
   text-align: left;
   width: 100%;
