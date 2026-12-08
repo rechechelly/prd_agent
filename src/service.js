@@ -1,5 +1,6 @@
-import { packWorkspace, rememberChat, rememberFile, updateSavedRecords } from "./workspace/save-records";
-import { $, toast } from "./shared";
+import { packWorkspace, rememberChat, rememberWorkspace, savedWorkspace, updateWorkspaceRecords } from "./workspace/save-records";
+import { mergeWorkspace } from "../shared/workspace-merge.mjs";
+import { $, dialog, esc, toast } from "./shared";
 export const online =
   location.protocol === "http:" || location.protocol === "https:";
 export async function api(path, body, options) {
@@ -83,20 +84,51 @@ export async function streamChat(body, controller, onProgress) {
     clearTimeout(timer);
   }
 }
-let revision = 0,
-  timer,
-  pending,
-  dirty = false,
-  readState,
-  conflict = false;
-export async function boot(read, setModels, setOwner) {
+let revision = 0, timer, pending, readState, beforeSync, conflict, uncertainSave;
+let dirty = false, saving = false;
+
+function renderSaveStatus(error) {
+  const label = $("saved");
+  const text = conflict ? "存在保存冲突" : error ? "保存失败 · " + error.message :
+    saving ? "正在保存中" : dirty ? "未保存" : "已保存";
+  if (label.textContent !== text) label.textContent = text;
+}
+
+function exclusive(operation) {
+  const task = (pending || Promise.resolve()).catch(() => {}).then(operation);
+  pending = task;
+  return task.finally(() => { if (pending === task) pending = null; });
+}
+function setConflict(value) {
+  conflict = value;
+  $("resolveSaveConflict").hidden = !conflict;
+  renderSaveStatus();
+}
+function showConflict() {
+  if (!conflict) return;
+  const seen = conflict;
+  const list = seen.locations.map(name => "<li>" + esc(name) + "</li>").join("");
+  dialog("处理保存冲突", "<ul class='saveConflictList'>" + list + "</ul>" +
+    '<p>选择所有冲突项要使用的版本。双方独立的修改会合并。</p><label>冲突项<select name="prefer"><option value="local">保留本页修改</option><option value="remote">使用线上修改</option></select></label>',
+    ({ prefer }) => {
+      exclusive(async () => {
+        await synchronize(prefer, seen);
+        await saveChanges();
+      }).catch(error => toast(error.message));
+    }, "应用并保存");
+}
+
+export async function boot(read, setModels, setOwner, onSync) {
   if (!online) return;
   const data = await api("workspace");
   readState = read;
+  beforeSync = onSync;
   revision = data.revision;
+  if (data.data) rememberWorkspace(data.data);
   setModels(data);
   setOwner(data.owner);
-  $("saved").textContent = "已保存";
+  renderSaveStatus();
+  $("resolveSaveConflict").onclick = showConflict;
   $("logout").hidden = false;
   $("logout").onclick = async () => {
     try {
@@ -107,8 +139,8 @@ export async function boot(read, setModels, setOwner) {
       toast(e.message);
     }
   };
-  window.addEventListener("beforeunload", (e) => {
-    if (dirty || pending) {
+  window.addEventListener("beforeunload", e => {
+    if (dirty || pending || conflict) {
       e.preventDefault();
       e.returnValue = "";
     }
@@ -116,46 +148,103 @@ export async function boot(read, setModels, setOwner) {
   return data.data;
 }
 export function changed() {
-  if (!online || !readState || conflict) return;
+  if (!online || !readState) return;
   dirty = true;
-  $("saved").textContent = "待保存";
+  if (conflict) return;
+  renderSaveStatus();
   clearTimeout(timer);
-  timer = setTimeout(() => flush().catch((e) => toast(e.message)), 600);
+  timer = setTimeout(() => flush().catch(e => toast(e.message)), 600);
+}
+
+function detailIds(base, local) {
+  const fullIds = items => items.filter(item => !item.deferred).map(item => item.id);
+  return {
+    fileIds: [...new Set(fullIds([...base.docs, ...base.folders, ...local.docs, ...local.folders]))],
+    chatIds: [...new Set(fullIds([...base.chats, ...local.chats]))],
+  };
+}
+async function synchronize(prefer, confirmed) {
+  const base = savedWorkspace();
+  const latest = await api("workspace/snapshot", detailIds(base, readState()));
+  if (latest.revision === revision && !conflict) return;
+  const remote = latest.data || { docs: [], folders: [], chats: [], completionEnabled: true };
+  const local = readState();
+  function rebase(options) {
+    if (!uncertainSave) return mergeWorkspace(base, local, remote, options);
+    try { return mergeWorkspace(base, local, remote); }
+    catch (error) {
+      // A lost response may have committed exactly the snapshot we sent, followed by more typing here.
+      if (error.code !== "workspace_conflict") throw error;
+      const sent = uncertainSave.snapshot();
+      return mergeWorkspace(sent, local, mergeWorkspace(base, sent, remote, options), options);
+    }
+  }
+  let merged;
+  try { merged = rebase(); }
+  catch (error) {
+    if (error.code !== "workspace_conflict") throw error;
+    const positions = new Set();
+    rebase({ prefer: "remote", onConflict: name => positions.add(name) });
+    const locations = [...positions];
+    if (!prefer || latest.revision !== confirmed.revision ||
+        JSON.stringify(locations) !== JSON.stringify(confirmed.locations)) {
+      setConflict({ error, revision: latest.revision, locations });
+      throw error;
+    }
+    merged = rebase({ prefer });
+  }
+  const render = beforeSync?.();
+  updateWorkspaceRecords(local, merged);
+  rememberWorkspace(remote);
+  revision = latest.revision;
+  uncertainSave = undefined;
+  dirty = true;
+  setConflict(null);
+  render?.(merged);
+}
+
+async function saveChanges() {
+  clearTimeout(timer);
+  if (conflict) throw conflict.error;
+  if (!dirty) return;
+  let failure;
+  saving = true;
+  renderSaveStatus();
+  try {
+    for (let conflicts = 0; dirty;) {
+      dirty = false;
+      const data = readState();
+      const batch = packWorkspace(data);
+      if (!batch.modified && !uncertainSave) break;
+      try {
+        const result = await api("workspace", { revision, data: batch.packed });
+        revision = result.revision;
+        batch.saved(result.keys);
+        for (const file of [...data.docs, ...data.folders]) if (result.keys?.[file.id]) file.key = result.keys[file.id];
+        uncertainSave = undefined;
+      } catch (error) {
+        if (error.code === "workspace_revision" && ++conflicts <= 4) {
+          dirty = true;
+          await synchronize();
+          continue;
+        }
+        if (!error.status || error.status >= 500) uncertainSave = batch;
+        throw error;
+      }
+    }
+  } catch (error) {
+    dirty = true;
+    failure = error;
+    throw error;
+  } finally {
+    saving = false;
+    renderSaveStatus(failure);
+  }
 }
 export async function flush() {
   if (!online || !readState) return;
-  if (conflict) throw Error("另一个窗口已保存修改，请保留修改并刷新");
-  clearTimeout(timer);
-  if (pending) await pending;
-  if (!dirty) return;
-  dirty = false;
-  const data = readState();
-  const { packed, saved } = packWorkspace(data);
-  pending = api("workspace", { revision, data: packed })
-    .then((r) => {
-      revision = r.revision;
-      saved();
-      for (const file of [...data.docs, ...data.folders]) if (r.keys?.[file.id]) file.key = r.keys[file.id];
-      $("saved").textContent = dirty ? "待保存" : "已保存";
-    })
-    .catch((e) => {
-      dirty = true;
-      conflict = e.status === 409;
-      $("saved").textContent = "保存失败 · " + e.message;
-      throw e;
-    })
-    .finally(() => (pending = null));
-  await pending;
-  if (dirty) await flush();
-}
-
-export async function readFileDetail(id) {
-  await flush();
-  const expected = revision;
-  const result = await api("workspace/file?id=" + encodeURIComponent(id));
-  if (result.revision !== expected && result.revision !== revision)
-    throw Error("工作区已在其他窗口更新，请刷新后继续");
-  return result;
+  if (!dirty && !pending) return;
+  return exclusive(saveChanges);
 }
 
 export function hasNewWorkspace(remoteRevision) {
@@ -163,33 +252,47 @@ export function hasNewWorkspace(remoteRevision) {
 }
 export async function refreshSavedWorkspace(remoteRevision) {
   if (!hasNewWorkspace(remoteRevision)) return;
-  await flush();
-  const expected = revision;
-  const latest = await api("workspace");
-  if (latest.revision === expected) return;
-  const local = readState(), files = [...local.docs, ...local.folders];
-  const loaded = new Set(files.filter(f => !f.deferred).map(f => f.id));
-  const index = latest.data;
-  const details = await Promise.all([...index.docs, ...index.folders].filter(f => loaded.has(f.id))
-    .map(f => api("workspace/file?id=" + encodeURIComponent(f.id))));
-  if (dirty || pending || conflict || revision !== expected || details.some(d => d.revision !== latest.revision))
-    throw Error("工作区正在更新，请在保存完成后重试");
-  const bodies = new Map(details.map(d => [d.file.id, d.file]));
-  const sessions = new Map(details.flatMap(d => d.chats.map(s => [s.id, s])));
-  for (const group of ["docs", "folders"])
-    updateSavedRecords(local[group], index[group].map(f => bodies.get(f.id) || f), rememberFile);
-  updateSavedRecords(local.chats, index.chats.map(s => sessions.get(s.id) || s), rememberChat);
-  revision = latest.revision;
-  return index;
+  return exclusive(async () => {
+    if (!hasNewWorkspace(remoteRevision)) return;
+    if (conflict) throw conflict.error;
+    await synchronize();
+    await saveChanges();
+  });
 }
-
-export async function forkChat(input, add) {
-  await flush();
-  while (pending) await pending;
-  pending = api("agent/fork", { ...input, revision }).then(result => {
+export async function readFileDetail(id) {
+  return exclusive(async () => {
+    await saveChanges();
+    let result = await api("workspace/file?id=" + encodeURIComponent(id));
+    if (result.revision !== revision) {
+      await synchronize();
+      await saveChanges();
+      result = await api("workspace/file?id=" + encodeURIComponent(id));
+      if (result.revision !== revision) throw Error("文件正在更新，请再打开一次");
+    }
+    return result;
+  });
+}
+export function forkChat(input, add) {
+  const messageAt = () => readState().chats.find(s => s.id === input.chatId)?.messages?.[input.index];
+  const selected = JSON.stringify(messageAt());
+  return exclusive(async () => {
+    await saveChanges();
+    const fork = () => {
+      if (input.index >= 0 && JSON.stringify(messageAt()) !== selected)
+        throw Error("这条消息已变更，请重新选择分支位置");
+      return api("agent/fork", { ...input, revision });
+    };
+    let result;
+    try { result = await fork(); }
+    catch (error) {
+      if (error.code !== "workspace_revision") throw error;
+      await synchronize();
+      await saveChanges();
+      result = await fork();
+    }
     revision = result.revision;
+    rememberChat(result.branch);
     add(result.branch);
     return result.branch;
-  }).finally(() => { pending = null; });
-  return pending;
+  });
 }

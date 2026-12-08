@@ -38,14 +38,14 @@ export function markedSheetText(text, hits, current) {
 }
 
 // Scroll only the clipped text within its cell or formula bar, keeping the search input focused.
-export function revealSheetMark(label) {
+export function revealSheetMark(label, zoom = 1) {
   const mark = label?.querySelector(".ss-search-current");
   if (!mark) return;
   const bounds = label.getBoundingClientRect(), hit = mark.getBoundingClientRect();
-  if (hit.right > bounds.right) label.scrollLeft += Math.min(hit.right - bounds.right, hit.left - bounds.left);
-  else if (hit.left < bounds.left) label.scrollLeft += hit.left - bounds.left;
-  if (hit.bottom > bounds.bottom) label.scrollTop += Math.min(hit.bottom - bounds.bottom, hit.top - bounds.top);
-  else if (hit.top < bounds.top) label.scrollTop += hit.top - bounds.top;
+  if (hit.right > bounds.right) label.scrollLeft += Math.min(hit.right - bounds.right, hit.left - bounds.left) / zoom;
+  else if (hit.left < bounds.left) label.scrollLeft += (hit.left - bounds.left) / zoom;
+  if (hit.bottom > bounds.bottom) label.scrollTop += Math.min(hit.bottom - bounds.bottom, hit.top - bounds.top) / zoom;
+  else if (hit.top < bounds.top) label.scrollTop += (hit.top - bounds.top) / zoom;
 }
 
 export function sheetReplacements(sheet, hits, replacement) {

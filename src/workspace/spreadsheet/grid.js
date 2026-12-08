@@ -1,5 +1,5 @@
 import { address, columnName, limit, ROWS, COLS, sizedAxis, selectionBounds } from "./geometry";
-import { frozenAxis } from "./frozen-axis";
+import { gridScrollAxis } from "./scroll-axis";
 import { fillEndpoint, fillExtent } from "../../../shared/table-fill.mjs";
 import { paintCell } from "./clipboard";
 import { createFillPreview } from "../../editor/fill-preview";
@@ -13,6 +13,7 @@ export function createGrid(el, events, readOnly) {
     edit = document.createElement("input"),
     handle = document.createElement("div");
   stage.className = "ss-stage";
+  stage.style.overflow = "clip";
   layer.className = "ss-layer";
   edit.className = "ss-editor";
   edit.hidden = true;
@@ -33,10 +34,12 @@ export function createGrid(el, events, readOnly) {
   stage.append(layer, edit);
   if (!readOnly) stage.append(handle);
   el.append(stage);
+  const scrollX = gridScrollAxis(el, stage, "horizontal"), scrollY = gridScrollAxis(el, stage, "vertical");
   const valuePreview = createFillPreview();
   let view,
     h,
     w,
+    zoom = 1,
     rowCount = 100,
     colCount = 26,
     frame,
@@ -53,13 +56,28 @@ export function createGrid(el, events, readOnly) {
     colCount = Math.min(COLS, Math.max(colCount, geo.lastCol + 5, a.column + 3, b.column + 3));
     h = sizedAxis(rowCount, 29, geo.heights);
     w = sizedAxis(colCount, 116, geo.widths);
-    stage.style.width = gutter + w.offset(colCount) + "px";
-    stage.style.height = heading + h.offset(rowCount) + "px";
+    scrollX.resize(gutter + w.offset(colCount));
+    scrollY.resize(heading + h.offset(rowCount));
     el.setAttribute("aria-rowcount", String(geo.visible ? geo.lastRow + 1 : rowCount));
     el.setAttribute("aria-colcount", String(colCount));
   }
   function place(node, x, y, width, height) {
     Object.assign(node.style, { left: x + "px", top: y + "px", width: width + "px", height: height + "px" });
+  }
+  function growToFit(left, top) {
+    const extraWidth = left + el.clientWidth + 20 - gutter - w.offset(colCount);
+    const extraHeight = top + el.clientHeight + 20 - heading - h.offset(rowCount);
+    const growCols = extraWidth >= 0 && colCount < COLS;
+    const growRows = extraHeight >= 0 && rowCount < ROWS && !view.geo.visible;
+    if (growCols) colCount = Math.min(COLS, colCount + Math.max(16, Math.ceil(extraWidth / 116)));
+    if (growRows) rowCount = Math.min(ROWS, rowCount + Math.max(100, Math.ceil(extraHeight / 29)));
+    if (growCols || growRows) layout();
+  }
+  function cellClientRect(column, rank, bounds, horizontal, vertical) {
+    const x = gutter + w.offset(column) - (column < horizontal.freeze ? 0 : scrollX.offset());
+    const y = heading + h.offset(rank) - (rank < vertical.freeze ? 0 : scrollY.offset());
+    const left = bounds.left + x * zoom, top = bounds.top + y * zoom;
+    return { left, top, right: left + w.size(column) * zoom, bottom: top + h.size(rank) * zoom };
   }
   function render() {
     frame = 0;
@@ -68,6 +86,7 @@ export function createGrid(el, events, readOnly) {
     const area = selectionBounds(a, b),
       nodes = document.createDocumentFragment();
     let activeLabel;
+    growToFit(scrollX.offset(), scrollY.offset());
     const x0 = el.scrollLeft,
       y0 = el.scrollTop;
     const { horizontal, vertical } = panes();
@@ -206,9 +225,8 @@ export function createGrid(el, events, readOnly) {
         if (drag.result) {
           rectBox("tableFillRange ss-fill-preview", "", preview.left, preview.right, top, bottom);
           const end = drag.result, bounds = el.getBoundingClientRect();
-          const x = horizontal.span(end.column, end.column), rank = geo.rank(end.row), y = vertical.span(rank, rank);
-          const left = bounds.left + gutter + x.from - el.scrollLeft, cellTop = bounds.top + heading + y.from - el.scrollTop;
-          valuePreview.show(end.value, {left, top:cellTop, right:left+x.size, bottom:cellTop+y.size}, bounds);
+          const rect = cellClientRect(end.column, geo.rank(end.row), bounds, horizontal, vertical);
+          valuePreview.show(end.value, rect, bounds);
         }
       }
     }
@@ -240,8 +258,7 @@ export function createGrid(el, events, readOnly) {
     }
     el.setAttribute("aria-activedescendant", view.uid + "-" + address(a.row, a.column));
     layer.replaceChildren(nodes);
-    revealSheetMark(activeLabel);
-    events.positionTools();
+    revealSheetMark(activeLabel, zoom);
     if (editing) {
       const rank = geo.rank(editing.row);
       if (rank != null) {
@@ -249,6 +266,7 @@ export function createGrid(el, events, readOnly) {
         edit.style.top = heading + vertical.span(rank, rank).from + "px";
       }
     }
+    events.positionTools();
   }
   const draw = () => {
     if (!frame) frame = requestAnimationFrame(render);
@@ -260,36 +278,42 @@ export function createGrid(el, events, readOnly) {
         ? view.geo.visible.findIndex((row) => row >= freeze.rows)
         : freeze?.rows || 0;
     return {
-      horizontal: frozenAxis(w, freeze?.columns, el.scrollLeft, el.clientWidth - gutter),
-      vertical: frozenAxis(
-        h,
-        rows < 0 ? view.geo.visible.length : rows,
-        el.scrollTop,
-        el.clientHeight - heading,
-      ),
+      horizontal: scrollX.pane(w, freeze?.columns, gutter),
+      vertical: scrollY.pane(h, rows < 0 ? view.geo.visible.length : rows, heading),
     };
   }
   function point(event) {
     const rect = el.getBoundingClientRect();
-    const cx = limit(event.clientX - rect.left - gutter, 0, Math.max(0, el.clientWidth - gutter - 1));
-    const cy = limit(event.clientY - rect.top - heading, 0, Math.max(0, el.clientHeight - heading - 1));
+    const cx = limit((event.clientX - rect.left) / zoom - gutter, 0, Math.max(0, el.clientWidth - gutter - 1));
+    const cy = limit((event.clientY - rect.top) / zoom - heading, 0, Math.max(0, el.clientHeight - heading - 1));
     const { horizontal, vertical } = panes();
     return { row: view.geo.physical(vertical.index(cy)), column: horizontal.index(cx) };
   }
-  el.addEventListener(
-    "scroll",
-    () => {
-      if (!view) return;
-      const growRows =
-        !view.geo.visible && rowCount < ROWS && el.scrollTop + el.clientHeight >= stage.offsetHeight - 20;
-      const growCols = colCount < COLS && el.scrollLeft + el.clientWidth >= stage.offsetWidth - 20;
-      if (growRows) rowCount = Math.min(ROWS, rowCount + 100);
-      if (growCols) colCount = Math.min(COLS, colCount + 16);
-      if (growRows || growCols) layout();
-      draw();
-    },
-    { signal },
-  );
+  function setZoom(factor, anchor) {
+    if (!Number.isFinite(factor) || factor <= 0 || factor === zoom) return;
+    const bounds = el.getBoundingClientRect();
+    const x = Number.isFinite(anchor?.clientX) ? limit(anchor.clientX - bounds.left, 0, bounds.width) : bounds.width / 2;
+    const y = Number.isFinite(anchor?.clientY) ? limit(anchor.clientY - bounds.top, 0, bounds.height) : bounds.height / 2;
+    lastCell = null;
+    if (drag) cancelDrag();
+    const previous = zoom, before = view && panes();
+    const oldLeft = scrollX.offset(), oldTop = scrollY.offset();
+    zoom = factor;
+    el.style.zoom = String(factor);
+    if (before) {
+      const after = panes();
+      // Over a header or frozen cell, anchor the nearest edge of the scrolling pane.
+      const offset = (pixel, header, oldBand, newBand) =>
+        Math.max(pixel / previous, header + oldBand.seam) - Math.max(pixel / zoom, header + newBand.seam);
+      const left = oldLeft + offset(x, gutter, before.horizontal, after.horizontal);
+      const top = oldTop + offset(y, heading, before.vertical, after.vertical);
+      growToFit(left, top);
+      scrollX.scrollTo(left);
+      scrollY.scrollTo(top);
+    }
+    draw();
+  }
+  el.addEventListener("scroll", draw, { signal });
   const size = new ResizeObserver(draw);
   size.observe(el);
   el.addEventListener(
@@ -356,10 +380,10 @@ export function createGrid(el, events, readOnly) {
       if (!drag) return;
       if (drag.kind === "fill" && !drag.to && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
       const rect = el.getBoundingClientRect();
-      if (e.clientY > rect.bottom - 12) el.scrollTop += 20;
-      if (e.clientY < rect.top + heading) el.scrollTop -= 20;
-      if (e.clientX > rect.right - 12) el.scrollLeft += 30;
-      if (e.clientX < rect.left + gutter) el.scrollLeft -= 30;
+      if (e.clientY > rect.bottom - 12) scrollY.scrollTo(scrollY.offset() + 20);
+      if (e.clientY < rect.top + heading * zoom) scrollY.scrollTo(scrollY.offset() - 20);
+      if (e.clientX > rect.right - 12) scrollX.scrollTo(scrollX.offset() + 30);
+      if (e.clientX < rect.left + gutter * zoom) scrollX.scrollTo(scrollX.offset() - 30);
       const p = point(e);
       if (drag.kind === "reference") events.moveReference(p);
       else if (drag.kind === "cells") {
@@ -435,27 +459,29 @@ export function createGrid(el, events, readOnly) {
     const x = w.offset(p.column),
       y = h.offset(row);
     const { horizontal, vertical } = panes();
-    if (p.column >= horizontal.freeze && x < el.scrollLeft + horizontal.seam)
-      el.scrollLeft = x - horizontal.seam;
-    else if (p.column >= horizontal.freeze && w.offset(p.column + 1) > el.scrollLeft + el.clientWidth - gutter)
-      el.scrollLeft = w.offset(p.column + 1) - el.clientWidth + gutter;
-    if (row >= vertical.freeze && y < el.scrollTop + vertical.seam) el.scrollTop = y - vertical.seam;
-    else if (row >= vertical.freeze && h.offset(row + 1) > el.scrollTop + el.clientHeight - heading)
-      el.scrollTop = h.offset(row + 1) - el.clientHeight + heading;
+    const scrollLeft = scrollX.offset(), scrollTop = scrollY.offset();
+    if (p.column >= horizontal.freeze && x < scrollLeft + horizontal.seam)
+      scrollX.scrollTo(x - horizontal.seam);
+    else if (p.column >= horizontal.freeze && w.offset(p.column + 1) > scrollLeft + el.clientWidth - gutter)
+      scrollX.scrollTo(w.offset(p.column + 1) - el.clientWidth + gutter);
+    if (row >= vertical.freeze && y < scrollTop + vertical.seam) scrollY.scrollTo(y - vertical.seam);
+    else if (row >= vertical.freeze && h.offset(row + 1) > scrollTop + el.clientHeight - heading)
+      scrollY.scrollTo(h.offset(row + 1) - el.clientHeight + heading);
     if (!panel) return;
     const bounds = el.getBoundingClientRect();
-    const left = bounds.left + gutter + x - (p.column < horizontal.freeze ? 0 : el.scrollLeft);
-    const top = bounds.top + heading + y - (row < vertical.freeze ? 0 : el.scrollTop);
-    const right = left + w.size(p.column), bottom = top + h.size(row);
+    const { left, top, right, bottom } = cellClientRect(p.column, row, bounds, horizontal, vertical);
     if (left >= panel.right || right <= panel.left || top >= panel.bottom || bottom <= panel.top) return;
-    if (p.column >= horizontal.freeze && panel.left - bounds.left - gutter - horizontal.seam >= w.size(p.column) + 6)
-      el.scrollLeft += right - panel.left + 6;
-    else if (row >= vertical.freeze && panel.bottom + 6 + h.size(row) <= bounds.bottom)
-      el.scrollTop -= panel.bottom - top + 6;
+    if (p.column >= horizontal.freeze && panel.left - bounds.left - (gutter + horizontal.seam) * zoom >= right - left + 6)
+      scrollX.scrollTo(scrollX.offset() + (right - panel.left + 6) / zoom);
+    else if (row >= vertical.freeze && panel.bottom + 6 + bottom - top <= bounds.bottom)
+      scrollY.scrollTo(scrollY.offset() - (panel.bottom - top + 6) / zoom);
   }
   return {
     finish,
     reveal,
+    setZoom,
+    getZoom: () => zoom,
+    scrollByScreenY: pixels => scrollY.scrollTo(scrollY.offset() + pixels / zoom),
     resetClick() {
       lastCell = null;
     },
@@ -482,7 +508,8 @@ export function createGrid(el, events, readOnly) {
       if (sheetChanged) {
         rowCount = 100;
         colCount = 26;
-        el.scrollTo(0, 0);
+        scrollX.scrollTo(0);
+        scrollY.scrollTo(0);
       }
       if (relayout) layout();
       if (scrollTo) reveal(scrollTo);

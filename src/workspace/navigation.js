@@ -24,6 +24,7 @@ export function loadFile(file) {
         const { title, parent, position } = file;
         Object.assign(file, data.file, { title, parent, position });
         delete file.deferred;
+        delete file.recordVersion;
         rememberFile(data.file);
         for (const stored of data.chats) {
           const local = chats.find(s => s.id === stored.id);
@@ -31,6 +32,7 @@ export function loadFile(file) {
             Object.assign(local, stored);
             delete local.deferred;
             delete local.fileIds;
+            delete local.recordVersion;
             rememberChat(local);
           }
         }

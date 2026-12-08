@@ -33,6 +33,7 @@ import {
 } from "./workspace/directory";
 import { DOMSerializer, DOMParser as SchemaParser } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
+import { StepMap } from "@tiptap/pm/transform";
 import {
   boardSearch,
   mountBoard,
@@ -41,6 +42,7 @@ import {
   currentImage,
   addIcon,
 } from "./workspace/board";
+import { renderFileToolbar, showCompletionControls } from "./workspace/file-toolbar";
 import { openGenerationLog } from "./workspace/generation-log";
 import { $, esc, icon, decorate, dialog, toast } from "./shared";
 import DOMPurify from "dompurify";
@@ -58,7 +60,7 @@ import {
   refreshSavedWorkspace,
   streamChat,
 } from "./service";
-import { openDiscussion, stopReview } from "./review/review";
+import { openDiscussion, setDiscussionExpanded, stopReview } from "./review/review";
 import "./style.css";
 import "./editor/block-tools.css";
 import "./editor/inline-review.css";
@@ -68,6 +70,7 @@ import "./workspace/settings.css";
 import "./chat/conversation.css";
 
 const folders = [], docs = [];
+const compactLayout = matchMedia("(max-width: 820px)");
 let viewImage;
 const date = new Intl.DateTimeFormat("zh-CN", {
   year: "numeric",
@@ -79,7 +82,7 @@ let doc,
   loadedDoc,
   page = "work",
   editor,
-  openAgent = innerWidth > 820;
+  openAgent = !compactLayout.matches;
 let quoted = [],
   previewOriginal = false;
 const sending = new Map();
@@ -248,10 +251,9 @@ function updateHtmlView(sourceDiff, renderSource = doc.html) {
   } else frame.hidden = rawMode;
   $("htmlSourceEditor").hidden = !rawMode || sourceDiff;
   $("htmlDiff").hidden = !rawMode || !sourceDiff;
-  $("editorFooter").hidden = !rawMode;
 
   if (rawMode && !sourceDiff && sourceEditor.set(doc.html)) htmlSearch?.refresh();
-  mountCompletionControls($("resultRail"), rawMode && !sourceDiff);
+  showCompletionControls(rawMode && !sourceDiff, online);
 }
 function proposalPlan(pending, live, isHtml) {
   const make = (base, proposed, local) => local === undefined
@@ -481,8 +483,6 @@ function tree() {
       changed();
       if (entry.type === "doc" && entry.item === doc) {
         $("title").value = doc.title;
-        $("boardTitle").textContent = doc.title;
-        if (page === "sheetPage") $("sheetTitle").textContent = doc.title;
       }
       renderQuotes();
       if (page === "result" && doc === entry.item) $("resultName").textContent = doc.title;
@@ -553,6 +553,14 @@ function confirmDeletion(entry) {
     "删除",
   );
 }
+function fitSidePanels(preferComments = false) {
+  if ($("agent").hidden || $("reviewPanel").hidden) return;
+  if (!compactLayout.matches && $("centerArea").clientWidth >= 320) return;
+  if (preferComments) {
+    openAgent = false;
+    header();
+  } else setDiscussionExpanded(false);
+}
 function header() {
   const isDoc = page === "work";
   $("canvasContext").hidden = page !== "boardPage";
@@ -565,24 +573,9 @@ function header() {
         ? "描述要修改的页面样式或交互…"
         : "提问或描述想修改的内容…",
   );
-  const mount = isDoc
-    ? $("workRail")
-    : page === "result"
-      ? $("resultRail")
-      : $(page).querySelector(".pagehead") || $(page);
-  if ($("assistantToggle").parentNode !== mount)
-    mount.append($("assistantToggle"));
-  const editableSheet = page === "sheetPage" && online && !doc.externalReviews?.some(r => r.workbook && !r.resolved);
-  mountCompletionControls(mount, isDoc || editableSheet || (page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden));
-  const comments = $("commentsToggle");
-  if (doc && comments.parentNode !== mount) mount.insertBefore(comments, $("assistantToggle"));
-  const share = $("share");
-  share.hidden = !doc || page === "emptyPage";
-  if (share.parentNode !== mount)
-    mount.insertBefore(share, $("assistantToggle"));
-  const generationRuns = $("generationRuns");
-  generationRuns.hidden = !online || !doc || (page !== "boardPage" && page !== "result");
-  if (!generationRuns.hidden) mount.append(generationRuns);
+  const editableSheet = page === "sheetPage" && online && !doc?.externalReviews?.some(r => r.workbook && !r.resolved);
+  const editableSource = page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden;
+  renderFileToolbar(page, doc, { online, completion: isDoc || editableSheet || editableSource });
   $("assistantToggle").hidden =
     !isDoc &&
     page !== "sheetPage" &&
@@ -591,9 +584,10 @@ function header() {
       page === "result" &&
       (doc?.type === "交互 HTML" || folders.includes(doc))
     );
-  const agentOpen = openAgent;
-  $("agent").hidden = !agentOpen || $("assistantToggle").hidden;
-  $("assistantToggle").setAttribute("aria-expanded", String(agentOpen));
+  const agentVisible = openAgent && !$("assistantToggle").hidden;
+  $("agent").hidden = !agentVisible;
+  $("assistantToggle").setAttribute("aria-expanded", String(agentVisible));
+  fitSidePanels();
   $("wordCount").textContent =
     (editor?.getText().replace(/\s/g, "").length || 0) + " 字";
 }
@@ -616,7 +610,7 @@ function show(p) {
   const footer = $("editorFooter");
   (p === "work" || p === "emptyPage" ? $("document") : $(p)).append(footer);
   $("documentCounts").hidden = p !== "work";
-  footer.hidden = p === "result";
+  footer.hidden = p === "emptyPage" || (p === "result" && doc?.type !== "交互 HTML");
   closeDirectoryDrawer();
   tree();
   header();
@@ -708,7 +702,7 @@ async function openDoc(d, replace = false) {
     $("resultFrame").hidden = folders.includes(d);
     $("folderItems").hidden = !folders.includes(d);
     const isHtml = d.type === "交互 HTML";
-    $("htmlModes").hidden = !isHtml;
+    $("resultName").hidden = isHtml;
     if (isHtml) {
       if (switching) {
         rawMode = false;
@@ -733,7 +727,6 @@ async function openDoc(d, replace = false) {
   if (boardType(d.type)) {
     show("boardPage");
     openDiscussion(d);
-    $("boardTitle").textContent = d.title;
     chat();
     return;
   }
@@ -814,13 +807,6 @@ function completionStatus(message = "", error) {
   button.textContent = message || label + (completionEnabled ? " · 开" : " · 关");
   button.setAttribute("aria-pressed", String(completionEnabled));
   button.title = error || "开启后在输入停顿时自动补全。随时双按 Tab 获取或更换建议，单按 Tab 采纳，Esc 取消。";
-}
-function mountCompletionControls(mount, visible) {
-  for (const id of ["completionToggle", "completionModel"]) {
-    const control = $(id);
-    control.hidden = !visible || (id === "completionModel" && !online);
-    if (visible && control.parentNode !== mount) mount.insertBefore(control, $("assistantToggle"));
-  }
 }
 const commonCompletion = { getFile: () => doc, autoEnabled: () => completionEnabled, status: completionStatus };
 const completion = editorCompletion({
@@ -1338,25 +1324,37 @@ function interrupt(pending) {
   updateChatProgress(pending);
   if (pending.canPause) pending.sendPause();
 }
-async function refreshChatWorkspace(revision) {
+function prepareWorkspaceSync() {
   const file = doc, html = file?.html, scene = file?.scene;
-  const index = await refreshSavedWorkspace(revision);
-  if (!index) return;
-  completionEnabled = index.completionEnabled !== false;
-  completionStatus();
-  if (doc && !docs.includes(doc) && !folders.includes(doc)) {
-    await openDoc(firstDocument() || folders[0], true);
-  } else if (file && doc === file) {
-    if (page === "work" && html !== file.html) {
-      editor.commands.setContent(file.html || "<p></p>", { emitUpdate: false });
-      docSearch.refresh();
+  return data => {
+    completionEnabled = data.completionEnabled !== false;
+    completionStatus();
+    if (!file || (!docs.includes(file) && !folders.includes(file))) {
+      openDoc(firstDocument() || folders[0], true).catch(error => toast(error.message));
+      return;
+    }
+    if (page === "work") {
+      if (html !== file.html) {
+        const previous = editor.state;
+        editor.commands.setContent(file.html || "<p></p>", { emitUpdate: false });
+        const next = editor.state, start = previous.doc.content.findDiffStart(next.doc.content);
+        if (start != null) {
+          const end = previous.doc.content.findDiffEnd(next.doc.content);
+          const overlap = Math.max(0, start - Math.min(end.a, end.b));
+          const map = new StepMap([start, end.a + overlap - start, end.b + overlap - start]);
+          editor.view.dispatch(next.tr.setSelection(previous.selection.map(next.doc, map)));
+        }
+        docSearch.refresh();
+      }
+      if ($("title").value !== file.title) $("title").value = file.title;
     }
     if (page === "boardPage" && scene !== file.scene) mountedBoard = null;
-    if (page === "work") $("title").value = file.title;
+    if (page === "result") $("resultName").textContent = file.title;
     switchComposer(selectedSession(file));
     tree();
     header();
-  }
+    chat();
+  };
 }
 async function prioritize(file, session, item) {
   const state = queueState(session);
@@ -1430,7 +1428,7 @@ function watchQueue(file, session) {
       const before = state.items;
       await syncQueue(file, session, "list");
       if (!state.running) {
-        await refreshChatWorkspace(state.workspaceRevision);
+        await refreshSavedWorkspace(state.workspaceRevision);
         if (chats.includes(session)) await loadTranscript(file, session);
         state.refreshHistory = false;
       }
@@ -1727,7 +1725,7 @@ async function setup() {
     viewImage(event.target);
   });
   decorate();
-  const saved = await boot(snapshot, setModels, configureNavigation);
+  const saved = await boot(snapshot, setModels, configureNavigation, prepareWorkspaceSync);
   const initial = saved || await exampleWorkspace();
   treeView = directoryView(saved?.directoryExpansion, tree);
   folders.push(...initial.folders);
@@ -1781,8 +1779,7 @@ async function setup() {
   });
   docSearch = editorSearch($("workRail"), editor.view);
   htmlSearch = editorSearch($("resultRail"), sourceEditor.view);
-  const boardHeader = $("boardPage").querySelector(".pagehead");
-  canvasSearch = boardSearch(boardHeader);
+  canvasSearch = boardSearch($("boardRail"));
   function openSearch(mode) {
     if (page === "boardPage") canvasSearch.open(mode);
     else if (page === "sheetPage") workbookPage.openSearch(mode);
@@ -1793,14 +1790,6 @@ async function setup() {
     } else if (page === "work" && !$("editor").hidden) docSearch.open(mode);
     else return false;
     return true;
-  }
-  for (const rail of [$("workRail"), $("htmlModes"), boardHeader.querySelector(".actions")]) {
-    for (const [mode,label] of [["find","查找"],["replace","替换"]]) {
-      const button = document.createElement("button");
-      button.type = "button"; button.textContent = label;
-      button.onclick = () => openSearch(mode);
-      rail.append(button);
-    }
   }
   window.addEventListener("keydown", e => {
     const mode = searchShortcut(e);
@@ -1817,6 +1806,7 @@ async function setup() {
   $("renderMode").onclick = () => setHtmlMode(false);
   $("sourceMode").onclick = () => setHtmlMode(true);
   closeDirectoryDrawer = installLayout();
+  new ResizeObserver(() => requestAnimationFrame(() => fitSidePanels())).observe($("centerArea"));
   workbookPage = spreadsheetPage({
     changed, refresh: chat,
     completion: online && {
@@ -1941,6 +1931,9 @@ async function setup() {
     }
   };
   installWorkspaceSettings();
+  $("collaborationTools").addEventListener("click", event => {
+    if (event.target.closest("#commentsToggle")) fitSidePanels(true);
+  });
   $("assistantToggle").onclick = () => {
     openAgent = !openAgent;
     if (openAgent && doc) { latestSession(doc); switchComposer(selectedSession(doc)); chat(); }

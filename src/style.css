@@ -116,7 +116,6 @@ i svg {
   border-radius: 9px;
   padding: 7px;
 }
-.pagehead small,
 .subpage > small {
   display: block;
   color: var(--muted);
@@ -369,6 +368,20 @@ button.primary:hover,
   font-size: 11px;
   display: flex;
   flex-shrink: 0;
+}
+.saveConflictList {
+  max-height: 30vh;
+  overflow-y: auto;
+  padding-left: 1.4em;
+}
+#resolveSaveConflict {
+  position: fixed;
+  right: 16px;
+  bottom: 34px;
+  z-index: 80;
+  background: var(--paper, white);
+  color: #87390e;
+  border: 1px solid #dbab80;
 }
 #saved {
   margin-left: auto;
@@ -683,18 +696,6 @@ button.primary:hover,
   flex-direction: column;
   min-height: 0;
 }
-.pagehead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px 24px;
-  gap: 12px;
-}
-.pagehead h1 {
-  font-size: 21px;
-  margin: 3px 0;
-}
-.pagehead button,
 .subpage button {
   font-size: 13px;
 }
@@ -732,10 +733,7 @@ dialog select {
 #sheetMount, #boardMount {
   flex: 1;
   min-height: 0;
-  border-top: 1px solid var(--line);
 }
-#sheetPage > .pagehead { flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--line); }
-#sheetPage .pagehead h1 { font-size: 17px; margin-right: auto; overflow-wrap: anywhere; }
 #sheetReview { padding: 6px 16px; background: #f0edf9; }
 #sheetReview button { margin-left: 8px; }
 .switch {
@@ -745,7 +743,7 @@ dialog select {
 }
 #resultFrame {
   border: 0;
-  border-top: 1px solid var(--line);
+  min-width: 0;
   width: 100%;
   flex: 1;
   background: #f7f7fa;
@@ -827,14 +825,6 @@ dialog textarea {
     width: min(320px, 90vw);
     z-index: 3;
     box-shadow: -5px 5px 14px #30234816;
-  }
-  .pagehead {
-    align-items: flex-start;
-    flex-direction: column;
-    padding: 13px;
-  }
-  .pagehead .actions {
-    flex-wrap: wrap;
   }
   .tiptap table {
     min-width: 440px;
@@ -923,9 +913,6 @@ dialog textarea {
 #layout.resizing iframe {
   pointer-events: none;
 }
-.pagehead .actions {
-  flex-wrap: wrap;
-}
 @media (min-width: 821px) {
   #layout {
     grid-template-columns: var(--left-w, 224px) minmax(0, 1fr);
@@ -948,9 +935,6 @@ dialog textarea {
 }
 #layout.closed-dir #sidebar > :not(.treelabel),
 #layout.closed-dir #newDoc { display: none; }
-#layout.closed-dir :is(#workRail, #resultRail, #boardPage > .pagehead, #sheetPage > .pagehead) {
-  padding-inline-start: 52px;
-}
 #layout.closed-dir #emptyPage { padding-top: clamp(44px, 5vw, 70px); }
 @media (max-width: 820px) {
   #agent,
@@ -1074,12 +1058,15 @@ button.danger:hover {
     opacity: 1;
   }
 }
+#deliveryBody,
 #deliveryPage {
-  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+#deliveryPage {
+  position: relative;
   overflow: hidden;
 }
 .tree-row.renaming .node,
@@ -1157,27 +1144,6 @@ button.danger:hover {
   overflow-wrap: anywhere;
   max-height: 6em;
   overflow: auto;
-}
-.editorRail {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-  padding: 0 6px;
-  gap: 4px;
-}
-#assistantToggle {
-  margin-left: auto;
-  color: #5e596b;
-}
-#assistantToggle[aria-expanded="true"] {
-  background: #f0edf7;
-  color: #5a488b;
-}
-#generationRuns {
-  margin-left: auto;
-  font-size: 12px;
 }
 #chatTabs {
   flex: 1;
@@ -1293,20 +1259,6 @@ button.danger:hover {
   color: var(--muted);
   line-height: 1.7;
 }
-@media (max-width: 820px) {
-  #agent {
-    top: 46px;
-  }
-}
-#completionToggle {
-  font-size: 11px;
-  white-space: nowrap;
-  color: #746e7b;
-}
-#completionToggle[aria-pressed="true"] {
-  background: #f0edf8;
-  color: #574681;
-}
 
 #boardReview:not([hidden]) {
   display: flex;
@@ -1337,12 +1289,20 @@ button.danger:hover {
   background: transparent;
   color: inherit;
 }
-#share {
-  white-space: nowrap;
-}
-#work > #reviewPanel {
-  width: min(260px, 35%);
+#panelArea > #reviewPanel {
+  flex: 0 0 min(260px, 35%);
   border-left: 1px solid var(--line);
+}
+@media (max-width: 820px) {
+  #panelArea > #reviewPanel {
+    position: absolute;
+    inset-inline-end: 0;
+    bottom: 0;
+    z-index: 3;
+    width: min(320px, 90vw);
+    border-top: 0;
+    box-shadow: -5px 5px 14px #30234816;
+  }
 }
 #folderItems:not([hidden]) {
   display: grid;
@@ -1357,7 +1317,6 @@ button.danger:hover {
     overflow: visible;
   }
 }
-#workRail #assistantToggle { margin-left:0; }
 .shareSetting { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 #fields #shareEnabled { width: 36px; height: 21px; appearance: none; border-radius: 20px; padding: 2px; background: #b8b4bf; cursor: pointer; }
 #shareEnabled::before { content: ""; display: block; width: 15px; height: 15px; background: white; border-radius: 50%; }

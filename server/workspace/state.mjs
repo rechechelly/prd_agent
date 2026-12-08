@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { db, fault, transaction } from "../storage.mjs";
 import { migrateDirectory } from "../../shared/migrate-directory.mjs";
 import { migrateExternalReviews } from "./migrate-reviews.mjs";
@@ -47,13 +47,33 @@ export function migrateWorkspace() {
   invalidateWorkspace();
 }
 
-export const fileSummary = ({ id, key, title, type, parent, position, origin }) =>
-  ({ id, key, title, type, parent, position, origin, deferred: true });
-export function workspaceIndex(data) {
+// A directory deletion must also detect edits to a body the client never opened.
+const versions = new WeakMap();
+function hiddenVersion(record, fields) {
+  if (!versions.has(record)) {
+    const hidden = Object.fromEntries(Object.entries(record).filter(([key]) => !Object.hasOwn(fields, key)));
+    versions.set(record, createHash("sha256").update(JSON.stringify(hidden)).digest("base64url"));
+  }
+  return versions.get(record);
+}
+function snapshotRecord(record, fields, full) {
+  const recordVersion = hiddenVersion(record, fields);
+  return full ? { ...record, recordVersion } : { ...fields, recordVersion, deferred: true };
+}
+export function workspaceIndex(data, fileIds = new Set(), chatIds = new Set()) {
   if (!data) return null;
-  return { directoryExpansion: directoryExpansion(), completionEnabled: data.completionEnabled, docs: data.docs.map(fileSummary),
-    folders: data.folders.map(fileSummary), chats: data.chats.map(s =>
-      ({ id: s.id, fileIds: relatedFiles(s), updatedAt: s.updatedAt, lastAskedAt: s.lastAskedAt, deferred: true })) };
+  function file(record) {
+    const { id, key, title, type, parent, position, origin } = record;
+    return snapshotRecord(record, { id, key, title, type, parent, position, origin }, fileIds.has(id));
+  }
+  function chat(record) {
+    const { id, updatedAt, lastAskedAt } = record;
+    const linked = relatedFiles(record);
+    return snapshotRecord(record, { id, fileIds: linked, updatedAt, lastAskedAt },
+      chatIds.has(id) || linked.some(fileId => fileIds.has(fileId)));
+  }
+  return { directoryExpansion: directoryExpansion(), completionEnabled: data.completionEnabled, docs: data.docs.map(file),
+    folders: data.folders.map(file), chats: data.chats.map(chat) };
 }
 export function fileDetail(data, id) {
   const file = filesOf(data).find(f => f.id === id);
@@ -82,7 +102,8 @@ export function expandWorkspace(input, previous) {
     const key = prior?.key || (/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(file.id) ? file.id : randomUUID());
     if (keys.has(key)) fault("文件地址重复");
     keys.add(key);
-    return { ...file, key };
+    const { recordVersion, ...body } = file;
+    return { ...body, key };
   }
   const chatIds = new Set();
   const chats = input.chats.map(s => {
@@ -95,7 +116,8 @@ export function expandWorkspace(input, previous) {
         prior && prior.sourceId !== s.sourceId) fault("会话数据无效");
     const contextWindow = s.contextWindow === undefined ? prior?.contextWindow ?? DEFAULT_CONTEXT_WINDOW : s.contextWindow;
     if (!isContextWindow(contextWindow)) fault("会话上下文窗口必须是至少 32,000 的正整数");
-    return { ...s, contextWindow, storeDoc: prior?.storeDoc, storeChat: prior?.storeChat };
+    const { recordVersion, ...body } = s;
+    return { ...body, contextWindow, storeDoc: prior?.storeDoc, storeChat: prior?.storeChat };
   });
   const docs = input.docs.map(expand), folders = input.folders.map(expand);
   validateParents([...docs, ...folders]);
@@ -121,7 +143,7 @@ function validateParents(files) {
 export async function branchWorkspace(input) {
   const read = () => {
     const row = workspaceRow();
-    if (input.revision !== row.revision) fault("工作区已更新，请刷新后再创建分支", 409);
+    if (input.revision !== row.revision) fault("工作区已更新，请刷新后再创建分支", 409, "workspace_revision");
     return row.data;
   };
   const data = read();

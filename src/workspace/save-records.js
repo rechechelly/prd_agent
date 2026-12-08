@@ -1,38 +1,81 @@
-// Keep large, unchanged bodies out of autosave requests after they have been opened.
-const baseline = new Map();
+// The last acknowledged records are also the base for merging another tab's save.
+const groups = ["docs", "folders", "chats"];
+let records = { docs: new Map(), folders: new Map(), chats: new Map() };
+let completionEnabled = true;
+
+function serialize(item) {
+  const fields = {};
+  for (const key of Object.keys(item).sort()) {
+    if (key !== "recordVersion" || item.deferred) fields[key] = item[key];
+  }
+  return JSON.stringify(fields);
+}
+function capture(data) {
+  return Object.fromEntries(groups.map(group =>
+    [group, new Map(data[group].map(item => [item.id, serialize(item)]))]));
+}
+export function rememberWorkspace(data) {
+  records = capture(data);
+  completionEnabled = data.completionEnabled !== false;
+}
 export function rememberFile(file) {
-  baseline.set("file:" + file.id, JSON.stringify(file));
+  const group = records.folders.has(file.id) || file.type === "文件夹" ? "folders" : "docs";
+  records[group].set(file.id, serialize(file));
 }
 export function rememberChat(chat) {
-  baseline.set("chat:" + chat.id, JSON.stringify(chat));
+  records.chats.set(chat.id, serialize(chat));
 }
-export function updateSavedRecords(items, records, remember) {
-  const local = new Map(items.map(item => [item.id, item]));
-  items.splice(0, items.length, ...records.map(record => {
-    const item = local.get(record.id) || {};
-    for (const key of Object.keys(item)) if (!(key in record)) delete item[key];
-    Object.assign(item, record);
-    if (!item.deferred) remember(item);
-    return item;
-  }));
+function unpack(stored, enabled) {
+  const data = { completionEnabled: enabled };
+  for (const group of groups) data[group] = [...stored[group].values()].map(text => JSON.parse(text));
+  return data;
 }
-export function packWorkspace(data) {
-  const sent = new Map();
-  function pack(item, kind) {
-    const key = kind + ":" + item.id;
-    if (item.deferred) return item;
-    const value = JSON.stringify(item);
-    sent.set(key, value);
-    if (baseline.get(key) !== value) return item;
-    if (kind === "chat") return { id: item.id, deferred: true };
-    const { id, title, parent, position } = item;
-    return { id, title, parent, position, deferred: true };
+export const savedWorkspace = () => unpack(records, completionEnabled);
+
+export function updateWorkspaceRecords(local, latest) {
+  for (const group of groups) {
+    const items = local[group];
+    const existing = new Map(items.map(item => [item.id, item]));
+    const updated = latest[group].map(record => {
+      const item = existing.get(record.id);
+      if (!item) return record;
+      for (const key of Object.keys(item)) if (!(key in record)) delete item[key];
+      for (const [key, value] of Object.entries(record)) {
+        if (item[key] === value) continue;
+        if (value && typeof value === "object" && JSON.stringify(item[key]) === JSON.stringify(value)) continue;
+        item[key] = value;
+      }
+      return item;
+    });
+    items.splice(0, items.length, ...updated);
   }
-  const packed = { ...data, docs: data.docs.map(f => pack(f, "file")),
-    folders: data.folders.map(f => pack(f, "file")), chats: data.chats.map(s => pack(s, "chat")) };
-  return { packed, saved() {
-    const ids = new Set([...data.docs, ...data.folders].map(f => "file:" + f.id).concat(data.chats.map(s => "chat:" + s.id)));
-    for (const key of baseline.keys()) if (!ids.has(key)) baseline.delete(key);
-    for (const [key, value] of sent) baseline.set(key, value);
+}
+
+export function packWorkspace(data) {
+  const sent = capture(data);
+  const enabled = data.completionEnabled !== false;
+  let modified = enabled !== completionEnabled;
+  const packed = { completionEnabled: enabled };
+  for (const group of groups) {
+    if (records[group].size !== sent[group].size) modified = true;
+    packed[group] = data[group].map(item => {
+      if (records[group].get(item.id) !== sent[group].get(item.id)) {
+        modified = true;
+        return item;
+      }
+      if (item.deferred) return item;
+      if (group === "chats") return { id: item.id, deferred: true };
+      const { id, title, parent, position } = item;
+      return { id, title, parent, position, deferred: true };
+    });
+  }
+  return { packed, modified, snapshot: () => unpack(sent, enabled), saved(keys) {
+    for (const group of ["docs", "folders"]) for (const [id, key] of Object.entries(keys || {})) {
+      if (!sent[group].has(id)) continue;
+      const item = JSON.parse(sent[group].get(id));
+      if (item.key !== key) sent[group].set(id, serialize({ ...item, key }));
+    }
+    records = sent;
+    completionEnabled = enabled;
   } };
 }

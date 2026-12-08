@@ -12,6 +12,7 @@ const paths = {
   quote: "M4 6h6v7H6c0 2 1 3 3 4l-1 2c-3-1-5-4-5-7z M15 6h6v7h-4c0 2 1 3 3 4l-1 2c-3-1-5-4-5-7z",
   pencil: "M4 16l11-11 4 4L8 20l-5 1z M13 7l4 4",
   chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3H3V6a2 2 0 0 1 2-2z",
+  share: "M12 15V3 M7 8l5-5 5 5 M5 12v8h14v-8",
   history: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z M12 7v5l3 2",
   panel: "M3 5h18v14H3z M15 5v14",
   clip: "M8 13l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9a4 4 0 0 1 6 6l-8 8",

@@ -173,8 +173,6 @@ export function makeToolbar(el, actions, readOnly) {
       actions.freeze,
     );
   if (!readOnly) button("删除重复项", "dedup", actions.deduplicate);
-  button("查找", "search", () => actions.find("find"));
-  if (!readOnly) button("替换", "replace", () => actions.find("replace"));
   return (style, filtered) => {
     for (const sync of refresh) sync(style);
     filter.setAttribute("aria-pressed", String(filtered));

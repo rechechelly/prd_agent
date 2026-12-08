@@ -131,7 +131,7 @@ function notifyComments(doc, version) {
 }
 async function saveWorkspace(input) {
   const state = workspaceRow();
-  if (input.revision !== state.revision) fault("工作区已更新，请刷新", 409);
+  if (input.revision !== state.revision) fault("工作区已更新，请刷新", 409, "workspace_revision");
   const w = expandWorkspace(input.data, state.data);
   const kept = new Set(w.chats.map(s => s.id));
   const removed = state.data?.chats.filter(s => !kept.has(s.id)) || [];
@@ -288,6 +288,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/workspace/file" && method === "GET")
       return send(res, { ...fileDetail(workspace(), url.searchParams.get("id")), revision: workspaceRow().revision });
+    if (p === "/api/workspace/snapshot" && method === "POST") {
+      const { fileIds, chatIds } = await body(req) || {};
+      if (![fileIds, chatIds].every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string")))
+        fault("请提供文件与会话编号列表");
+      const { revision, data } = workspaceRow();
+      return send(res, { revision, data: workspaceIndex(data, new Set(fileIds), new Set(chatIds)) });
+    }
     if (p === "/api/workspace/directory") {
       if (method === "GET") return send(res, directoryExpansion());
       setDirectoryExpansion(await body(req), filesOf(workspace()));

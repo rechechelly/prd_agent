@@ -87,42 +87,6 @@
   padding: 4px;
   font-size: 11px;
 }
-#deliveryBody {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  border-top: 1px solid var(--line);
-}
-#deliveryBody #resultFrame {
-  height: auto;
-  border-top: 0;
-  min-width: 0;
-}
-#reviewPanel {
-  flex: 0 0 265px;
-  border-left: 1px solid var(--line);
-}
-@media (max-width: 760px) {
-  #deliveryBody {
-    display: grid;
-    grid-template-rows: minmax(230px, 2fr) minmax(120px, 1fr);
-  }
-  #deliveryBody #resultFrame {
-    height: 100%;
-  }
-  #reviewPanel {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-  #reviewPanel[hidden] {
-    display: none;
-  }
-}
-@media (max-width: 760px) {
-  #deliveryBody:has(#reviewPanel[hidden]) {
-    grid-template-rows: minmax(0, 1fr);
-  }
-}
 .comment-list article.comment-reply {
   margin: 6px 0 3px 8px;
   padding: 5px 8px;

@@ -1,5 +1,5 @@
 // The grid virtualizes its header cells, so measure the current anchor after every grid render.
-export function placeGridMenu(panel, anchor, grid) {
+export function placeGridMenu(panel, anchor, grid, scrollByScreenY) {
   if (!anchor || panel.hidden) return;
   const root = grid.parentElement, bounds = root.getBoundingClientRect();
   const box = anchor.getBoundingClientRect(), top = box.bottom + 3, gap = 4;
@@ -16,6 +16,7 @@ export function placeGridMenu(panel, anchor, grid) {
   panel.style.left = (x ?? left) - bounds.left + "px";
   panel.style.top = top - bounds.top + "px";
   panel.style.maxHeight = Math.max(24, Math.min(bounds.height * 0.4, dock ? Infinity : bounds.bottom - top - gap)) + "px";
-  if (dock && box.bottom > grid.getBoundingClientRect().bottom && grid.contains(anchor))
-    grid.scrollTop += box.bottom - grid.getBoundingClientRect().bottom;
+  const overflow = box.bottom - grid.getBoundingClientRect().bottom;
+  if (dock && overflow > 0 && grid.contains(anchor))
+    scrollByScreenY(overflow);
 }

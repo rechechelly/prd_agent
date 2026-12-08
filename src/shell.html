@@ -34,28 +34,37 @@
       <main>
         <section id="work">
           <div id="document">
-            <div id="workRail" class="editorRail">
-              <button
-                id="completionToggle"
-                type="button"
-                aria-label="自动补全"
-                aria-pressed="true"
-              >
-                自动补全
-              </button>
-              <button type="button" id="completionModel" aria-label="选择补全模型" aria-haspopup="dialog" hidden>补全模型</button>
-              <button id="commentsToggle" hidden aria-expanded="false">
-                评论
-              </button>
-              <button id="share" type="button">分享</button>
-              <button
-                type="button"
-                id="assistantToggle"
-                title="写作助手"
-                aria-label="写作助手"
-              >
-                <i data-ico="chat"></i>
-              </button>
+            <div id="workRail" class="fileBarHost">
+              <div id="fileToolbar" class="fileToolbar" role="group" aria-label="文件工具">
+                <div class="fileIdentity"><i data-ico="doc"></i><span id="fileBarTitle" role="heading" aria-level="1"></span></div>
+                <div class="fileTools" hidden>
+                  <div id="htmlModes" class="fileToolGroup" role="group" aria-label="HTML 编辑模式" hidden>
+                    <button type="button" id="renderMode" title="渲染模式"><i data-ico="image"></i><span class="fileToolLabel">渲染模式</span></button>
+                    <button type="button" id="sourceMode" title="Raw Text"><i data-ico="code"></i><span class="fileToolLabel">Raw Text</span></button>
+                  </div>
+                  <div id="sheetTools" class="fileToolGroup" role="group" aria-label="表格导出" hidden>
+                    <button type="button" id="exportWorkbook" aria-label="导出 Excel 工作簿" title="导出 Excel 工作簿"><i data-ico="download"></i><span>Excel</span></button>
+                    <button type="button" id="exportWorksheet" aria-label="导出当前工作表为 CSV" title="导出当前工作表为 CSV"><i data-ico="download"></i><span>CSV</span></button>
+                  </div>
+                  <div id="canvasTools" class="fileToolGroup" role="group" aria-label="画布操作" hidden>
+                    <button type="button" id="icons" title="图标库"><i data-ico="board"></i><span class="fileToolLabel">图标库</span></button>
+                    <button type="button" id="copyArt" title="复制为图片"><i data-ico="copy"></i><span class="fileToolLabel">复制为图片</span></button>
+                    <button type="button" id="pasteArt" title="插入到文档"><i data-ico="doc"></i><span class="fileToolLabel">插入到文档</span></button>
+                  </div>
+                </div>
+                <div class="fileActions">
+                  <div id="completionTools" class="fileToolGroup" role="group" aria-label="补全设置" hidden>
+                    <button id="completionToggle" type="button" aria-label="自动补全" aria-pressed="true">自动补全</button>
+                    <button id="completionModel" type="button" aria-label="选择补全模型" aria-haspopup="dialog" hidden>补全模型</button>
+                  </div>
+                  <div id="collaborationTools" class="fileToolGroup" role="group" aria-label="文件协作">
+                    <button type="button" id="generationRuns" title="生成记录" hidden><i data-ico="history"></i><span class="fileToolLabel">生成记录</span></button>
+                    <button type="button" id="commentsToggle" title="评论" aria-controls="reviewPanel" aria-expanded="false" hidden><i data-ico="note"></i><span class="fileToolLabel">评论</span></button>
+                    <button type="button" id="share" title="分享"><i data-ico="share"></i><span class="fileToolLabel">分享</span></button>
+                    <button type="button" id="assistantToggle" title="写作助手" aria-label="写作助手" aria-controls="agent"><i data-ico="chat"></i><span class="fileToolLabel">Agent</span></button>
+                  </div>
+                </div>
+              </div>
             </div>
             <div id="documentBody">
               <div id="outlineRail" hidden>
@@ -204,36 +213,18 @@
           <h1>工作空间还没有文件</h1>
           <button class="primary" id="emptyNewDoc">新建文件</button>
         </section>
-        <section id="sheetPage" hidden aria-labelledby="sheetTitle">
-          <div class="pagehead"><h1 id="sheetTitle"></h1><div class="actions">
-            <button id="exportWorkbook">导出 Excel</button><button id="exportWorksheet">导出 CSV</button>
-          </div></div>
+        <section id="sheetPage" hidden aria-label="工作簿">
+          <div id="sheetRail" class="fileBarHost"></div>
           <div id="sheetReview" hidden></div>
           <div id="sheetMount"></div>
         </section>
-        <section id="boardPage" hidden>
-          <div class="pagehead">
-            <div>
-              <small>原型画布</small>
-              <h1 id="boardTitle"></h1>
-            </div>
-            <div class="actions">
-              <button id="icons">图标库</button
-              ><button id="copyArt">复制为图片</button
-              ><button class="primary" id="pasteArt">插入到文档</button>
-            </div>
-          </div>
+        <section id="boardPage" hidden aria-label="原型画布">
+          <div id="boardRail" class="fileBarHost"></div>
           <div id="boardReview" hidden></div>
           <div id="boardMount"></div>
         </section>
         <section id="result" hidden>
-          <div id="resultRail" class="editorRail">
-            <button type="button" id="generationRuns" hidden>生成记录</button>
-            <div id="htmlModes" role="group" aria-label="HTML 编辑模式" hidden>
-              <button id="renderMode">渲染模式</button
-              ><button id="sourceMode">Raw Text</button>
-            </div>
-          </div>
+          <div id="resultRail" class="fileBarHost"></div>
           <h2 id="resultName"></h2>
           <div id="htmlChangeBar" hidden></div>
           <div id="folderItems" hidden></div>
@@ -324,6 +315,7 @@
       hidden
     />
     <div id="fileLoading" role="status" hidden></div>
+    <button type="button" id="resolveSaveConflict" hidden>处理保存冲突</button>
     <div id="toast" role="status" hidden></div>
     <script>
       /* APP_JS */

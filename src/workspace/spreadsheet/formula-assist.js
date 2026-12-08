@@ -1,4 +1,3 @@
-import { placeGridMenu } from "./grid-menu";
 import { FUNCTION_NAMES, callAt, functionSignature, nameAt, refAt, scanReferences } from "xlcalc";
 import { functionDescription } from "xlcalc/function-text";
 import { rangeLabel } from "./ranges";
@@ -17,7 +16,7 @@ const help = {
 };
 const palette = ["#346bdf", "#d27a21", "#168466", "#a149b0"];
 
-export function formulaAssist(root, bar, onReferences) {
+export function formulaAssist(root, bar, onReferences, positionMenu) {
   const panel = document.createElement("div");
   panel.className = "ss-functions";
   panel.hidden = true;
@@ -93,7 +92,7 @@ export function formulaAssist(root, bar, onReferences) {
     position();
   }
   function position() {
-    if (editor && !panel.hidden) placeGridMenu(panel, editor, root.querySelector(".ss-grid"));
+    if (editor && !panel.hidden) positionMenu(panel, editor);
   }
   function replace(from, to, replacement, caret) {
     editor.setRangeText(replacement, from, to, "end");

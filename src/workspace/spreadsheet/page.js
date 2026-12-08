@@ -79,7 +79,6 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
       });
     } else if (displayed !== book) grid.update(book);
     displayed = book;
-    $("sheetTitle").textContent = file.title;
     const bar = $("sheetReview");
     bar.hidden = !proposal;
     if (!proposal) return;

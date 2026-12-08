@@ -6,7 +6,6 @@
   min-height: 0;
 }
 #paperScroll { min-width: 0; }
-#workRail #completionToggle { margin-left: auto; }
 #outlineRail {
   position: relative;
   display: flex;

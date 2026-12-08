@@ -29,6 +29,7 @@ import { filterMenu } from "./filter";
 import { adjacentSheetFillEnd, fillCells } from "./fill";
 import { fillEndpoint } from "../../../shared/table-fill.mjs";
 import { createGrid } from "./grid";
+import { installSheetZoom } from "./zoom";
 import { sheetCompletion } from "./completion";
 import { control, makeToolbar } from "./toolbar";
 import { sheetTabs } from "./sheet-tabs";
@@ -42,8 +43,15 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   const { readOnly = false, onChange, onSelection, onAskAgent } = options;
   const root = document.createElement("div");
   root.className = "sheet-editor";
-  root.innerHTML =
-    '<div class="ss-toolbar" role="toolbar" aria-label="工作表工具"></div><div class="ss-formula"><input class="ss-address" aria-label="名称框" spellcheck="false"><label><i>ƒx</i><input aria-label="公式编辑栏" spellcheck="false" autocomplete="off"></label></div><div class="ss-grid"></div><div class="ss-foot"><div class="ss-tabs" role="tablist" aria-label="工作表"></div><div class="ss-sheet-actions"></div><output class="ss-stats" aria-label="选区统计"></output></div><div class="ss-pop" hidden></div><div class="ss-notice" role="status" hidden></div>';
+  root.innerHTML = `
+    <div class="ss-toolbar" role="toolbar" aria-label="工作表工具"></div>
+    <div class="ss-formula"><input class="ss-address" aria-label="名称框" spellcheck="false"><label><i>ƒx</i><input aria-label="公式编辑栏" spellcheck="false" autocomplete="off"></label></div>
+    <div class="ss-grid"></div>
+    <div class="ss-foot">
+      <div class="ss-sheet-nav"><div class="ss-tabs" role="tablist" aria-label="工作表"></div><div class="ss-sheet-actions"></div></div>
+      <div class="ss-status"><output class="ss-stats" aria-label="选区统计"></output><div class="ss-zoom" role="group" aria-label="表格缩放"></div></div>
+    </div>
+    <div class="ss-pop" hidden></div><div class="ss-notice" role="status" hidden></div>`;
   container.replaceChildren(root);
   const $ = (sel) => root.querySelector(sel),
     bar = $(".ss-toolbar"),
@@ -369,11 +377,14 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     });
     positionMenus();
   }
+  function positionMenu(panel, anchor) {
+    placeGridMenu(panel, anchor, gridEl, grid.scrollByScreenY);
+  }
   function positionMenus() {
     floating.position();
     if (cancelFilter) {
       const anchor = gridEl.querySelector('[data-filter-column="' + filterColumn + '"]');
-      if (anchor) placeGridMenu(menu, anchor, gridEl);
+      if (anchor) positionMenu(menu, anchor);
       else cancelFilter();
     }
     if (assist) assist.position();
@@ -526,7 +537,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     );
     floating.refresh(sheet.cells[address(a.row, a.column)]?.style || {});
   }
-  const assist = !readOnly && formulaAssist(root, formula, (refs) => grid.highlight(refs));
+  const assist = !readOnly && formulaAssist(root, formula, (refs) => grid.highlight(refs), positionMenu);
   const grid = createGrid(
     gridEl,
     {
@@ -562,11 +573,11 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     },
     readOnly,
   );
+  const disposeZoom = installSheetZoom(gridEl, $(".ss-zoom"), grid);
   const toolbar = makeToolbar(
     bar,
     {
       merge,
-      find,
       format: openFormat,
       deduplicate() {
         if (areas().length !== 1) return warn("请选择一个连续区域进行去重");
@@ -805,6 +816,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       for (const panel of root.querySelectorAll(":popover-open")) panel.hidePopover();
       cancelFilter?.();
       completion?.clear();
+      disposeZoom();
       grid.dispose();
       clearTimeout(statsTimer);
       clearTimeout(timer);

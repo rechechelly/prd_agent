@@ -12,6 +12,11 @@ export function stopReview() {
   events = discussion = null;
   $("reviewPanel").hidden = $("commentsToggle").hidden = true;
 }
+export function setDiscussionExpanded(expanded) {
+  $("reviewPanel").hidden = !expanded;
+  $("commentsToggle").setAttribute("aria-expanded", String(expanded));
+  discussion?.setExpanded(expanded);
+}
 export function openDiscussion(doc, root, viewOriginal) {
   const current = seq,
     panel = $("reviewPanel");
@@ -23,14 +28,13 @@ export function openDiscussion(doc, root, viewOriginal) {
       (doc.origin?.file === "prd" ? doc.origin.version : 0);
     const toggle = $("commentsToggle");
     toggle.hidden = false;
-    toggle.textContent = "评论";
+    const label = toggle.querySelector(".fileToolLabel");
+    label.textContent = toggle.title = "评论";
     toggle.setAttribute("aria-expanded", "false");
     toggle.onclick = () => {
       if (panel.hidden && $("work").classList.contains("reviewing-inline"))
         viewOriginal?.();
-      panel.hidden = !panel.hidden;
-      toggle.setAttribute("aria-expanded", String(!panel.hidden));
-      discussion.setExpanded(!panel.hidden);
+      setDiscussionExpanded(panel.hidden);
     };
     let refreshId = 0;
     const refresh = async () => {
@@ -39,7 +43,7 @@ export function openDiscussion(doc, root, viewOriginal) {
         const { comments } = await api(route);
         if (current === seq && id === refreshId) {
           discussion.draw(comments);
-          toggle.textContent =
+          label.textContent = toggle.title =
             "评论 · " + comments.filter((c) => c.parentId == null).length;
         }
       } catch (error) {
