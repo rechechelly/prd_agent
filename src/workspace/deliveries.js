@@ -1,11 +1,11 @@
-import { boardType, generatedFiles } from "../../shared/workspace-files.mjs";
+import { boardType, generatedFiles, receivedDeliveryRuns, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { sceneVersion } from "../../shared/canvas-model.mjs";
 import { emptyHtml } from "./html-source";
 import { proposedScene } from "./board";
 import { lastVersion } from "../../shared/migrate-directory.mjs";
 import { prependDirectoryFiles } from "./directory";
 
-const editsBody = c => c.html !== undefined && c.html !== c.base.html;
+const conflicts = (live, base, proposed) => proposed !== undefined && live !== base && live !== proposed;
 
 function applyWorkspaceFiles(docs, folders, output, documentBody) {
   const all = new Map([...docs, ...folders].map((f) => [f.id, f]));
@@ -19,21 +19,33 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
       return f;
     });
   const changes = output.changes.filter(
-    (c) => all.get(c.id)?.workspaceChangeRun !== output.runId,
+    (c) => !receivedDeliveryRuns(all.get(c.id)).includes(output.runId),
   );
   const projected = new Map(all);
+  const reviews = new Map();
   for (const f of added) projected.set(f.id, f);
   for (const c of changes) {
     const f = all.get(c.id);
+    const live = f?.html || "";
+    const bodyChanged = c.html !== undefined && c.html !== c.base.html && c.html !== live;
+    const currentBook = c.workbook && JSON.stringify(f?.workbook);
+    const bookChanged = c.workbook && JSON.stringify(c.workbook) !== currentBook;
     if (
       !f ||
-      f.title !== c.base.title ||
-      (f.parent || "") !== c.base.parent ||
-      (editsBody(c) && c.base.html !== undefined && (f.html || "") !== c.base.html) ||
-      (c.workbook && JSON.stringify(f.workbook) !== JSON.stringify(c.base.workbook)) ||
+      conflicts(f.title, c.base.title, c.title) ||
+      conflicts(f.parent || "", c.base.parent, c.parent) ||
+      (bodyChanged && storedDocumentType(f.type) !== "文档" && c.base.html !== undefined && live !== c.base.html) ||
+      (bookChanged && currentBook !== JSON.stringify(c.base.workbook)) ||
       (c.base.scene !== undefined && sceneVersion(f.scene) !== c.base.scene)
     )
       throw Error("目标文件在任务期间已变更，请刷新并核对：" + c.base.title);
+    if (bodyChanged || c.drawing || bookChanged) {
+      reviews.set(c.id, {
+        ...(bodyChanged && { proposed: c.html, base: c.base.html ?? live }),
+        ...(c.drawing && { canvasPatch: c.drawing, canvasBase: c.base.scene }),
+        ...(bookChanged && { workbook: c.workbook, workbookBase: c.base.workbook }),
+      });
+    }
     projected.set(c.id, {
       ...f,
       ...(c.title !== undefined && { title: c.title }),
@@ -66,16 +78,11 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
     const f = all.get(c.id);
     if (c.title !== undefined) f.title = c.title;
     if (c.parent !== undefined) f.parent = c.parent;
-    // Older deliveries may contain an unchanged body alongside metadata.
-    const bodyChanged = editsBody(c) && c.html !== (f.html || "");
-    if (bodyChanged || c.drawing || c.workbook) {
-      (f.externalReviews ||= []).push({
-        ...(bodyChanged && { proposed: c.html, base: f.html }),
-        ...(c.drawing && { canvasPatch: c.drawing, canvasBase: c.base.scene }),
-        ...(c.workbook && { workbook: c.workbook, workbookBase: c.base.workbook }),
-      });
+    if (reviews.has(c.id)) (f.externalReviews ||= []).push(reviews.get(c.id));
+    if (output.runId) {
+      f.workspaceChangeRuns = [...receivedDeliveryRuns(f), output.runId];
+      delete f.workspaceChangeRun;
     }
-    f.workspaceChangeRun = output.runId;
   }
   prependDirectoryFiles(folders, docs, added);
   for (const f of added) all.set(f.id, f);

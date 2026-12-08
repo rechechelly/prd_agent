@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { db, transaction } from "../storage.mjs";
+import { receivedDeliveryRuns } from "../../shared/workspace-files.mjs";
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS generation_runs (
@@ -67,7 +68,7 @@ export function acknowledgeDeliveries(files) {
             files.some((f) => f.id === item.id),
           ) &&
           JSON.parse(changes || "[]").every((item) =>
-            files.some((f) => f.id === item.id && f.workspaceChangeRun === run),
+            files.some((f) => f.id === item.id && receivedDeliveryRuns(f).includes(run)),
           )
         : [...(html ? ["html"] : []), ...(prd ? ["prd"] : [])].every((k) =>
             archived.some((f) => f.origin.file === k),

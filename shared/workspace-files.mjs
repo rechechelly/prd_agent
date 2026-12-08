@@ -13,6 +13,11 @@ export function storedDocumentType(type) {
   if (type == null || type === "文档" || type === "需求文档" || type === "备忘录")
     return onlineFileTypes.document;
 }
+export function receivedDeliveryRuns(file) {
+  const runs = file?.workspaceChangeRuns ?? [];
+  return file?.workspaceChangeRun && !runs.includes(file.workspaceChangeRun)
+    ? [...runs, file.workspaceChangeRun] : runs;
+}
 export const generatedId = (doc, version, file) =>
   doc + "-" + version + "-" + file;
 
