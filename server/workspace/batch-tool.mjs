@@ -43,12 +43,15 @@ export function defineOnlineTool({ parameters, addressHint = defaultHint, strict
     return args;
   }
   const { required, ...single } = parameters;
+  const batchItem = batchContext
+    ? { ...parameters, required: required.filter(key => !batchContext.fields.includes(key)) }
+    : parameters;
   return defineTextTool({
     ...definition,
     parameters: batch ? {
       ...single,
       description: `单项必传 ${required.join("、")}；批量调用${batchContext ? "可在顶层共用 " + batchContext.fields.join("、") + "，不同查询放入 list" : "只传 list，各项使用相同参数"}。`,
-      properties: { ...single.properties, list: arr(parameters, { minItems: 1 }) },
+      properties: { ...single.properties, list: arr(batchItem, { minItems: 1 }) },
     } : parameters,
     prepareArguments: prepare,
     execute: (args, ...rest) => execute(prepare(args), ...rest),

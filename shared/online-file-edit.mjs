@@ -58,11 +58,13 @@ export function cursorEdits(suffix, list, before = "") {
 }
 
 export function editOnlineFileBody(fileId, body, edits, replaceRange) {
+  if (!replaceRange) return editSourceBody(fileId, body, edits).content;
+  for (const { from, to, content } of resolveBodyEdits(fileId, body, edits).reverse())
+    replaceRange(from, to, content);
+}
+
+export function editSourceBody(fileId, body, edits) {
   const matches = resolveBodyEdits(fileId, body, edits);
-  if (replaceRange) {
-    for (const { from, to, content } of matches.reverse()) replaceRange(from, to, content);
-    return;
-  }
   const parts = [];
   let offset = 0;
   for (const { from, to, content } of matches) {
@@ -70,7 +72,7 @@ export function editOnlineFileBody(fileId, body, edits, replaceRange) {
     offset = to;
   }
   parts.push(body.slice(offset));
-  return parts.join("");
+  return { content: parts.join(""), matches };
 }
 
 function onlineSourceRange(source, oldText, append, index, atCaret) {

@@ -43,6 +43,7 @@ export function onlineFileTools(workspace, scope) {
       addressHint: "读文件传 id；统计传 sheet（工作表）或 table（文档表号）、含表头的 range 和 query:{metrics,...}。",
       description: toolDescriptions.read_online_file,
       parameters: obj({ id, selection: opt(bool({ description: "仅补读本轮绑定的文件选区时传 true。" })),
+        search: opt(str({ minLength: 1, maxLength: 256, description: "在文档正文或 HTML 源码中查找字面词（忽略大小写），返回精确原文、行号、偏移与上下文。同文件的多个词用 {id,list:[{search:词1},{search:词2}]}。offset 从指定 UTF-16 位置开始，limit 是最多命中数（默认 8，最多 32）。" })),
         view:opt(oneOf(["tables"])), table:opt(str()), sheet:opt(str({description:"独立工作簿的工作表 id 或名称。"})), range:opt(str({description:"例如 B2:D8。"})),
         query: opt(obj({
           ...workbookQueryFields,
@@ -68,7 +69,7 @@ export function onlineFileTools(workspace, scope) {
         content: opt(str({ description: "单处替换或追加的内容。整篇替换另传 replace_all:true 和 base_version。" })),
         format: documentFormat,
         replace_all: opt(bool({ description: "整篇替换时显式设为 true。" })),
-        base_version: opt(str({ description: "整篇替换目标在当前文件快照或读取结果中的 content_version。" })),
+        base_version: opt(str({ description: "读取结果中的 content_version。整篇替换必填，局部替换可传以验证版本一致。" })),
         append: opt(bool({ description: "向文档末尾追加，保留已有正文。" })),
         old_text: opt(str()),
         new_text: opt(str({description:"与 old_text 搭配，单处和批量替换使用相同字段。"})),

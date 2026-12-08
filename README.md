@@ -155,7 +155,7 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 | 工具 | 一次调用可以完成的操作 |
 | --- | --- |
-| `read_online_file` | 用 `list` 读取多个文件或区段。正文用 `offset`、`limit` 分页，文档内表格用 `view:"tables"`。独立工作簿用 `sheet`、`range` 读格值和公式，加 `query` 读取汇总、排名与占比 |
+| `read_online_file` | 文档正文和 HTML 源码可用 `search` 按关键词定位，返回原文片段、行号和字符偏移。多个关键词可用一次 `list` 查找，已知区段可用 `offset`、`limit` 读取。文档内表格用 `view:"tables"`。工作簿用 `sheet`、`range` 读格值和公式，加 `query` 读取汇总、排名与占比 |
 | `read_online_image` | 用所属文件的 `id` 和正文里的 `image_id` 读取内嵌原图 |
 | `write_online_file` | 用 `list` 创建多份文件，每项提供 `parent_id`、单个文件名 `title`、`type` 和可选正文 `content`。返回顺序与输入一致 |
 | `draw_online_canvas` | 用 `elements` 和 `remove` 一次提交同一画布的节点、连线和删除。涉及多个画布时使用 `list`，每项带画布 `id` |

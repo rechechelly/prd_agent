@@ -28,6 +28,7 @@ function fileContext(doc, docs, html, includeFirstRow) {
       parent_id: owner.parent || null,
       content: body.slice(0, 6000),
       truncated: body.length > 6000,
+      ...(type === "交互 HTML" && body.length > 6000 && { length: body.length }),
       ...(!boardType(type) && type !== "文件夹" && { content_version: contentVersion(body) }),
     })
   );
@@ -65,7 +66,7 @@ export function agentInstructions({
     skills +
     "\n" + currentFile + discovery +
     "新建文件使用 parent_id 和单个文件名 title。需要新父级时先创建，再使用返回的 ID。" +
-    "文档内表号、列或版本未知时，用 read_online_file({id,view:'tables'}) 获取。日期整理和按行计算直接传列规则。在现有段落前后插表用 create_table 的 anchor、side。正文或源码的多处局部修改合并为 edit_online_file({id,list:[{old_text,new_text},…]})，每项在同一份原文中唯一匹配，重叠修改合为一项。整篇重写传 id、replace_all:true、完整 content，base_version 使用当前快照或读取结果中的 content_version。快照截断时先按 id 读取需要保留的内容。成功的修改在本任务中保留。";
+    "文档内表号、列或版本未知时，用 read_online_file({id,view:'tables'}) 获取。日期整理和按行计算直接传列规则。在现有段落前后插表用 create_table 的 anchor、side。正文或源码的多处局部修改合并为 edit_online_file({id,list:[{old_text,new_text},…]})，每项在同一份原文中唯一匹配，重叠修改合为一项。整篇重写前读取需要保留的内容，提交 id、replace_all:true、完整 content 和对应 content_version 作为 base_version。成功的修改在本任务中保留。";
   instructions +=
     "\n加字段、改弹窗、优化或续写都在当前文件内完成。用户指定其他已有文件时，按引用或目录里的 ID 修改目标。仅在用户需要独立产物或当前类型无法承载时才创建，技能里的交付清单不改变本轮目标。从文档、HTML 或文件夹新绘图时，默认以当前文件 ID 为 parent_id 创建画布，再按返回的画布 ID 绘制。用户指定已有画布或其他父级时以其要求为准。查询、统计、核算和列出结果默认使用只读工具并在对话中答复。用户指定创建报告时只写入报告；编辑源文件或增建工作表需要用户提出。";
   instructions +=
@@ -74,7 +75,7 @@ export function agentInstructions({
     "\n确需额外 Python 包时可用 python3 -m pip install 安装。任务内安装的包和文件在后续工具轮次保留。需查看在线文件的内嵌原图时，用 read_online_image 指定所属文件 id 和图片 image_id。编辑文档时保留正文中的图片标识。向在线文档追加图文用 edit_online_file 的 append:true 和 content。在线交付物的正文直接在在线写入工具中生成一次。用工具返回结果确认提交，需验收的内容按变动范围核对。";
   if (doc.type === "交互 HTML")
     instructions +=
-      "\n局部交互修改按需读取相关源码，将 HTML、样式和脚本的改动用一批 edit_online_file 提交到在线文件。用户附图随消息传入，直接看图。验证与本次需求相关的实际行为，避免反复修补临时模拟 DOM 的脚本；若无法实测，将已完成的修改提交到目标在线文件，并说明尚未验证的交互。";
+      "\n局部改动先用已有源码；位置未知时从界面文字或代码标识定位，使用 read_online_file({id,search})；多个独立关键词放在一次 {id,list:[{search:…},{search:…}]}。沿命中片段里的字段和函数追到数据来源，片段不够时按命中 offset 定向扩读。只改用户指定的值或行为，保留周边标签、布局和无关数据。用 edit_online_file({id,base_version,list:[{old_text,new_text},…]}) 一次提交相关改动。用回执中的变更位置和片段核对；只在还有明确的遗漏或行为需要验证时做针对性检查。";
   if (doc.type === "文档") instructions += "\n" + layout;
   if (usesWorkbook) instructions += "\n" + workbookAnalysis +
     "若交付物是工作簿中的新汇总表，直接用一次 edit_online_table 的 query_to_sheet 完成查询与写入。两个维度交叉排成行列（如各季度横向展开），对一个指标求和或计数时，在操作顶层指定 pivot_column，取 group_by 中要展开为列的源列字母。";
@@ -121,7 +122,7 @@ export function agentInput({
           ? "。当前目标是此版本的图文 PRD。修改时保留完整 HTML 文档结构、原有样式、配图和文内锚点"
           : "") +
       "。编辑请求以当前文件为默认目标。仅在需要独立新产物时使用 write_online_file；按技能描述用 skill_load 加载适用技能。" +
-      "已附上的源码可直接用于定位。缺少内容时按 offset、limit 定向读取，多个片段或文件可用一次 read_online_file 的 list。其他文件的位置不明确时用 list_online_files。按用户指定的目标调用工具，修改正文时保留未涉及的内容、布局和图片，再说明实际改动。工作台将展示修改供用户采用或放弃；答疑只回答问题。下面的引用是本次用户选择的资料。引用在线文件按清单的 read_online_file 参数读取；标有 message_image 的图片已随本轮消息发送，按编号直接看图。历史图片先沿用当前对话，历史中缺图或确需检查原件时再读 file。文本附件可按需补读。\n引用：" +
+      "已附上的内容可直接用于定位。缺少目标片段时用 read_online_file 的 search 查找原文，多个线索或已知范围可用一次 list 读取。其他文件的位置不明确时用 list_online_files。按用户指定的目标调用工具，修改正文时保留未涉及的内容、布局和图片，再说明实际改动。工作台将展示修改供用户采用或放弃；答疑只回答问题。下面的引用是本次用户选择的资料。引用在线文件按清单的 read_online_file 参数读取；标有 message_image 的图片已随本轮消息发送，按编号直接看图。历史图片先沿用当前对话，历史中缺图或确需检查原件时再读 file。文本附件可按需补读。\n引用：" +
       JSON.stringify(references.list) +
       "\n用户：" +
       req.question;

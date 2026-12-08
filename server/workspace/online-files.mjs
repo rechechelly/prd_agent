@@ -3,7 +3,8 @@ import { documentContent, preserveDocumentTables } from "./document-format.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { boardType, onlineFileTypes, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { readDocumentTables } from "../agent/document-tables.mjs";
-import { editOnlineFileBody, textEditOperations } from "../../shared/online-file-edit.mjs";
+import { editSourceBody, textEditOperations } from "../../shared/online-file-edit.mjs";
+import { changedSourceRanges, searchSource } from "./source-search.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
 import { applyWorkbookOperations, createWorkbook, workbookSheet } from "../../shared/workbook.mjs";
 import { describeWorkbookCells, querySheetCells, readWorkbook } from "./spreadsheet.mjs";
@@ -147,11 +148,14 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     return target(id);
   }
 
-  function read({ id, selection, version, file, view, table, sheet, range, query, table_offset, block_offset, offset, limit, ...extra }, maxChars = 40000, scope) {
+  function read({ id, selection, version, file, view, table, sheet, range, query, search, table_offset, block_offset, offset, limit, ...extra }, maxChars = 40000, scope) {
     checkFields(extra);
     if (selection !== undefined && (selection !== true || !scope || id !== scope.fileId || version !== undefined || file !== undefined))
       throw Error("补读选区须传本轮选区的 id 和 selection:true。读取整个文件请省略 selection。");
     const n = readTarget({ id, version, file });
+    if (search !== undefined && (boardType(n.type) || n.type === "文件夹" || n.type === onlineFileTypes.spreadsheet ||
+      [query,view,table,sheet,range,table_offset,block_offset].some(v => v !== undefined)))
+      throw Error("search 用于查找文档正文或 HTML 源码。查表请使用 table 或 sheet、range、query。");
     if (query !== undefined) {
       if ([selection,version,file,table_offset,block_offset,offset,limit].some(v => v !== undefined) || (view && !table))
         throw Error("统计使用当前表的 id、sheet 或 table、range 和 query。");
@@ -172,7 +176,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     }
     if ([view,table,range,table_offset,block_offset].some(v => v !== undefined)) throw Error("读取表格请传 view:tables。");
     offset ??= 0;
-    limit ??= 16000;
+    limit ??= search === undefined ? 16000 : 8;
     if (maxChars < 1) throw Error("读取项目太多，请分批读取");
     if (offset < 0 || limit < 1)
       throw Error("offset 需非负，limit 需为正数");
@@ -196,8 +200,8 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       ...(version === undefined && { parent_id: n.parent || null }),
       content_version,
       length: body.length,
-      content: body.slice(offset, end),
-      next_offset: end < body.length ? end : null,
+      ...(search !== undefined ? { search, ...searchSource(body, search, offset, limit, maxChars) }
+        : { content: body.slice(offset, end), next_offset: end < body.length ? end : null }),
     };
   }
 
@@ -314,8 +318,10 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       throw Error("局部源码替换请使用原文 HTML。用 format:markdown、append:true 和 content 可另起文档块。");
     content = documentContent(content, format, richDocument);
     const wholeBody = content !== undefined && old_text === undefined && !append && list === undefined;
-    if (!wholeBody && (replace_all || base_version !== undefined))
-      throw Error("replace_all 和 base_version 仅用于整篇替换，请从局部编辑或元数据修改中移除");
+    const partial = old_text !== undefined || list !== undefined;
+    if (!wholeBody && replace_all) throw Error("replace_all 仅用于整篇替换。");
+    if (!wholeBody && !partial && base_version !== undefined) throw Error("base_version 用于替换正文。");
+    let receipt;
     if (title !== undefined) {
       const name = fileName(title);
       if (name !== n.title) update.title = name;
@@ -356,27 +362,31 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       if ((!richDocument && fileType !== onlineFileTypes.html) || (content === undefined && list === undefined))
         throw Error("该类型不支持此正文操作");
       const body = n.html || "";
-      if (wholeBody) {
-        if (replace_all !== true || !base_version)
-          throw Error("局部替换请传 list 或 old_text。整篇替换需先用 read_online_file 读取目标，再传 replace_all:true、base_version（读取结果的 content_version）和完整 content");
-        if (base_version !== contentVersion(body))
-          throw Error("正文版本不匹配，请用 read_online_file 重读目标，基于最新内容修订后使用新的 content_version 作为 base_version");
-      }
+      if (wholeBody && (replace_all !== true || !base_version))
+        throw Error("局部替换请传 list 或 old_text。整篇替换需先用 read_online_file 读取目标，再传 replace_all:true、base_version（读取结果的 content_version）和完整 content");
+      if (base_version !== undefined && base_version !== contentVersion(body))
+        throw Error("正文版本不匹配，请用 read_online_file 重读目标片段，基于最新内容修订后使用新的 content_version 作为 base_version");
       const edits = list
         ? textEditOperations(list)
         : [{ content, oldText: old_text, append }];
-      let after;
-      try { after = editOnlineFileBody(n.id, body, edits); }
+      let edited;
+      try { edited = editSourceBody(n.id, body, edits); }
       catch (error) {
         if (error.code === "ambiguous_text" && richDocument && /<table\b/i.test(body))
           error.message += "\n按表或列统一修改时，请用 read_online_file({id,view:'tables'}) 取得表号，再用 edit_online_table 按范围批量处理。";
         throw error;
       }
+      const after = edited.content;
       if (after !== body) {
         const original = images ? images.restoreHtml(after) : after;
         checkOnlineFileSize(original);
         if (richDocument) checkDocumentBody?.(body, after);
         update.html = original;
+        if (partial) {
+          const projected = images ? images.projectHtml(original) : after;
+          receipt = { content_version: contentVersion(projected), length: projected.length,
+            ...changedSourceRanges(body, after, edited.matches, projected === after) };
+        }
       }
     }
     if (!Object.keys(update).length) {
@@ -393,8 +403,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     const pending = entries.some(f => f.id === n.id) || changes.some(c => c.id === n.id) ||
       (currentState && (currentState.html !== currentBaseHtml || currentState.drawing));
     if (!pending) return "文件已恢复原状 " + n.id + "，没有待提交的修改。";
-    const count = list?.filter(item => item.old_text !== item.new_text).length;
-    return "已登记修改 " + n.id + (count ? `（${count} 处）` : "");
+    return receipt ? { id: n.id, status: "已登记修改", ...receipt } : "已登记修改 " + n.id;
   }
 
   function editWorkbook(node, baseVersion, operations) {
