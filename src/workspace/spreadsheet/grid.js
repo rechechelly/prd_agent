@@ -3,6 +3,7 @@ import { frozenAxis } from "./frozen-axis";
 import { fillEndpoint, fillExtent } from "../../../shared/table-fill.mjs";
 import { paintCell } from "./clipboard";
 import { createFillPreview } from "../../editor/fill-preview";
+import { markedSheetText, revealSheetMark } from "./sheet-search";
 
 const gutter = 48,
   heading = 29;
@@ -63,9 +64,10 @@ export function createGrid(el, events, readOnly) {
   function render() {
     frame = 0;
     if (!view) return;
-    const { sheet, geo, a, b, display } = view;
+    const { sheet, geo, a, b, display, searchHits, searchHit } = view;
     const area = selectionBounds(a, b),
       nodes = document.createDocumentFragment();
+    let activeLabel;
     const x0 = el.scrollLeft,
       y0 = el.scrollTop;
     const { horizontal, vertical } = panes();
@@ -95,6 +97,12 @@ export function createGrid(el, events, readOnly) {
         style = sheet.cells[key]?.style;
       const cell = rectBox("ss-cell", display(key), column, endColumn, topRank, endRank);
       cell.dataset.cell = key;
+      const hits = searchHits.get(key);
+      if (hits?.length && !hits[0].inFormulaBar) {
+        const label = markedSheetText(cell.textContent, hits, searchHit);
+        cell.replaceChildren(label);
+        if (searchHit?.key === key) activeLabel = label;
+      }
       if (row + 1 === geo.filterHeaderRow && !editing && !references.length) {
         const filter = document.createElement("button");
         filter.type = "button";
@@ -232,6 +240,7 @@ export function createGrid(el, events, readOnly) {
     }
     el.setAttribute("aria-activedescendant", view.uid + "-" + address(a.row, a.column));
     layer.replaceChildren(nodes);
+    revealSheetMark(activeLabel);
     events.positionTools();
     if (editing) {
       const rank = geo.rank(editing.row);
@@ -420,7 +429,7 @@ export function createGrid(el, events, readOnly) {
     },
     { signal },
   );
-  function reveal(p) {
+  function reveal(p, panel) {
     const row = view.geo.rank(p.row);
     if (row == null) return;
     const x = w.offset(p.column),
@@ -433,9 +442,20 @@ export function createGrid(el, events, readOnly) {
     if (row >= vertical.freeze && y < el.scrollTop + vertical.seam) el.scrollTop = y - vertical.seam;
     else if (row >= vertical.freeze && h.offset(row + 1) > el.scrollTop + el.clientHeight - heading)
       el.scrollTop = h.offset(row + 1) - el.clientHeight + heading;
+    if (!panel) return;
+    const bounds = el.getBoundingClientRect();
+    const left = bounds.left + gutter + x - (p.column < horizontal.freeze ? 0 : el.scrollLeft);
+    const top = bounds.top + heading + y - (row < vertical.freeze ? 0 : el.scrollTop);
+    const right = left + w.size(p.column), bottom = top + h.size(row);
+    if (left >= panel.right || right <= panel.left || top >= panel.bottom || bottom <= panel.top) return;
+    if (p.column >= horizontal.freeze && panel.left - bounds.left - gutter - horizontal.seam >= w.size(p.column) + 6)
+      el.scrollLeft += right - panel.left + 6;
+    else if (row >= vertical.freeze && panel.bottom + 6 + h.size(row) <= bounds.bottom)
+      el.scrollTop -= panel.bottom - top + 6;
   }
   return {
     finish,
+    reveal,
     resetClick() {
       lastCell = null;
     },

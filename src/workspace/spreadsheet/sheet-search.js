@@ -7,12 +7,45 @@ export function sheetSearchMatches(sheet, geo, display, pattern, editing) {
   for (const [key, cell] of Object.entries(sheet.cells)) {
     const pos = readAddress(key);
     if (geo.rank(pos.row) == null || geo.hiddenRows.has(pos.row) || geo.hiddenCols.has(pos.column)) continue;
-    const raw = cellText(cell);
-    let hits = occurrences(editing ? raw : display(key), pattern);
-    if (!editing && !hits.length && cell.formula) hits = occurrences(raw, pattern);
-    if (hits.length) groups.push({ ...pos, hits:hits.map(hit => ({ ...hit, key, pos })) });
+    const shown = editing ? undefined : display(key), raw = cellText(cell);
+    let source = editing ? raw : shown;
+    let hits = occurrences(source, pattern);
+    if (!hits.length && !editing && cell.formula && raw !== shown) {
+      source = raw;
+      hits = occurrences(raw, pattern);
+    }
+    if (!hits.length || geo.merges.some(m => (m.top !== pos.row || m.left !== pos.column) &&
+      m.top <= pos.row && pos.row <= m.bottom && m.left <= pos.column && pos.column <= m.right)) continue;
+    const inFormulaBar = source !== (shown ?? display(key));
+    groups.push({ ...pos, hits: hits.map(hit => ({ ...hit, key, pos, inFormulaBar })) });
   }
   return groups.sort((a,b) => a.row - b.row || a.column - b.column).flatMap(group => group.hits);
+}
+
+export function markedSheetText(text, hits, current) {
+  const label = document.createElement("span");
+  label.className = "ss-search-text";
+  let start = 0;
+  for (const hit of hits) {
+    const mark = document.createElement("mark");
+    if (hit === current) mark.className = "ss-search-current";
+    mark.textContent = text.slice(hit.from, hit.to);
+    label.append(text.slice(start, hit.from), mark);
+    start = hit.to;
+  }
+  label.append(text.slice(start));
+  return label;
+}
+
+// Scroll only the clipped text within its cell or formula bar, keeping the search input focused.
+export function revealSheetMark(label) {
+  const mark = label?.querySelector(".ss-search-current");
+  if (!mark) return;
+  const bounds = label.getBoundingClientRect(), hit = mark.getBoundingClientRect();
+  if (hit.right > bounds.right) label.scrollLeft += Math.min(hit.right - bounds.right, hit.left - bounds.left);
+  else if (hit.left < bounds.left) label.scrollLeft += hit.left - bounds.left;
+  if (hit.bottom > bounds.bottom) label.scrollTop += Math.min(hit.bottom - bounds.bottom, hit.top - bounds.top);
+  else if (hit.top < bounds.top) label.scrollTop += hit.top - bounds.top;
 }
 
 export function sheetReplacements(sheet, hits, replacement) {

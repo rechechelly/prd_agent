@@ -34,6 +34,7 @@ import {
 import { DOMSerializer, DOMParser as SchemaParser } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import {
+  boardSearch,
   mountBoard,
   unmountBoard,
   proposedScene,
@@ -227,7 +228,7 @@ function renderQuotes() {
 }
 const editPlans = new WeakMap();
 let visibleProposal, sourceEditor;
-let docSearch, htmlSearch;
+let docSearch, htmlSearch, canvasSearch;
 let rawMode = false;
 function setHtmlMode(raw) {
   hideSuggestion();
@@ -254,7 +255,7 @@ function updateHtmlView(sourceDiff, renderSource = doc.html) {
   $("htmlDiff").hidden = !rawMode || !sourceDiff;
   $("editorFooter").hidden = !rawMode;
 
-  if (rawMode && !sourceDiff) sourceEditor.set(doc.html);
+  if (rawMode && !sourceDiff && sourceEditor.set(doc.html)) htmlSearch?.refresh();
   mountCompletionControls($("resultRail"), rawMode && !sourceDiff);
 }
 function reviewDraft(focusIndex) {
@@ -568,6 +569,7 @@ function header() {
 function show(p) {
   docSearch?.close();
   htmlSearch?.close();
+  canvasSearch?.close();
   hideSuggestion();
   stopReview();
   if (page === "boardPage" && p !== page) {
@@ -1314,7 +1316,10 @@ async function refreshChatWorkspace(revision) {
   if (doc && !docs.includes(doc) && !folders.includes(doc)) {
     await openDoc(firstDocument() || folders[0], true);
   } else if (file && doc === file) {
-    if (page === "work" && html !== file.html) editor.commands.setContent(file.html || "<p></p>", { emitUpdate: false });
+    if (page === "work" && html !== file.html) {
+      editor.commands.setContent(file.html || "<p></p>", { emitUpdate: false });
+      docSearch.refresh();
+    }
     if (page === "boardPage" && scene !== file.scene) mountedBoard = null;
     if (page === "work") $("title").value = file.title;
     switchComposer(selectedSession(file));
@@ -1689,6 +1694,7 @@ async function setup() {
     onChange(currentEditor) {
       if (doc?.type !== "文档") return;
       doc.html = currentEditor.getHTML();
+      docSearch?.refresh();
       changed();
       reviewDraft();
       header();
@@ -1702,6 +1708,7 @@ async function setup() {
     onEdit(value) {
       if (doc?.type !== "交互 HTML") return;
       doc.html = value;
+      htmlSearch?.refresh();
       changed();
       if (selectedSession(doc)?.messages.some(m => typeof m.proposed === "string" && !m.resolved))
         reviewDraft();
@@ -1709,13 +1716,20 @@ async function setup() {
   });
   docSearch = editorSearch($("workRail"), editor.view);
   htmlSearch = editorSearch($("resultRail"), sourceEditor.view);
+  const boardHeader = $("boardPage").querySelector(".pagehead");
+  canvasSearch = boardSearch(boardHeader);
   function openSearch(mode) {
-    if (page === "result" && doc?.type === "交互 HTML") {
+    if (page === "boardPage") canvasSearch.open(mode);
+    else if (page === "sheetPage") workbookPage.openSearch(mode);
+    else if (page === "result" && doc?.type === "交互 HTML") {
       if (!rawMode) setHtmlMode(true);
-      if (!$("htmlSourceEditor").hidden) htmlSearch.open(mode);
+      if ($("htmlSourceEditor").hidden) return false;
+      htmlSearch.open(mode);
     } else if (page === "work" && !$("editor").hidden) docSearch.open(mode);
+    else return false;
+    return true;
   }
-  for (const rail of [$("workRail"), $("htmlModes")]) {
+  for (const rail of [$("workRail"), $("htmlModes"), boardHeader.querySelector(".actions")]) {
     for (const [mode,label] of [["find","查找"],["replace","替换"]]) {
       const button = document.createElement("button");
       button.type = "button"; button.textContent = label;
@@ -1723,13 +1737,14 @@ async function setup() {
       rail.append(button);
     }
   }
-  document.addEventListener("keydown", e => {
+  window.addEventListener("keydown", e => {
     const mode = searchShortcut(e);
-    if (!mode || doc?.type !== (page === "work" ? "文档" : page === "result" ? "交互 HTML" : null) ||
-        e.target.closest("#agent, #sidebar, dialog, .prd-discussion")) return;
+    if (!mode || e.defaultPrevented ||
+        e.target.closest?.("#agent, #sidebar, dialog, .prd-discussion, .sheet-editor, [aria-modal=true]") ||
+        !openSearch(mode)) return;
     e.preventDefault();
-    openSearch(mode);
-  });
+    e.stopPropagation();
+  }, true);
   window.addEventListener("message", e => {
     if (page === "result" && !rawMode && e.source === $("resultFrame").contentWindow && ["f","g"].includes(e.data?.fileSearch))
       openSearch(e.data.fileSearch === "f" ? "find" : "replace");

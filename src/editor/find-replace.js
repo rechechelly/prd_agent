@@ -9,70 +9,159 @@ export function occurrences(text, pattern) {
   return Array.from(text.matchAll(pattern), match => ({ from:match.index, to:match.index + match[0].length }));
 }
 
-export function fileSearch(after, adapter) {
-  const panel = document.createElement("div");
+export function fileSearch(anchor, adapter) {
+  const host = document.createElement("div");
+  host.className = "file-search-anchor";
+  const panel = document.createElement("section");
   panel.className = "file-search";
   panel.setAttribute("role", "search");
+  panel.setAttribute("aria-label", "文件查找与替换");
   panel.hidden = true;
-  panel.innerHTML = '<input type="search" aria-label="查找内容" placeholder="查找内容"><input aria-label="替换为" placeholder="替换为"><output aria-live="polite"></output>';
-  const [query, replacement] = panel.querySelectorAll("input"), status = panel.querySelector("output");
-  let mode, index = 0, hits = [];
-  after.after(panel);
-  function button(title, click) {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = title; b.onclick = click;
-    panel.append(b);
-    return b;
+  panel.innerHTML = `
+    <div class="file-search-head">
+      <div role="tablist" aria-label="操作">
+        <button type="button" role="tab" data-mode="find">查找</button>
+        <button type="button" role="tab" data-mode="replace">替换</button>
+      </div>
+      <button type="button" class="file-search-close" aria-label="关闭查找与替换" title="关闭（Esc）">×</button>
+    </div>
+    <div class="file-search-body" role="tabpanel">
+      <label>查找<span class="file-search-field"><input type="search" aria-label="查找内容" placeholder="输入查找内容" autocomplete="off" spellcheck="false"><output aria-label="当前匹配与总数" aria-live="polite"></output></span></label>
+      <label class="file-search-replacement">替换为<input aria-label="替换为" placeholder="输入替换内容" autocomplete="off" spellcheck="false"></label>
+      <div class="file-search-actions">
+        <button type="button" data-action="all">全部替换</button><button type="button" data-action="one">替换</button>
+        <button type="button" data-action="previous">上一处</button><button type="button" data-action="next">下一处</button>
+      </div>
+      <div class="file-search-feedback" role="status" hidden></div>
+    </div>`;
+  host.append(panel);
+  anchor.after(host);
+
+  const [query, replacement] = panel.querySelectorAll("input");
+  const [findTab, replaceTab] = panel.querySelectorAll('[role="tab"]');
+  const [all, one, previous, next] = panel.querySelectorAll("[data-action]");
+  const count = panel.querySelector("output"), feedback = panel.querySelector('[role="status"]');
+  const body = panel.querySelector('[role="tabpanel"]');
+  body.id = "search-" + crypto.randomUUID();
+  for (const tab of [findTab, replaceTab]) {
+    tab.id = body.id + "-" + tab.dataset.mode;
+    tab.setAttribute("aria-controls", body.id);
+    tab.onclick = () => open(tab.dataset.mode);
+  }
+  let editing = false, replacing = false, index = 0, hits = [], frame;
+  function pattern() {
+    return new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
   }
   function scan() {
-    const pattern = new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-    hits = query.value ? adapter.matches(pattern, mode === "replace") : [];
+    hits = query.value ? adapter.matches(pattern(), editing) : [];
     index = Math.min(index, Math.max(0, hits.length - 1));
   }
-  function show() {
-    status.textContent = hits.length ? (index + 1) + "/" + hits.length : query.value ? "无匹配" : "";
+  function message(text = "") {
+    feedback.textContent = text;
+    feedback.hidden = !text;
+  }
+  function show(reveal) {
+    count.textContent = (hits.length ? index + 1 : 0) + " / " + hits.length;
     previous.disabled = next.disabled = one.disabled = all.disabled = !hits.length;
-    if (hits.length) adapter.reveal(hits[index]);
+    adapter.highlight?.(hits, hits.length ? index : -1);
+    if (!reveal) return;
+    cancelAnimationFrame(frame);
+    panel.style.translate = "";
+    if (!hits.length) return;
+    const target = adapter.reveal(hits[index], panel.getBoundingClientRect());
+    if (!target) return;
+    // A match in the first visible row may have no scroll space above it.
+    frame = requestAnimationFrame(() => {
+      const item = typeof target === "function" ? target() : target;
+      const rect = item?.getBoundingClientRect?.() ?? item;
+      const card = panel.getBoundingClientRect();
+      if (!rect || rect.right <= card.left || rect.left >= card.right ||
+          rect.bottom <= card.top || rect.top >= card.bottom) return;
+      const dy = rect.bottom + 8 - card.top;
+      if (card.bottom + dy <= Math.min(innerHeight, host.parentElement.getBoundingClientRect().bottom)) {
+        panel.style.translate = "0 " + dy + "px";
+      } else {
+        const dx = rect.left - 8 - card.right;
+        if (card.left + dx >= host.getBoundingClientRect().left) panel.style.translate = dx + "px 0";
+      }
+    });
+  }
+  function refresh() {
+    if (panel.hidden || replacing) return;
+    scan();
+    message();
+    show(false);
   }
   function step(direction) {
     scan();
     if (hits.length) index = (index + direction + hits.length) % hits.length;
-    show();
+    message();
+    show(true);
   }
   function replace(every) {
+    if (!editing || adapter.readOnly) return;
     scan();
-    if (!hits.length) return show();
-    const chosen = every ? hits : [hits[index]];
+    if (!hits.length) return show(false);
+    const replacedIndex = index, chosen = every ? hits : [hits[index]];
+    replacing = true;
     try {
       adapter.replace(chosen, replacement.value);
       scan();
-      show();
-      if (!hits.length || every) status.textContent = "已替换 " + chosen.length + " 处";
-    } catch (error) { status.textContent = error.message; }
+      if (!every && hits.length) index = (replacedIndex + occurrences(replacement.value, pattern()).length) % hits.length;
+      message(every || !hits.length ? "已替换 " + chosen.length + " 处" : "");
+      show(true);
+    } catch (error) { message(error.message); }
+    finally { replacing = false; }
   }
-  const previous = button("上一处", () => step(-1)), next = button("下一处", () => step(1));
-  const one = button("替换此处", () => replace(false)), all = button("全部替换", () => replace(true));
-  function close() { panel.hidden = true; hits = []; }
-  button("关闭", () => { close(); adapter.focus(); });
-  query.oninput = () => { index = 0; scan(); show(); };
+  function close() {
+    if (panel.hidden) return;
+    cancelAnimationFrame(frame);
+    panel.hidden = true;
+    hits = [];
+    adapter.highlight?.([], -1);
+  }
+  function dismiss() {
+    const current = hits[index];
+    close();
+    adapter.focus(current);
+  }
+  function open(mode = "find") {
+    const wasClosed = panel.hidden;
+    editing = mode === "replace" && !adapter.readOnly;
+    if (wasClosed) index = 0;
+    panel.hidden = false;
+    replaceTab.hidden = !!adapter.readOnly;
+    for (const tab of [findTab, replaceTab]) {
+      const selected = editing === (tab === replaceTab);
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected) body.setAttribute("aria-labelledby", tab.id);
+    }
+    replacement.closest("label").hidden = one.hidden = all.hidden = !editing;
+    query.focus({preventScroll:true});
+    query.select();
+    scan(); message(); show(true);
+  }
+  previous.onclick = () => step(-1);
+  next.onclick = () => step(1);
+  one.onclick = () => replace(false);
+  all.onclick = () => replace(true);
+  panel.querySelector(".file-search-close").onclick = dismiss;
+  query.oninput = () => { index = 0; scan(); message(); show(true); };
   panel.onkeydown = e => {
     if (e.isComposing) return;
-    if (e.key === "Escape") { e.preventDefault(); close(); adapter.focus(); }
-    if (e.key === "Enter" && (e.target === query || e.target === replacement)) {
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation(); dismiss();
+    } else if (e.key === "Enter" && (e.target === query || e.target === replacement)) {
       e.preventDefault();
       if (e.target === replacement) replace(false);
       else step(e.shiftKey ? -1 : 1);
+    } else if (e.target.matches('[role="tab"]') && !adapter.readOnly && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      const tab = editing ? findTab : replaceTab;
+      open(tab.dataset.mode);
+      tab.focus();
     }
   };
-  return {
-    close,
-    open(nextMode = "find") {
-      mode = nextMode;
-      panel.hidden = false;
-      replacement.hidden = one.hidden = all.hidden = mode !== "replace";
-      index = 0;
-      scan(); show();
-      query.focus({preventScroll:true}); query.select();
-    },
-  };
+  return { open, close, refresh, get isOpen() { return !panel.hidden; } };
 }

@@ -100,5 +100,5 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
       bar.append(button);
     }
   }
-  return { render, close, clearCompletion: () => grid?.clearCompletion() };
+  return { render, close, openSearch: mode => grid?.openSearch(mode), clearCompletion: () => grid?.clearCompletion() };
 }

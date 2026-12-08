@@ -1,6 +1,16 @@
-import { TextSelection } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { fileSearch, occurrences } from "./find-replace";
+import "./text-search.css";
+
+export const searchHighlights = new Plugin({
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (tr, current) => tr.getMeta(searchHighlights) ?? (tr.docChanged ? DecorationSet.empty : current),
+  },
+  props: { decorations: state => searchHighlights.getState(state) },
+});
 
 export function editorSearch(rail, view) {
   return fileSearch(rail, {
@@ -24,14 +34,26 @@ export function editorSearch(rail, view) {
       });
       return hits;
     },
-    reveal({from,to}) {
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)).scrollIntoView());
+    highlight(hits, index) {
+      if (!hits.length && searchHighlights.getState(view.state) === DecorationSet.empty) return;
+      const marks = hits.map(({ from, to }, i) => Decoration.inline(from, to, {
+        class: i === index ? "file-search-hit file-search-current" : "file-search-hit",
+      }));
+      view.dispatch(view.state.tr.setMeta(searchHighlights, DecorationSet.create(view.state.doc, marks)));
+    },
+    reveal() {
+      const active = view.dom.querySelector(".file-search-current");
+      active?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      return active;
     },
     replace(hits, text) {
       const tr = closeHistory(view.state.tr);
       for (let i = hits.length - 1; i >= 0; i--) tr.insertText(text, hits[i].from, hits[i].to);
       view.dispatch(tr);
     },
-    focus: () => view.focus(),
+    focus(hit) {
+      if (hit) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, hit.from, hit.to)));
+      view.focus();
+    },
   });
 }

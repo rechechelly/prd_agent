@@ -5,6 +5,7 @@ import { history, undo, redo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { installSourceToolbar } from "../editor/text-toolbar";
+import { searchHighlights } from "../editor/text-search";
 import { $ } from "../shared";
 
 const schema = new Schema({ nodes: {
@@ -52,7 +53,7 @@ export function installSourceEditor({ completion, onEdit, quote }) {
     state: { init: (_, state) => syntax(state.doc), apply: (tr, prev) => tr.docChanged ? syntax(tr.doc) : prev },
     props: { decorations: state => highlighting.getState(state) },
   });
-  const plugins = [completion.plugin, highlighting, history(), keymap({
+  const plugins = [completion.plugin, highlighting, searchHighlights, history(), keymap({
     "Mod-z": undo, "Mod-Shift-z": redo, "Mod-y": redo,
     "Mod-a": (state, dispatch) => { dispatch(state.tr.setSelection(TextSelection.create(state.doc, 1, state.doc.content.size - 1))); return true; },
     Tab: (state, dispatch) => { dispatch(state.tr.insertText("  ").scrollIntoView()); return true; },
@@ -120,6 +121,7 @@ export function installSourceEditor({ completion, onEdit, quote }) {
       gutter();
       if (reset) viewport.scrollTop = viewport.scrollLeft = 0;
       refreshToolbar();
+      return true;
     },
     selection() {
       const { from, to } = view.state.selection;

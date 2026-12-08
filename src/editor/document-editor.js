@@ -14,6 +14,7 @@ import { DocumentImage, insertDocumentImage, pasteDocumentImages } from "./docum
 import { installBlockTools } from "./block-tools";
 import { installDocumentOutline } from "./document-outline";
 import { createTranscription } from "./transcription";
+import { searchHighlights } from "./text-search";
 
 function colorMark(name, property) {
   return Mark.create({
@@ -54,6 +55,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
         },
       }),
       Markdown,
+      Extension.create({ name: "fileSearch", addProseMirrorPlugins: () => [searchHighlights] }),
       Extension.create({ name: "transcription", addStorage: () => transcription,
         addProseMirrorPlugins: () => [transcription.plugin] }),
       Extension.create({ name: "inlineCompletion", addProseMirrorPlugins: () => [completion.plugin] }),

@@ -22,7 +22,7 @@ import { clipboardAxes, rangeLabel, selectedChanges, selectionStats } from "./ra
 import { formatCellStatistics } from "../../editor/cell-statistics";
 import { deduplicate } from "./deduplicate";
 import { fileSearch, searchShortcut } from "../../editor/find-replace";
-import { sheetReplacements, sheetSearchMatches } from "./sheet-search";
+import { markedSheetText, revealSheetMark, sheetReplacements, sheetSearchMatches } from "./sheet-search";
 import { sortedCells } from "./data-actions";
 import { filterHeaderRow } from "../../../shared/workbook-filters.mjs";
 import { filterMenu } from "./filter";
@@ -71,6 +71,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     lastCopy,
     statsTimer;
   let cancelFilter, filterColumn;
+  let searchHits = new Map(), searchHit, formulaHighlight;
   const filterSettings = () => localFilters.get(sheet.id) || sheet;
   const filters = () => filterSettings().filters || {};
   formula.readOnly = readOnly;
@@ -145,13 +146,21 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       current = sheet.cells[key];
     const proposals = completion?.cells;
     grid.update(
-      { sheet, a, b, areas: areas(), geo, value, display, proposals, filters: filters(), uid },
+      { sheet, a, b, areas: areas(), geo, value, display, searchHits, searchHit, proposals, filters: filters(), uid },
       scrollTo,
     );
     if (document.activeElement !== posBox) posBox.value = selection().ranges.join(", ");
     posBox.title = posBox.value + " · Ctrl / ⌘ 可追加选区";
     posBox.style.setProperty("--ss-ref-width", Math.min(33, Math.max(12, posBox.value.length + 3)) + "ch");
     if (document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
+    formulaHighlight?.remove();
+    formulaHighlight = undefined;
+    if (searchHit?.inFormulaBar && searchHit.key === key) {
+      formulaHighlight = markedSheetText(cellText(current), searchHits.get(key), searchHit);
+      formulaHighlight.ariaHidden = "true";
+      formula.after(formulaHighlight);
+      revealSheetMark(formulaHighlight);
+    }
     formula.classList.toggle("ss-proposed-formula", !!proposals?.has(key));
     toolbar(current?.style || {}, !!geo.filterHeaderRow);
     floating.refresh(current?.style || {});
@@ -202,6 +211,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     calculate();
     renderTabs();
     redraw(null, true);
+    search.refresh();
     onChange?.(book);
   }
   function change(op) {
@@ -278,21 +288,40 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     formula.value = start;
   }
   const search = fileSearch(root.querySelector(".ss-formula"), {
+    readOnly,
     matches: (pattern, editing) => sheetSearchMatches(sheet, geo, display, pattern, editing),
-    reveal: ({pos}) => select(pos, pos, pos),
+    highlight(hits, index) {
+      searchHits = new Map();
+      for (const hit of hits) {
+        if (!searchHits.has(hit.key)) searchHits.set(hit.key, []);
+        searchHits.get(hit.key).push(hit);
+      }
+      searchHit = hits[index];
+      redraw();
+    },
+    reveal({ pos, key }, panelRect) {
+      select(pos, pos);
+      grid.reveal(pos, panelRect);
+      return () => (formulaHighlight?.querySelector(".ss-search-current") ||
+        gridEl.querySelector(`[data-cell="${key}"] .ss-search-current`) ||
+        gridEl.querySelector(`[data-cell="${key}"]`))?.getBoundingClientRect();
+    },
     replace: (hits, text) => apply(applyWorkbookOperations(book, [{
       op: "set_cells", sheet:sheet.id, cells:sheetReplacements(sheet, hits, text),
     }])),
     focus: () => gridEl.focus({preventScroll:true}),
   });
   function find(mode) {
+    if (document.activeElement === formula) formula.blur();
+    grid.finish(true);
+    completion?.clear();
     cancelFilter?.();
     floating.hide();
-    search.open(mode);
+    search.open(readOnly ? "find" : mode);
   }
   root.addEventListener("keydown", e => {
     const mode = searchShortcut(e);
-    if (!mode || (readOnly && mode === "replace") || root.querySelector("dialog[open]")) return;
+    if (!mode || e.defaultPrevented || root.querySelector("dialog[open]")) return;
     e.preventDefault();
     e.stopPropagation();
     find(mode);
@@ -312,6 +341,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       localFilters.set(sheet.id, settings);
       calculate(true);
       redraw(null, true);
+      search.refresh();
     } else apply(replaceSheet(book, sheet, settings));
   }
   function toggleFilter() {
@@ -753,6 +783,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   renderTabs();
   redraw(null, true);
   return {
+    openSearch: find,
     getWorkbook: () => book,
     getSelection: selection,
     clearCompletion: () => completion?.clear(),
@@ -766,11 +797,13 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       calculate();
       renderTabs();
       redraw(null, true);
+      search.refresh();
     },
     dispose() {
+      stopped = true;
+      search.close();
       for (const panel of root.querySelectorAll(":popover-open")) panel.hidePopover();
       cancelFilter?.();
-      stopped = true;
       completion?.clear();
       grid.dispose();
       clearTimeout(statsTimer);

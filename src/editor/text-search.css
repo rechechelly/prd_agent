@@ -1,0 +1,7 @@
+.ProseMirror .file-search-hit {
+  background-color: var(--file-search-hit);
+  color: #30241b;
+}
+.ProseMirror .file-search-current {
+  background-color: var(--file-search-current);
+}

@@ -1,9 +1,12 @@
 import React from "react";
+import { fileSearch } from "../editor/find-replace";
+import { boardSearchAdapter } from "./board-search";
 import { createRoot } from "react-dom/client";
 import {
   Excalidraw,
   convertToExcalidrawElements,
   exportToCanvas,
+  getSceneVersion,
 } from "@excalidraw/excalidraw";
 const purple = "#6554ae",
   ink = "#36354c";
@@ -60,8 +63,15 @@ const sketch = [
   label(566, 138, "按状态筛选\n点击行查看详情", 14, "#756950"),
 ];
 export const demoScene = () => convertToExcalidrawElements(sketch);
-let root, api, owner;
+let root, api, owner, searchPanel;
+export function boardSearch(rail) {
+  searchPanel = fileSearch(rail, boardSearchAdapter(() => api, () => {
+    document.querySelector("#boardMount .excalidraw")?.focus();
+  }));
+  return searchPanel;
+}
 export function unmountBoard() {
+  searchPanel?.close();
   owner = null;
   root?.unmount();
   root = api = null;
@@ -72,6 +82,7 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds) {
   api = null;
   root = createRoot(mount);
   const elements = preview ?? doc.scene ?? [];
+  let lastSearchVersion;
   let focusElements = focusIds?.size
     ? elements.filter((e) => focusIds.has(e.id) || focusIds.has(e.containerId))
     : null;
@@ -96,6 +107,13 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds) {
         scrollToContent: !focusElements?.length && (!!preview || !doc.view),
       },
       onChange: (items, state, files) => {
+        if (searchPanel?.isOpen) {
+          const version = getSceneVersion(items);
+          if (version !== lastSearchVersion) {
+            lastSearchVersion = version;
+            queueMicrotask(() => { if (owner === doc) searchPanel.refresh(); });
+          }
+        }
         if (
           focusElements?.length &&
           api &&
