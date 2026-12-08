@@ -1,5 +1,4 @@
 import { arr, bool, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
-import { checkReferencedCells } from "./workbook-references.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { imageIdPattern } from "../attachments/image-source.mjs";
@@ -35,7 +34,7 @@ const create = createTableOperation({
   side:opt(oneOf(["before","after"])),
 });
 
-export function onlineTableTool(workspace, scope, sheetReferences) {
+export function onlineTableTool(workspace, scope) {
   return defineOnlineTool({
     name:"edit_online_table",
     description:toolDescriptions.edit_online_table + (scope ? "本轮只操作引用的表格选区。" : ""),
@@ -46,18 +45,15 @@ export function onlineTableTool(workspace, scope, sheetReferences) {
     }),
     strict:true,
     addressHint:"传 id、base_version 和 operations；文档用 table，工作簿用 sheet。set_cells 的每格传 cell 和 value 或 formula；同规律填充用 fill_range。",
-    execute: args => editTable(workspace, scope, sheetReferences, args),
+    execute: args => editTable(workspace, scope, args),
   });
 }
 
-async function editTable(workspace, scope, sheetReferences, {id, base_version, operations}) {
+async function editTable(workspace, scope, {id, base_version, operations}) {
   if (scope && (id !== scope.fileId || operations.some(op => op.table !== scope.table || op.op === "create_table")))
     throw Error("只能修改本轮选中的表格和单元格。");
   const node = workspace.target(id);
-  if (!scope && node.type === "表格") {
-    checkReferencedCells(node, sheetReferences, operations);
-    return workspace.editWorkbook(node,base_version,operations);
-  }
+  if (!scope && node.type === "表格") return workspace.editWorkbook(node,base_version,operations);
   if (storedDocumentType(node.type) !== "文档") throw Error("表格操作用于文档内表格或独立工作簿。HTML 源码请用 edit_online_file。");
   if (operations.some(op=>op.sheet !== undefined || op.op.endsWith("_sheet"))) throw Error("文档内表格使用 table 编号。工作表操作需要独立表格文件的 ID。");
   const html = node.html || "";

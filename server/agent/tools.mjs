@@ -40,7 +40,6 @@ export function createAgentTools({
   restoreImages,
   imageTool,
   scope,
-  sheetReferences,
   skillSet,
   mountSkills,
   inputs,
@@ -94,10 +93,10 @@ export function createAgentTools({
     drawCanvasTool(workspace),
     compactTool,
   ];
-  if (!scope) return [...availableTools, onlineTableTool(workspace, scope, sheetReferences)];
+  if (!scope) return [...availableTools, onlineTableTool(workspace)];
   const scopedTools = availableTools.filter(tool =>
     ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name)
   );
-  scopedTools.push(scope.cells ? onlineTableTool(workspace, scope, sheetReferences) : selectionEditTool(workspace, scope));
+  scopedTools.push(scope.cells ? onlineTableTool(workspace, scope) : selectionEditTool(workspace, scope));
   return scopedTools;
 }

@@ -79,7 +79,7 @@ export function agentInstructions({
   if (doc.type === "文档") instructions += "\n" + layout;
   if (usesWorkbook) instructions += "\n" + workbookAnalysis +
     "若交付物是工作簿中的新汇总表，直接用一次 edit_online_table 的 query_to_sheet 完成查询与写入。两个维度交叉排成行列（如各季度横向展开），对一个指标求和或计数时，在操作顶层指定 pivot_column，取 group_by 中要展开为列的源列字母。";
-  if (doc.type === "表格") instructions += "\nsheet_range 引用只处理选中区域；truncated 时按各 sheet、range 补读。";
+  if (doc.type === "表格") instructions += "\nsheet_range 提供用户引用的数据。用户指定修改范围时遵守该范围；用户只说明编辑目标时，根据任务、表头、已有数据及布局自行确定工作表和需要修改的单元格，可写到引用范围以外。新增列时保留原有数据；插入位置已有数据或占用情况未知时，可将 insert_columns、表头 set_cells 和公式 fill_range 合为一次提交。引用的 truncated 为真时，按需用 sheet 和 range 补读。";
   if (hasPictures)
     instructions +=
       "\n本轮消息中先附用户粘贴或上传的图片，顺序与引用清单中的本轮图片一致，之后才是当前文档的配图。优先根据用户所问的图片内容作答。";

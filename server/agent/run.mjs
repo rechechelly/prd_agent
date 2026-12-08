@@ -245,7 +245,6 @@ export async function runAgent(
       imageTool: images.readTool(workspace, model),
       restoreImages: images.restoreHtml,
       scope,
-      sheetReferences,
       skillSet,
       mountSkills,
       inputs,

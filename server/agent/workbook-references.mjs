@@ -1,5 +1,5 @@
-import { cellAddress, forEachTableOperation } from "../../shared/table-cells.mjs";
-import { createWorkbook, workbookRange, workbookSheet } from "../../shared/workbook.mjs";
+import { cellAddress } from "../../shared/table-cells.mjs";
+import { createWorkbook, workbookRange } from "../../shared/workbook.mjs";
 import { describeWorkbookCells } from "../workspace/spreadsheet.mjs";
 import { fault } from "../storage.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
@@ -61,43 +61,5 @@ export function workbookReferences(refs, doc) {
     return { kind: "sheet_range", id: doc.id, title: doc.title, sheet: sheet.id, sheet_name: sheet.name,
       ranges: [...ranges.keys()], content_version: version, ...(book.date1904 && { date1904: true }), cells, truncated: !!nextRead,
       ...(nextRead && { read_online_file: nextRead }) };
-  });
-}
-
-// Check the union of quoted rectangles. Its horizontal coverage changes only at a row edge.
-function covered(target, ranges) {
-  const bands = new Set([target.top]);
-  for (const box of ranges) {
-    if (box.top > target.top && box.top <= target.bottom) bands.add(box.top);
-    if (box.bottom >= target.top && box.bottom < target.bottom) bands.add(box.bottom + 1);
-  }
-  for (const row of bands) {
-    let next = target.left;
-    for (const box of ranges) {
-      if (box.top <= row && box.bottom >= row && box.left <= next) next = Math.max(next, box.right + 1);
-      if (next > target.right) break;
-    }
-    if (next <= target.right) return false;
-  }
-  return true;
-}
-
-export function checkReferencedCells(node, references, operations) {
-  const refs = references?.filter(ref => ref.id === node.id);
-  if (!refs?.length) return;
-  const allowed = new Map(refs.map(ref => [ref.sheet, ref.ranges.map(workbookRange).sort((a,b) => a.left - b.left)]));
-  const created = new Set();
-  forEachTableOperation(operations, op => {
-    if (op.op === "add_sheet" || op.op === "query_to_sheet") {
-      created.add(op.name?.toLowerCase());
-      return;
-    }
-    if (created.has(op.sheet?.toLowerCase())) return;
-    if (!["set_cells", "fill_range"].includes(op.op)) throw Error("行列或工作表结构操作会超出本轮引用的单元格。");
-    const id = workbookSheet(node.workbook, op.sheet).id;
-    const ranges = allowed.get(id) ?? [];
-    const targets = op.op === "fill_range" ? [op.range] : op.cells.map(entry => entry.cell);
-    if (targets.some(target => !covered(workbookRange(target), ranges)))
-      throw Error("写入范围超出本轮引用的单元格。");
   });
 }
