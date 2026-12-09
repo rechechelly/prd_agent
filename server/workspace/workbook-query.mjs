@@ -1,7 +1,7 @@
 import BigNumber from "bignumber.js";
 import XLSX from "xlsx";
-import { coordinate } from "../../shared/workbook-formulas.mjs";
-import { workbookRange, workbookSheet, workbookValues } from "../../shared/workbook.mjs";
+import { coordinate, workbookCellDetails } from "../../shared/workbook-formulas.mjs";
+import { WORKBOOK_LIMITS, workbookRange, workbookSheet } from "../../shared/workbook.mjs";
 
 const periods = { month: "月份", quarter: "季度", year: "年份" };
 const comparisons = {
@@ -139,19 +139,26 @@ function jsonNumber(value) {
   return Number.isFinite(n) && value.eq(String(n)) ? n : value.toString();
 }
 
-function rankGroups(ordered, index, metric, limit, decimals, rounding) {
+function compareGroups(a, b) {
+  for (let i = 0; i < a.keys.length; i++) {
+    const order = compareKeys(a.keys[i], b.keys[i]);
+    if (order) return order;
+  }
+  return 0;
+}
+
+function rankGroups(groups, index, metric, limit, decimals, rounding) {
   const groupAmounts = [];
   let total = metric.op === "count" ? zero : null;
-  for (const [rowIndex, group] of ordered.entries()) {
+  for (const group of groups) {
     const state = group.states[index];
     let amount = metric.op === "count" ? new BigNumber(state.count) : state.value;
     if (amount === null) continue;
     if (rounding === "group") amount = amount.decimalPlaces(decimals, BigNumber.ROUND_HALF_UP);
-    groupAmounts.push({ rowIndex, amount });
+    groupAmounts.push({ group, amount });
     total = (total ?? zero).plus(amount);
   }
-  // The initial key order breaks ties, including groups tied by group-level rounding.
-  groupAmounts.sort((a, b) => b.amount.comparedTo(a.amount) || a.rowIndex - b.rowIndex);
+  groupAmounts.sort((a, b) => b.amount.comparedTo(a.amount) || compareGroups(a.group, b.group));
   const selected = groupAmounts.slice(0, limit);
   const display = n => jsonNumber(n === null ? null : n.decimalPlaces(decimals, BigNumber.ROUND_HALF_UP));
   const share = n => total === null || n === null ? null : jsonNumber(rounded(fraction(n.times(100), total), decimals));
@@ -162,7 +169,7 @@ function rankGroups(ordered, index, metric, limit, decimals, rounding) {
   });
   const last = cumulative.at(-1) ?? { subtotal: display(total), share_percent: null };
   return {
-    indices: selected.map(g => g.rowIndex),
+    groups: selected.map(g => g.group),
     top: {
       metric: metric.name, group_count: groupAmounts.length, ...last, total: display(total),
       row_share_percent: selected.map(g => share(g.amount)), cumulative,
@@ -170,7 +177,7 @@ function rankGroups(ordered, index, metric, limit, decimals, rounding) {
   };
 }
 
-function pivotResult(groups, columns, pivotIndex, metric, decimals, rounding) {
+function pivotResult(groups, columns, pivotIndex, metric, decimals, rounding, maxResultCells) {
   const rowIndex = 1 - pivotIndex, rows = new Map(), columnTotals = new Map();
   const add = (a, b) => b === null ? a : (a ?? zero).plus(b);
   const display = n => jsonNumber(n?.decimalPlaces(decimals, BigNumber.ROUND_HALF_UP) ?? null);
@@ -189,6 +196,10 @@ function pivotResult(groups, columns, pivotIndex, metric, decimals, rounding) {
     columnTotals.set(columnKey, add(columnTotals.get(columnKey) ?? null, amount));
     grand = add(grand, amount);
   }
+  // Check the dense output including its margins, even for sparse source intersections.
+  const width = columnTotals.size + 2, height = rows.size + 2;
+  if (width > WORKBOOK_LIMITS.columns || width * height > maxResultCells)
+    throw Error(`透视表展开为 ${height} 行 × ${width} 列，超过输出预算，请筛选行列维度或改用分组汇总。`);
   const keys = [...columnTotals.keys()].sort(compareKeys);
   const ordered = [...rows].sort(([a], [b]) => compareKeys(a, b));
   return {
@@ -200,10 +211,20 @@ function pivotResult(groups, columns, pivotIndex, metric, decimals, rounding) {
   };
 }
 
-export function queryWorkbook(book, selector, range, query, pivotColumn, lookup) {
+export function queryCellReader(book) {
+  const describe = workbookCellDetails(book);
+  return (tab, address) => {
+    const cell = describe(tab.id, address);
+    if (cell.error) throw Error(tab.name + "!" + address + " 公式错误：" + cell.error);
+    return cell.value;
+  };
+}
+
+export function queryWorkbook(book, selector, range, query, pivotColumn, lookup,
+  { maxResultCells = WORKBOOK_LIMITS.batchCells, readCell = queryCellReader(book) } = {}) {
   if (!query || typeof query !== "object" || !range) throw Error("请提供 query 和含首行表头的 range");
   const sheet = typeof selector === "string" ? workbookSheet(book, selector) : selector;
-  const box = workbookRange(range), value = workbookValues(book), date1904 = !!book.date1904;
+  const box = workbookRange(range), date1904 = !!book.date1904;
   function column(label) {
     if (typeof label !== "string" || !/^(?:lookup\.)?[A-Z]{1,3}$/i.test(label))
       throw Error("主表列用 A、B 等字母，关联表列用 lookup.A、lookup.B。");
@@ -256,23 +277,27 @@ export function queryWorkbook(book, selector, range, query, pivotColumn, lookup)
   const decimals = query.decimals ?? 2, rounding = query.rounding ?? "final";
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 12) throw Error("decimals 应为 0–12 的整数");
   if (!["group", "final"].includes(rounding)) throw Error("rounding 仅支持 group 或 final");
-  const at = (col,row) => col.startsWith("lookup.") ? lookup.value(col.slice(7),row) : value(sheet.id,col+row);
+  const at = (col,row) => col.startsWith("lookup.") ? lookup.value(col.slice(7),row) : readCell(sheet,col+row);
   const columns = [
     ...dims.map(d => (at(d.col,box.top) || d.col) + (d.period ? "（" + periods[d.period] + "）" : "")),
     ...names,
   ];
   const sourceRows = new Set();
-  for (const [address, cell] of Object.entries(sheet.cells)) {
+  for (const address in sheet.cells) {
+    const cell = sheet.cells[address];
     if (!cell.formula && blank(cell.value)) continue;
     const { row, column } = coordinate(address);
     if (row > box.top && row <= box.bottom && column >= box.left && column <= box.right) sourceRows.add(row);
   }
   const states = () => metrics.map(() => ({ value: null, count: 0 }));
   const totals = states(), groups = new Map();
+  // Bound retained keys and metric accumulators independently of the requested output size.
+  const maxGroups = Math.floor(WORKBOOK_LIMITS.batchCells / (dims.length + metrics.length));
   let matched = 0, skippedGroups = 0;
   for (const row of sourceRows) {
     const read = col => at(col, row);
     if (!where.every(test => test(read, row))) continue;
+    lookup?.match(row);
     const keys = dims.map(({col, period}) => {
       const v = read(col);
       if (blank(v)) return null;
@@ -280,10 +305,10 @@ export function queryWorkbook(book, selector, range, query, pivotColumn, lookup)
       return period ? periodValue(dateKey(v, uses1904(col), col + row), period) : v;
     });
     if (keys.includes(null)) { skippedGroups++; continue; }
-    const key = JSON.stringify(keys);
+    const key = keys.length === 1 ? keys[0] : JSON.stringify(keys);
     let group = groups.get(key);
     if (!group) {
-      if (groups.size >= 1000) throw Error("分组超过 1000 个，请缩小查询范围或减少分组维度");
+      if (groups.size >= maxGroups) throw Error(`按当前维度和指标最多可统计 ${maxGroups} 个分组，请缩小范围或减少维度、指标。`);
       group = { keys, states: states(), count: 0 };
       groups.set(key, group);
     }
@@ -301,16 +326,21 @@ export function queryWorkbook(book, selector, range, query, pivotColumn, lookup)
   }
   const counts = { matched_rows: matched, ...(skippedGroups && { skipped_group_rows: skippedGroups }) };
   if (pivotIndex !== undefined)
-    return { ...pivotResult(groups.values(), columns, pivotIndex, metrics[0], decimals, rounding), ...counts };
-  const ordered = [...groups.values()].sort((a, b) => {
-    for (let i = 0; i < dims.length; i++) {
-      const d = compareKeys(a.keys[i], b.keys[i]);
-      if (d) return d;
-    }
-    return 0;
-  });
+    return { ...pivotResult(groups.values(), columns, pivotIndex, metrics[0], decimals, rounding, maxResultCells), ...counts };
+  const ranked = rankIndex === undefined ? null :
+    rankGroups(groups.values(), rankIndex, metrics[rankIndex], query.top.limit, decimals, rounding);
+  if (((ranked?.groups.length ?? groups.size) + 2) * columns.length > maxResultCells)
+    throw Error("分组结果超出输出预算，请使用 top 读取排名、减少指标或用 where 缩小范围。");
+  const ordered = ranked?.groups ?? [...groups.values()].sort(compareGroups);
   const roundedSums = metrics.map(() => zero);
   const sumGroups = rounding === "group" && dims.length > 0;
+  if (sumGroups) {
+    for (const group of groups.values()) metrics.forEach((m, i) => {
+      const amount = group.states[i].value;
+      if (m.op === "sum" && amount !== null)
+        roundedSums[i] = roundedSums[i].plus(amount.decimalPlaces(decimals, BigNumber.ROUND_HALF_UP));
+    });
+  }
   function results(states, isTotal) {
     const values = metrics.map((m, i) =>
       isTotal && sumGroups && m.op === "sum" && states[i].count
@@ -318,19 +348,10 @@ export function queryWorkbook(book, selector, range, query, pivotColumn, lookup)
     for (const step of steps) values.push(matched ? step(values) : null);
     return values.map(v => rounded(v, decimals));
   }
-  const rows = ordered.map(g => {
-    const values = results(g.states, false);
-    if (sumGroups) metrics.forEach((m, i) => {
-      if (m.op === "sum" && values[i] !== null) roundedSums[i] = roundedSums[i].plus(values[i]);
-    });
-    return [...g.keys, ...values.map(jsonNumber)];
-  });
+  const rows = ordered.map(g => [...g.keys, ...results(g.states, false).map(jsonNumber)]);
   const grand = results(totals, true);
-  const ranked = rankIndex === undefined ? null :
-    rankGroups(ordered, rankIndex, metrics[rankIndex], query.top.limit, decimals, rounding);
   return {
-    columns, rows: ranked ? ranked.indices.map(i => rows[i]) : rows,
-    row_counts: ranked ? ranked.indices.map(i => ordered[i].count) : ordered.map(g => g.count),
+    columns, rows, row_counts: ordered.map(g => g.count),
     ...(ranked && {top: ranked.top}), ...counts,
     totals: Object.fromEntries(names.map((name, i) => [name, jsonNumber(grand[i])])),
   };

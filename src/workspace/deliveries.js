@@ -4,18 +4,38 @@ import { emptyHtml } from "./html-source";
 import { proposedScene } from "./board";
 import { lastVersion } from "../../shared/migrate-directory.mjs";
 import { prependDirectoryFiles } from "./directory";
+import { workbookPreview, workbookVersion } from "./workbook-review";
+import { createWorkbook } from "../../shared/workbook.mjs";
 
 const conflicts = (live, base, proposed) => proposed !== undefined && live !== base && live !== proposed;
 
-function applyWorkspaceFiles(docs, folders, output, documentBody) {
-  const all = new Map([...docs, ...folders].map((f) => [f.id, f]));
-  const added = output.files
-    .filter((f) => !all.has(f.id))
-    .map(({ drawing, ...f }) => {
+async function applyWorkspaceFiles(docs, folders, output, documentBody) {
+  const directory = () => new Map([...docs, ...folders].map(f => [f.id, f]));
+  const initial = directory(), versions = new Map(), generated = new Map();
+  await Promise.all([
+    ...output.files.filter(f => f.workbookEdit && !initial.has(f.id)).map(async file => {
+      const book = await workbookPreview(createWorkbook(), file.workbookEdit);
+      if (!book) throw Error("无法恢复新工作簿的初始版本");
+      generated.set(file.id, book);
+    }),
+    ...output.changes.filter(c => c.workbookEdit).map(async change => {
+      const book = initial.get(change.id)?.workbook;
+      if (book) versions.set(change.id, { book, version: await workbookVersion(book) });
+    }),
+  ]);
+  // Recheck targets and receipts after async hashing before applying the delivery atomically.
+  const all = directory();
+  const added = output.files.filter(f => !all.has(f.id))
+    .map(({ drawing, workbookEdit, ...f }) => {
       if (boardType(f.type))
         f.scene = drawing ? proposedScene([], drawing) : [];
       else if (f.type === "交互 HTML") f.html ??= emptyHtml(f.title);
       else if (f.type === "文档") f.html = documentBody(f.html || "<p></p>");
+      else if (f.type === "表格" && workbookEdit) {
+        f.workbook = generated.get(f.id);
+        if (!f.workbook) throw Error("无法恢复新工作簿的初始版本");
+        f.workspaceChangeRuns = [output.runId];
+      }
       return f;
     });
   const changes = output.changes.filter(
@@ -29,13 +49,17 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
     const live = f?.html || "";
     const bodyChanged = c.html !== undefined && c.html !== c.base.html && c.html !== live;
     const currentBook = c.workbook && JSON.stringify(f?.workbook);
-    const bookChanged = c.workbook && JSON.stringify(c.workbook) !== currentBook;
+    const source = versions.get(c.id);
+    const bookChanged = c.workbookEdit ? source?.version !== c.workbookEdit.version :
+      c.workbook && JSON.stringify(c.workbook) !== currentBook;
     if (
       !f ||
       conflicts(f.title, c.base.title, c.title) ||
       conflicts(f.parent || "", c.base.parent, c.parent) ||
       (bodyChanged && storedDocumentType(f.type) !== "文档" && c.base.html !== undefined && live !== c.base.html) ||
-      (bookChanged && currentBook !== JSON.stringify(c.base.workbook)) ||
+      (c.workbookEdit && (!source || source.book !== f.workbook ||
+        (bookChanged && source.version !== c.workbookEdit.baseVersion))) ||
+      (bookChanged && !c.workbookEdit && currentBook !== JSON.stringify(c.base.workbook)) ||
       (c.base.scene !== undefined && sceneVersion(f.scene) !== c.base.scene)
     )
       throw Error("目标文件在任务期间已变更，请刷新并核对：" + c.base.title);
@@ -43,7 +67,8 @@ function applyWorkspaceFiles(docs, folders, output, documentBody) {
       reviews.set(c.id, {
         ...(bodyChanged && { proposed: c.html, base: c.base.html ?? live }),
         ...(c.drawing && { canvasPatch: c.drawing, canvasBase: c.base.scene }),
-        ...(bookChanged && { workbook: c.workbook, workbookBase: c.base.workbook }),
+        ...(bookChanged && (c.workbookEdit ? { workbookEdit: c.workbookEdit } :
+          { workbook: c.workbook, workbookBase: c.base.workbook })),
       });
     }
     projected.set(c.id, {

@@ -2,6 +2,8 @@
 import { DOMSerializer, DOMParser as SchemaParser } from "@tiptap/pm/model";
 import { elementFromString } from "@tiptap/core";
 import { diffChars } from "diff";
+import { contentDigest } from "../content-digest.js";
+export { contentDigest };
 
 function sourceOffset(parts, offset, rightEdge) {
   let canonical = 0, source = 0;
@@ -85,10 +87,6 @@ function imageRange(editor, source, selection, images, imageSources) {
   return { start, end, text: images.map(image => image.alt || "图片").join("、"), imageSources };
 }
 
-export async function contentDigest(value) {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
-}
 export async function rangeReference(file, range, source) {
   const { imageSources, ...location } = range;
   const imageIds = imageSources?.size ? await Promise.all([...imageSources].map(async src => "xuye-image:" + await contentDigest(src))) : [];

@@ -3,27 +3,54 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { hook, ToolTask } from "@earendil-works/pi-durable";
+import { createWorkbook } from "../../shared/workbook.mjs";
+import { replayWorkbookEdit, workbookDeliveryChange } from "../../shared/workbook-review.mjs";
 
 // Only an immutable snapshot named by a committed Pi result can become a
 // workspace proposal on recovery. A process may die between staging and commit.
 export function workspaceCheckpoints(stage, input, draft) {
   let admission, previous;
+  const recordedBases = new Set();
   const hash = (text) => createHash("sha256").update(text).digest("hex");
   async function write(text) {
     const file = randomUUID() + ".json";
     await fs.writeFile(path.join(stage, file), text, { flag: "wx", mode: 0o600, flush: true });
     return file;
   }
+  function capture() {
+    const state = draft(), bases = new Map();
+    const changes = state.changes.map(change => {
+      if (!change.workbookEdit) return change;
+      const compact = workbookDeliveryChange(change);
+      const version = change.workbookEdit.baseVersion;
+      if (!recordedBases.has(version)) bases.set(version, change.base.workbook);
+      return { ...compact, base: { ...compact.base, workbookCheckpoint: version } };
+    });
+    return { state: { ...state, entries: state.entries.map(workbookDeliveryChange), changes }, bases };
+  }
+  async function persist(text, bases) {
+    for (const [version, workbook] of bases) {
+      // Publish the immutable original before committing a result that refers to it.
+      const temporary = await write(JSON.stringify(workbook));
+      await fs.rename(path.join(stage, temporary), path.join(stage, "workbook-" + version + ".json"));
+      recordedBases.add(version);
+    }
+    return write(text);
+  }
   return {
-    snapshot: () => write(JSON.stringify({ ...input, ...draft() })),
-    bind(id) { admission = id; previous = hash(JSON.stringify(draft())); },
+    snapshot() {
+      const { state, bases } = capture();
+      return persist(JSON.stringify({ ...input, ...state }), bases);
+    },
+    bind(id) { admission = id; previous = hash(JSON.stringify(capture().state)); },
     resultHook: hook(ToolTask, {
       async afterTool(call, result) {
         if (call.parent || result.isError || !admission) return;
-        const text = JSON.stringify(draft());
+        const { state, bases } = capture();
+        const text = JSON.stringify(state);
         const digest = hash(text);
         if (digest === previous) return;
-        const file = await write(text);
+        const file = await persist(text, bases);
         previous = digest;
         return { ...result, details: { ...result.details, workspaceCheckpoint: { admission, file } } };
       },
@@ -37,6 +64,20 @@ export async function readWorkspaceCheckpoint(stage, identity, run) {
   const file = committedSnapshot(identity, run);
   const draft = file === run.snapshot ? baseline : await read(file);
   const state = { ...baseline, ...draft };
+  for (const entry of [...(state.entries || []), ...(state.changes || [])]) {
+    if (!entry.workbookEdit || entry.workbook) continue;
+    let base = createWorkbook();
+    if (entry.base) {
+      const key = entry.base.workbookCheckpoint;
+      if (!/^[a-f0-9]{64}$/.test(key) || key !== entry.workbookEdit.baseVersion) throw Error("工作簿恢复版本无效");
+      base = await read("workbook-" + key + ".json");
+      entry.base.workbook = base;
+      delete entry.base.workbookCheckpoint;
+    }
+    entry.workbook = replayWorkbookEdit(base, entry.workbookEdit);
+    if (createHash("sha256").update(JSON.stringify(entry.workbook)).digest("hex") !== entry.workbookEdit.version)
+      throw Error("恢复的工作簿与已提交的修改版本不一致");
+  }
   if (Array.isArray(draft.extraImages)) await restoreMountedDraft(stage, state);
   return state;
 }

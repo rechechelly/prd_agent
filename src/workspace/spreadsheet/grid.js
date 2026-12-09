@@ -1,7 +1,8 @@
-import { address, columnName, limit, ROWS, COLS, sizedAxis, selectionBounds } from "./geometry";
+import { address, columnName, defaultAxisSize, limit, ROWS, COLS, resizedAxis, sizedAxis, selectionBounds } from "./geometry";
+import { installAxisResize } from "./axis-resize";
 import { gridScrollAxis } from "./scroll-axis";
 import { fillEndpoint, fillExtent } from "../../../shared/table-fill.mjs";
-import { paintCell } from "./clipboard";
+import { paintCell } from "./cell-format";
 import { createFillPreview } from "../../editor/fill-preview";
 import { markedSheetText, revealSheetMark } from "./sheet-search";
 
@@ -39,6 +40,9 @@ export function createGrid(el, events, readOnly) {
   let view,
     h,
     w,
+    baseH,
+    baseW,
+    resizing,
     zoom = 1,
     rowCount = 100,
     colCount = 26,
@@ -49,15 +53,23 @@ export function createGrid(el, events, readOnly) {
     references = [];
   const stop = new AbortController(),
     signal = stop.signal;
+  function previewSize(change) {
+    resizing = change;
+    h = change?.axis === "row" ? resizedAxis(baseH, change.index, change.pixels) : baseH;
+    w = change?.axis === "column" ? resizedAxis(baseW, change.index, change.pixels) : baseW;
+    scrollX.resize(gutter + w.offset(colCount));
+    scrollY.resize(heading + h.offset(rowCount));
+  }
+  const cancelResize = readOnly ? null : installAxisResize(el, () => view && !drag && {h, w, view, editing, zoom},
+    change => { previewSize(change); draw(); }, events.resize, signal);
   function layout() {
     const { geo, a, b } = view;
     rowCount =
       geo.visible?.length ?? Math.min(ROWS, Math.max(100, rowCount, geo.lastRow + 15, a.row + 5, b.row + 5));
     colCount = Math.min(COLS, Math.max(colCount, geo.lastCol + 5, a.column + 3, b.column + 3));
-    h = sizedAxis(rowCount, 29, geo.heights);
-    w = sizedAxis(colCount, 116, geo.widths);
-    scrollX.resize(gutter + w.offset(colCount));
-    scrollY.resize(heading + h.offset(rowCount));
+    baseH = sizedAxis(rowCount, defaultAxisSize.row, geo.heights);
+    baseW = sizedAxis(colCount, defaultAxisSize.column, geo.widths);
+    previewSize(resizing);
     el.setAttribute("aria-rowcount", String(geo.visible ? geo.lastRow + 1 : rowCount));
     el.setAttribute("aria-colcount", String(colCount));
   }
@@ -149,7 +161,7 @@ export function createGrid(el, events, readOnly) {
       cell.setAttribute("aria-selected", String(selected));
       const proposal = view.proposals?.get(key);
       const shownStyle = proposal ? proposal.style : style;
-      paintCell(cell, shownStyle);
+      paintCell(cell, shownStyle, view.value(sheet.id, key));
       if (proposal) {
         const before = cell.textContent,
           added = document.createElement("ins");
@@ -165,7 +177,6 @@ export function createGrid(el, events, readOnly) {
           cell.append(removed);
         }
       }
-      if (!shownStyle?.align && typeof view.value(sheet.id, key) === "number") cell.style.textAlign = "right";
     }
     for (const m of visibleMerges) {
       const topRank = geo.rank(m.top);
@@ -180,6 +191,7 @@ export function createGrid(el, events, readOnly) {
       const rowhead = box("ss-head ss-row", String(row + 1), x0, top, gutter, h.size(i));
       rowhead.setAttribute("role", "rowheader");
       rowhead.dataset.row = row;
+      if (!readOnly) rowhead.classList.toggle("ss-has-leading-edge", i > 0);
       if (i < vertical.freeze) rowhead.classList.add("ss-pinned-head");
       rowhead.classList.toggle(
         "ss-axis-selected",
@@ -199,6 +211,7 @@ export function createGrid(el, events, readOnly) {
       );
       node.setAttribute("role", "columnheader");
       node.dataset.column = c;
+      if (!readOnly) node.classList.toggle("ss-has-leading-edge", c > 0);
       if (c < horizontal.freeze) node.classList.add("ss-pinned-head");
       node.classList.toggle(
         "ss-axis-selected",
@@ -265,6 +278,8 @@ export function createGrid(el, events, readOnly) {
       if (rank != null) {
         edit.style.left = gutter + horizontal.span(editing.column, editing.column).from + "px";
         edit.style.top = heading + vertical.span(rank, rank).from + "px";
+        edit.style.width = Math.max(100, w.size(editing.column)) + "px";
+        edit.style.height = h.size(rank) + "px";
       }
     }
     events.positionTools();
@@ -292,6 +307,7 @@ export function createGrid(el, events, readOnly) {
   }
   function setZoom(factor, anchor) {
     if (!Number.isFinite(factor) || factor <= 0 || factor === zoom) return;
+    cancelResize?.();
     const bounds = el.getBoundingClientRect();
     const x = Number.isFinite(anchor?.clientX) ? limit(anchor.clientX - bounds.left, 0, bounds.width) : bounds.width / 2;
     const y = Number.isFinite(anchor?.clientY) ? limit(anchor.clientY - bounds.top, 0, bounds.height) : bounds.height / 2;
@@ -492,6 +508,7 @@ export function createGrid(el, events, readOnly) {
       draw();
     },
     update(next, scrollTo) {
+      if (view && (view.sheet !== next.sheet || view.geo !== next.geo)) cancelResize?.();
       if (drag?.kind === "fill" && (view?.sheet !== next.sheet || view?.geo !== next.geo ||
           view?.a !== next.a || view?.b !== next.b)) {
         drag = null;
@@ -536,6 +553,7 @@ export function createGrid(el, events, readOnly) {
       if (selectEnd) edit.setSelectionRange(text.length, text.length);
     },
     dispose() {
+      cancelResize?.();
       stop.abort();
       size.disconnect();
       cancelAnimationFrame(frame);

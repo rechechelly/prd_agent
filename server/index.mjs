@@ -10,7 +10,7 @@ import {
   skillPackage,
   migrateWritingRule,
 } from "./skills.mjs";
-import { findDelivery as findOutput, storedDocumentType } from "../shared/workspace-files.mjs";
+import { findDelivery as findOutput, storedDocumentType, workspaceSaveBytes } from "../shared/workspace-files.mjs";
 import {
   fileShareState,
   lookupShare,
@@ -60,14 +60,13 @@ setInterval(() => {
   for (const [k, v] of limits) if (v.end < Date.now()) limits.delete(k);
 }, 60000).unref();
 const unzipBody = promisify(gunzip);
-const workspaceBodyLimit = 128 * 1024 * 1024;
 async function body(req, { workspaceSave = false } = {}) {
   if (!req.headers["content-type"]?.startsWith("application/json"))
     fault("需要 JSON 请求", 415);
   const encoding = (req.headers["content-encoding"] || "identity").toLowerCase();
   if (encoding !== "identity" && !(workspaceSave && encoding === "gzip"))
     fault("不支持此请求的内容编码", 415);
-  const limit = workspaceSave ? workspaceBodyLimit : 50e6;
+  const limit = workspaceSave ? workspaceSaveBytes : 50e6;
   function tooLarge() {
     req.resume();
     fault(workspaceSave ? "工作区单次保存最多 128 MiB" : "工作区超出单次保存大小", 413);

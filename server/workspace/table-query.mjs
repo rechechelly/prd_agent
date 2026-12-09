@@ -1,9 +1,9 @@
 import { columnLabel } from "../../shared/table-cells.mjs";
-import { coordinate, workbookCellDetails } from "../../shared/workbook-formulas.mjs";
+import { coordinate } from "../../shared/workbook-formulas.mjs";
 import { createWorkbook, workbookRange, workbookSheet } from "../../shared/workbook.mjs";
 import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { queryDocumentSheet } from "../agent/document-tables.mjs";
-import { queryWorkbook } from "./workbook-query.mjs";
+import { queryCellReader, queryWorkbook } from "./workbook-query.mjs";
 
 function source(node, {sheet, table, range}) {
   if (!range || Boolean(sheet) === Boolean(table)) throw Error("统计需要 range，以及工作表 sheet 或文档表号 table。");
@@ -33,19 +33,13 @@ function rangeColumn(label, box, read) {
   return column;
 }
 
-function cellReader({book, tab}) {
-  const read = workbookCellDetails(book);
-  return address => {
-    const cell = read(tab.id, address);
-    if (cell.error) throw Error(tab.name + "!" + address + " 公式错误：" + cell.error);
-    return cell.value;
-  };
-}
-
-function lookupColumns(main, other, spec) {
-  const foreignValue = cellReader(other), mainValue = cellReader(main), index = new Map();
+function lookupColumns(main, other, spec, readMain) {
+  const readForeign = main.book === other.book ? readMain : queryCellReader(other.book);
+  const mainValue = address => readMain(main.tab, address);
+  const foreignValue = address => readForeign(other.tab, address);
+  const index = new Map();
   const key = rangeColumn(spec.key,main.box,mainValue), foreignKey = rangeColumn(spec.foreign_key,other.box,foreignValue);
-  for (const addr of Object.keys(other.tab.cells)) {
+  for (const addr in other.tab.cells) {
     if (addr.replace(/\d+$/, "") !== foreignKey) continue;
     const row = coordinate(addr).row;
     if (row <= other.box.top || row > other.box.bottom) continue;
@@ -55,22 +49,37 @@ function lookupColumns(main, other, spec) {
     if (index.has(text)) throw Error("关联表 " + addr + " 的键重复，需使用唯一键进行匹配。");
     index.set(text,row);
   }
-  return {key, foreignKey, box:other.box, date1904:!!other.book.date1904, value(col,row) {
-    const target = row === main.box.top ? other.box.top : index.get(String(mainValue(key+row) ?? ""));
-    if (target === undefined) throw Error("主表 " + key + row + " 找不到匹配的关联行。");
-    return foreignValue(col+target);
-  }};
+  let lastRow, targetRow;
+  function match(row) {
+    if (row === main.box.top) return other.box.top;
+    if (row !== lastRow) {
+      targetRow = index.get(String(mainValue(key + row) ?? ""));
+      if (targetRow === undefined) throw Error("主表 " + key + row + " 找不到匹配的关联行。");
+      lastRow = row;
+    }
+    return targetRow;
+  }
+  return {key, foreignKey, box:other.box, date1904:!!other.book.date1904, match,
+    value: (col, row) => foreignValue(col + match(row))};
 }
 
-export function readTableQuery(node, selector, query, resolve, version, maxChars) {
+export function queryTable(node, selector, query, resolve, pivotColumn, maxResultCells) {
   const main = source(node,selector);
+  const readCell = queryCellReader(main.book);
   const spec = query.lookup;
-  const foreign = spec && (spec.id ? resolve(spec.id) : node);
-  const lookup = spec && lookupColumns(main, source(foreign,spec),spec);
-  const result = queryWorkbook(main.book,main.tab,selector.range,query,undefined,lookup);
-  if (JSON.stringify(result).length > maxChars) throw Error("聚合结果超出读取预算，请减少分组或用 where 缩小范围。");
-  return {id:node.id,title:node.title,type:node.type,content_version:version,
+  // In a write batch the current workbook includes all preceding operations.
+  const foreign = spec && (spec.id && spec.id !== node.id ? resolve(spec.id) : node);
+  const lookup = spec && lookupColumns(main, source(foreign,spec),spec, readCell);
+  const result = queryWorkbook(main.book,main.tab,selector.range,query,pivotColumn,lookup,{ readCell, maxResultCells });
+  return {
     ...(selector.sheet ? {sheet:main.tab.id,name:main.tab.name} : {table:selector.table}),range:selector.range,
     ...(spec && {lookup:{id:foreign.id,title:foreign.title,...(spec.sheet ? {sheet:spec.sheet} : {table:spec.table}),
       range:spec.range,key:lookup.key,foreign_key:lookup.foreignKey}}),...result};
+}
+
+export function readTableQuery(node, selector, query, resolve, version, maxChars) {
+  const result = {id:node.id,title:node.title,type:node.type,content_version:version,
+    ...queryTable(node, selector, query, resolve, undefined, maxChars)};
+  if (JSON.stringify(result).length > maxChars) throw Error("聚合结果超出读取预算，请使用 top 读取排名、减少分组或用 where 缩小范围。");
+  return result;
 }

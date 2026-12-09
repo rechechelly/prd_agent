@@ -1,0 +1,97 @@
+--- dist/input.js
++++ dist/input.js
+@@ -154,12 +154,15 @@
+ function checkLine(v, p, axis, styles, patch) {
+     const { size, max } = LINE[axis];
+     const o = object(v, p, `an object such as { ${size}: 20 }`);
+-    onlyKeys(o, p, [size, 'bestFit', 'style', 'numberFormat', 'hidden', 'outlineLevel', 'collapsed']);
++    const fields = [size, 'bestFit', 'style', 'numberFormat', 'hidden', 'outlineLevel', 'collapsed'];
++    if (axis === 'r') fields.push('filteredOut');
++    onlyKeys(o, p, fields);
+     const field = (k, check) => givenIn(patch)(o, k) && check(o[k], `${p}.${k}`);
+     field(size, (x, path) => checkNumber(x, path, 0, max));
+     field('style', (x, path) => checkStyleIndex(x, path, styles));
+     field('numberFormat', checkFormat);
+     field('hidden', checkBoolean);
++    field('filteredOut', checkBoolean);
+     field('outlineLevel', (x, path) => checkNumber(x, path, 1, 7, true));
+     field('collapsed', checkBoolean);
+     field('bestFit', checkBoolean);
+--- dist/contract/book.d.ts
++++ dist/contract/book.d.ts
+@@ -129,6 +129,8 @@
+      * `height` 0 is also hidden, as Excel treats it. The rows of a collapsed group are hidden rows.
+      */
+     hidden?: boolean;
++    /** On a filtered sheet, false marks a hidden row that still matches its filter. */
++    filteredOut?: boolean;
+     /** The outline level (Excel's Group, xlsx `outlineLevel`), 1 to 7; a row without one is not grouped. */
+     outlineLevel?: number;
+     /**
+--- dist/layout/hidden.js
++++ dist/layout/hidden.js
+@@ -33,5 +33,10 @@
+ /** A sheet's hidden rows, joined where they touch; undefined when none is hidden. */
+ export function hiddenRows(sheet) {
+     const spans = hiddenSpans(sheet.rows, 'r', isHiddenRow);
+-    return spans.length ? { spans, filtered: sheet.filtered === true } : undefined;
++    if (!spans.length) return undefined;
++    const filtered = sheet.filtered === true;
++    const filteredSpans = filtered
++        ? hiddenSpans(sheet.rows, 'r', row => isHiddenRow(row) && row.filteredOut !== false)
++        : [];
++    return { spans, filtered, filteredSpans };
+ }
+--- dist/layout/hidden.d.ts
++++ dist/layout/hidden.d.ts
+@@ -12,6 +12,7 @@
+     /** Disjoint spans of hidden rows, ascending, zero-based and inclusive. */
+     spans: [number, number][];
+     filtered: boolean;
++    filteredSpans: [number, number][];
+ }
+ /**
+  * A sheet's hidden rows (`r`) or columns (`c`) as spans (`hiddenSpans`), read once for each map: a change of the layout,
+--- dist/runtime.js
++++ dist/runtime.js
+@@ -21,8 +21,7 @@
+ import { fillAt, fillBounds, fillFlat } from './spill/fill.js';
+ import { Areas, asValue, E, fitNumber, fromCellValue, holds, isErr, Lambda, nearZero, Rng, whole } from './values.js';
+ import { STORED_FUNCTIONS } from './functions/connections.js';
+-/** Whether SUBTOTAL and AGGREGATE skip a sheet's hidden rows by their rule: all of them, or those of a filtered sheet. */
+-const skips = (rows, hidden) => hidden === 'all' || (hidden === 'filtered' && rows.filtered);
++const skippedSpans = (rows, hidden) => hidden === 'all' ? rows?.spans : hidden === 'filtered' ? rows?.filteredSpans : undefined;
+ /** RANK filled down over one long range: by its sorted numbers (`functions/statistical/rank.ts`). */
+ const RANKS = ['RANK', 'RANK.EQ', 'RANK.AVG'];
+ const AGGREGATES = ['SUM', 'COUNT', 'COUNTA', 'MIN', 'MAX', 'AVERAGE'];
+@@ -86,8 +85,8 @@
+     const counted = (g, nested, hidden) => {
+         const marks = nested ? ctx.nested.get(g.s) : undefined;
+         const rows = ctx.hidden.get(g.s);
+-        const skipRows = rows && skips(rows, hidden);
+-        if (!marks?.size && !skipRows)
++        const spans = skippedSpans(rows, hidden);
++        if (!marks?.size && !spans?.length)
+             return flat(g);
+         const b = bounds(g);
+         let out;
+@@ -101,8 +100,8 @@
+             if (r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2)
+                 blank(r, c);
+         }
+-        if (skipRows)
+-            for (const [lo, hi] of rows.spans)
++        if (spans?.length)
++            for (const [lo, hi] of spans)
+                 for (let r = Math.max(lo, b.r1); r <= Math.min(hi, b.r2); r++)
+                     for (let c = b.c1; c <= b.c2; c++)
+                         blank(r, c);
+@@ -340,7 +339,7 @@
+         const marks = nested ? ctx.nested.get(range.s) : undefined;
+         const inColumns = marks !== undefined && marks.inColumns(range.c1, range.c2);
+         const rows = ctx.hidden.get(range.s);
+-        const spans = rows && skips(rows, hidden) ? rows.spans.filter(([lo, hi]) => lo <= range.r2 && hi >= range.r1) : [];
++        const spans = skippedSpans(rows, hidden)?.filter(([lo, hi]) => lo <= range.r2 && hi >= range.r1) ?? [];
+         if (!inColumns && !spans.length && !errors)
+             return ctx.aggregates.read(name, range, () => bounds(range), cell);
+         return ctx.aggregates.skipping(name, range, bounds(range), cell, { spans, nested: inColumns ? marks : undefined, errors });

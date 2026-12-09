@@ -1,3 +1,5 @@
+import { acceptedWorkbookEdits } from "./workbook-review.js";
+
 // The last acknowledged records are also the base for merging another tab's save.
 const groups = ["docs", "folders", "chats"];
 let records = { docs: new Map(), folders: new Map(), chats: new Map() };
@@ -61,6 +63,20 @@ export function packWorkspace(data) {
     packed[group] = data[group].map(item => {
       if (records[group].get(item.id) !== sent[group].get(item.id)) {
         modified = true;
+        const prior = records[group].get(item.id);
+        if (group === "docs" && item.workbook) {
+          const saved = prior && JSON.parse(prior);
+          if (saved?.workbook || !prior) {
+            const accepted = acceptedWorkbookEdits.get(item.workbook);
+            const base = saved && JSON.stringify(saved.workbook);
+            const source = accepted && (!prior || JSON.stringify(accepted.base) === base) ? accepted.edit.version :
+              prior && JSON.stringify(item.workbook) === base ? "saved" : undefined;
+            if (source) {
+              const { workbook, ...metadata } = item;
+              return { ...metadata, workbookSource: source };
+            }
+          }
+        }
         return item;
       }
       if (item.deferred) return item;

@@ -7,6 +7,7 @@ import { editSourceBody, textEditOperations } from "../../shared/online-file-edi
 import { changedSourceRanges, searchSource } from "./source-search.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
 import { applyWorkbookOperations, createWorkbook, workbookSheet } from "../../shared/workbook.mjs";
+import { workbookDeliveryChange } from "../../shared/workbook-review.mjs";
 import { describeWorkbookCells, querySheetCells, readWorkbook } from "./spreadsheet.mjs";
 import {
   describeCanvas,
@@ -51,9 +52,12 @@ function keepNetChange(change) {
   }
   if (change.html !== undefined && change.html === change.base.html) delete change.html;
   if (change.html === undefined) delete change.base.html;
-  if (change.workbook && JSON.stringify(change.workbook) === JSON.stringify(change.base.workbook)) {
+  if (change.workbook && (change.workbookEdit
+    ? change.workbookEdit.version === change.workbookEdit.baseVersion
+    : JSON.stringify(change.workbook) === JSON.stringify(change.base.workbook))) {
     delete change.workbook;
     delete change.base.workbook;
+    delete change.workbookEdit;
   }
   return Object.keys(change).length > 2; // id and base alone are not a change
 }
@@ -164,7 +168,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     }
     if (n.type === onlineFileTypes.spreadsheet) {
       if ([view, table, selection, table_offset, block_offset, offset, limit].some(v=>v!==undefined))
-        throw Error("独立表格按文件 ID 读取工作表清单，按 sheet 和 range 读取单元格。");
+        throw Error("独立工作簿的工作表清单用 read_online_file({id}) 读取，再用 {id,sheet,range} 读取单元格。view:'tables' 和 table 用于文档内表格。");
       return readWorkbook(n,sheet,range,contentVersion(JSON.stringify(n.workbook ?? createWorkbook())),maxChars);
     }
     if (sheet !== undefined) throw Error("sheet 参数仅用于独立表格文件");
@@ -415,9 +419,13 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     const updates = operations.map(op => op.op === "set_cells"
       ? {...op, cells:op.cells.map(({cell, ...content}) => ({...content, address:cell}))}
       : op);
-    const next = applyWorkbookOperations(book, updates, (snapshot, op) => querySheetCells(snapshot, op, reports));
+    const queryCells = new Map();
+    const next = applyWorkbookOperations(book, updates, (snapshot, op) => {
+      const cells = querySheetCells({ ...node, workbook: snapshot }, op, reports, target);
+      queryCells.set(op, cells);
+      return cells;
+    });
     const content = JSON.stringify(next);
-    checkOnlineFileSize(content);
     const last = operations.at(-1);
     const result = {
       id: node.id,
@@ -445,12 +453,30 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     }
     if (operations.some(item => item.op.endsWith("_sheet")))
       result.sheets = next.sheets.map(({ id, name }) => ({ id, name }));
-    if (original !== content) recordUpdate(node, { workbook: next });
+    if (original !== content) {
+      const update = { workbook: next };
+      // A new file starts from createWorkbook(). Keep a full snapshot only for older
+      // resumed drafts whose previous edits were not recorded as operations.
+      const newFile = entries.some(file => file.id === node.id);
+      if (node.workbookEdit || (!node.base?.workbook && (!newFile || original === JSON.stringify(createWorkbook())))) {
+        const batch = updates.flatMap(op => {
+          if (!queryCells.has(op)) return [op];
+          const cells = queryCells.get(op);
+          return [{ op: "add_sheet", name: op.name },
+            ...(cells.length ? [{ op: "set_cells", sheet: op.name, cells }] : [])];
+        });
+        update.workbookEdit = { baseVersion: node.workbookEdit?.baseVersion ?? baseVersion,
+          version: result.content_version, batches: [...(node.workbookEdit?.batches ?? []), batch] };
+      }
+      recordUpdate(node, update);
+    }
     return result;
   }
   return {
     get entries() { return entries; },
+    get deliveryFiles() { return entries.map(workbookDeliveryChange); },
     get changes() { return changes; },
+    get deliveryChanges() { return changes.map(workbookDeliveryChange); },
     target, readTarget, saveDrawing, read, list, create, editWorkbook, transaction,
     edit: args => applyEdit(args, preserveDocumentTables),
     saveDocumentHtml: (id, base_version, content) => applyEdit({id, base_version, content, replace_all:true}),

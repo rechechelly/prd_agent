@@ -7,7 +7,9 @@ import { forkSession } from "../agent/branches.mjs";
 import { removeTranscript } from "../agent/queue.mjs";
 import { chatStorageId, sessionStore } from "../agent/history.mjs";
 import { directoryExpansion } from "./directory-view.mjs";
-import { validateWorkbook } from "../../shared/workbook.mjs";
+import { createWorkbook, validateWorkbook } from "../../shared/workbook.mjs";
+import { replayWorkbookEdit } from "../../shared/workbook-review.mjs";
+import { pendingWorkbookEdit } from "./generation-log.mjs";
 
 export const filesOf = w => [...(w?.docs || []), ...(w?.folders || [])];
 let cached;
@@ -95,6 +97,21 @@ export function expandWorkspace(input, previous) {
     if (file.deferred) {
       if (!prior) fault("文件已变更，请刷新", 409);
       file = { ...prior, title: file.title, parent: file.parent, position: file.position };
+    } else if (file.type === "表格" && Object.hasOwn(file, "workbookSource")) {
+      const { workbookSource: source, ...metadata } = file;
+      if (file.workbook || ((source === "saved" || prior) && !prior?.workbook)) fault("找不到要保存的原工作簿", 409);
+      let workbook = prior?.workbook ?? createWorkbook();
+      if (source !== "saved") {
+        if (typeof source !== "string" || !/^[a-f0-9]{64}$/.test(source))
+          fault("工作簿建议版本无效");
+        const edit = prior?.externalReviews?.find(r => r.workbookEdit?.version === source)?.workbookEdit ??
+          pendingWorkbookEdit(file, source);
+        const digest = book => createHash("sha256").update(JSON.stringify(book)).digest("hex");
+        if (!edit || digest(workbook) !== edit.baseVersion) fault("工作簿版本已变化，无法采用此建议", 409);
+        workbook = replayWorkbookEdit(workbook, edit);
+        if (digest(workbook) !== source) fault("工作簿建议与保存版本不一致", 409);
+      }
+      file = { ...metadata, workbook };
     } else if (file.type === "表格") {
       try { validateWorkbook(file.workbook); }
       catch (error) { fault(error.message); }

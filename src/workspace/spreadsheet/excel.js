@@ -5,6 +5,7 @@ import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
 import { fromExcelFormula, toExcelFormula } from "../../../shared/excel-formula-syntax.mjs";
 import { numberFormat } from "./cell-format";
 import { excelFilterReader, restoreExcelFilters } from "./excel-filters";
+import { setExcelFilter, writeFilteredExcel } from "./excel-filter-export";
 
 const rgb = color => /^[\da-f]{8}$/i.test(color?.argb) ? "#" + color.argb.slice(2) : undefined;
 function asArgb(color) {
@@ -139,6 +140,7 @@ export async function readExcel(bytes) {
 const excelErrors = new Set(["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A"]);
 export async function writeExcel(book) {
   const excel = new ExcelJS.Workbook(), describe = workbookCellDetails(book);
+  const filters = new Map();
   excel.properties.date1904 = !!book.date1904;
   excel.calcProperties.fullCalcOnLoad = true;
   for (const sheet of book.sheets) {
@@ -147,7 +149,6 @@ export async function writeExcel(book) {
       target.views = [{state:"frozen",xSplit:sheet.freeze.columns,ySplit:sheet.freeze.rows}];
     for (const [col, width] of Object.entries(sheet.columnWidths || {})) target.getColumn(col).width = width;
     for (const [row, height] of Object.entries(sheet.rowHeights || {})) target.getRow(Number(row)).height = height;
-    for (const row of sheet.hiddenRows || []) target.getRow(row).hidden = true;
     for (const col of sheet.hiddenColumns || []) target.getColumn(col).hidden = true;
     for (const range of sheet.merges || []) target.mergeCells(range);
     for (const [address, cell] of Object.entries(sheet.cells)) {
@@ -163,6 +164,14 @@ export async function writeExcel(book) {
         native.value = cell.excelValue;
       else native.value = cell.value ?? null;
     }
+    for (const number of sheet.hiddenRows || []) {
+      const row = target.getRow(number);
+      row.hidden = true;
+      // ExcelJS omits empty rows unless they have an explicit height.
+      if (!row.cellCount && !row.height) row.height = target.properties.defaultRowHeight;
+    }
+    const criteria = setExcelFilter(target, sheet, !!book.date1904, describe);
+    if (criteria !== undefined) filters.set(target.id, criteria);
   }
-  return new Blob([await excel.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  return new Blob([await writeFilteredExcel(excel, filters)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }

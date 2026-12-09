@@ -24,6 +24,7 @@
   "name": "xuye-pm-workbench",
   "private": true,
   "scripts": {
+    "postinstall": "node patches/apply-xlcalc.mjs",
     "build": "node build.mjs",
     "test:completion": "npm run build && node --test tests/inline-completion.browser.mjs",
     "start": "node server/index.mjs"

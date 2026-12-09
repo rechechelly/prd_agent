@@ -7,8 +7,7 @@ export function fromExcelFormula(formula) {
   return /_xl(?:fn|pm|op)\./i.test(formula) ? fromFile(formula).formula : formula;
 }
 
-export function engineFormula(formula) {
-  const text = fromExcelFormula(formula);
+export function normalizeFormulaSeparators(text) {
   if (!text.includes(";")) return text;
   let depth = 0;
   return text.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|\[[^\]]*\]|[{};]/g, token => {
@@ -16,6 +15,10 @@ export function engineFormula(formula) {
     if (token === "}") depth--;
     return token === ";" && !depth ? "," : token;
   });
+}
+
+export function engineFormula(formula) {
+  return normalizeFormulaSeparators(fromExcelFormula(formula));
 }
 
 export function toExcelFormula(formula) {

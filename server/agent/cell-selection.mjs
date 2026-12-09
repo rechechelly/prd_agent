@@ -156,6 +156,7 @@ export function cellSelectionScope(ref, source) {
       function writable(grid) {
         return Array.from(grid.cells, ([address,cell]) => selected.has(cell.node) ? {address,...cell} : null).filter(Boolean);
       }
+      let applied = false;
       forEachTableOperation(operations, (op,i) => {
         let structuralEdit, references;
         if (isCellEdit(op)) {
@@ -164,10 +165,16 @@ export function cellSelectionScope(ref, source) {
           applyCells(writable(grid),op,reports[i],references);
         } else {
           structuralEdit = applyTableStructure(table,selected,op);
+          if (structuralEdit === false) {
+            reports[i].changed = 0;
+            return;
+          }
           references = tableEntries(tableGrid(table));
         }
+        applied = true;
         recalculateCells(references,new Set(),structuralEdit);
       });
+      if (!applied) return "表格无变化";
       const coordinates = gridPlaces(tableGrid(table),selected);
       const next = coordinates.map(cell => cell.address);
       const output = prefix + serializeOuter(table) + suffix;

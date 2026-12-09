@@ -85,8 +85,7 @@ function duplicatePlan(entries, sheet, geo, area, columns, header, value) {
 
 export function deduplicate(root, sheet, geo, source, value, apply) {
   const entries = collect(sheet);
-  const single = source.left === source.right && source.top === source.bottom;
-  const expanded = extend(entries, source, single);
+  const expanded = extend(entries, source, source.top === source.bottom);
   const columns = Array.from({ length: source.right - source.left + 1 }, (_, i) => source.left + i);
   const choices = [["当前选定区域", source]];
   if (rangeLabel(expanded) !== rangeLabel(source)) choices.unshift(["扩展选定区域", expanded]);

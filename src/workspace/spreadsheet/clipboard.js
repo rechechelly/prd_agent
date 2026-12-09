@@ -1,4 +1,5 @@
 import { address, ROWS, COLS } from "./geometry";
+import { paintCell } from "./cell-format";
 import { translateFormula, cellFromText } from "../../../shared/workbook.mjs";
 
 import { parseDelimited, quoteField } from "./delimited";
@@ -71,28 +72,6 @@ function documentTable(html) {
   return matrix.length ? matrix : undefined;
 }
 
-export function paintCell(el, style = {}) {
-  el.style.fontFamily = style.fontFamily || "";
-  el.style.fontSize = style.fontSize ? style.fontSize + "pt" : "";
-  el.style.alignContent = style.vertical === "top" ? "start" : style.vertical === "bottom" ? "end" : "";
-  el.style.verticalAlign = style.vertical || "";
-  el.style.whiteSpace = style.wrap ? "pre-wrap" : "";
-  el.style.overflowWrap = style.wrap ? "anywhere" : "";
-  el.style.paddingInlineStart = style.indent ? 7 + style.indent * 12 + "px" : "";
-  if (Number.isInteger(style.border)) {
-    for (const [i, side] of ["Top", "Right", "Bottom", "Left"].entries())
-      if (style.border & (1 << i)) el.style["border" + side] = "1px solid #454752";
-  }
-  el.style.fontWeight = style.bold ? "700" : "";
-  el.style.fontStyle = style.italic ? "italic" : "";
-  el.style.textDecoration = [style.underline && "underline", style.strike && "line-through"]
-    .filter(Boolean)
-    .join(" ");
-  el.style.color = style.color || "";
-  el.style.backgroundColor = style.background || "";
-  el.style.textAlign = style.align || "";
-}
-
 export function writeClipboard(data, sheet, rows, columns, display, value) {
   checkSize(rows.length, columns.length);
   const matrix = [],
@@ -107,7 +86,8 @@ export function writeClipboard(data, sheet, rows, columns, display, value) {
         cell = sheet.cells[key] || {},
         text = display(key);
       const td = tr.insertCell();
-      paintCell(td, cell.style);
+      const result = cell.formula ? value(sheet.id, key) : cell.value;
+      paintCell(td, cell.style, result);
       let inside = td;
       for (const [active, tag] of [
         [cell.style?.bold, "strong"],
@@ -123,7 +103,7 @@ export function writeClipboard(data, sheet, rows, columns, display, value) {
         row,
         col,
         ...(cell.style && { style: cell.style }),
-        ...(cell.formula ? { formula: cell.formula, result: value(sheet.id, key) } : { value: cell.value }),
+        ...(cell.formula ? { formula: cell.formula, result } : { value: cell.value }),
       };
       td.dataset.xuyeCell = JSON.stringify(copied);
       if (cell.formula) td.dataset.formula = cell.formula;

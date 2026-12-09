@@ -1,3 +1,4 @@
+import { cellAddress } from "../../shared/table-cells.mjs";
 import { defaultTreeAdapter as dom, parseFragment } from "parse5";
 import { calculateCell } from "../models/table-calculation.mjs";
 import { yearMonthFormatter } from "../models/table-dates.mjs";
@@ -181,16 +182,28 @@ export function updateCells(entries, op, report = {}, referenceEntries = entries
   const grid = {cells:Object.fromEntries(referenceEntries.map(e => [e.address, cellText(e.node)]))};
   if (op.op === "calculate_column") return calculateColumn(entries,op,grid,report);
   const fill = op.op === "fill_range";
+  const selected = new Map(entries.map(e => [e.address, e.node]));
+  const covered = new Set();
   if (fill) {
     const {top,bottom,left,right} = workbookRange(op.range);
-    if ((bottom-top+1)*(right-left+1) > entries.length) fault("填充范围超出了表格、选区或包含非锚点的合并格");
+    if (op.only_empty) {
+      for (const entry of referenceEntries) {
+        if ((entry.rowspan === 1 && entry.colspan === 1) || !selected.has(entry.address)) continue;
+        for (let r = Math.max(top, entry.row + 1); r <= Math.min(bottom, entry.row + entry.rowspan); r++)
+          for (let c = Math.max(left, entry.column + 1); c <= Math.min(right, entry.column + entry.colspan); c++) {
+            const key = cellAddress(r, c);
+            if (key !== entry.address) covered.add(key);
+          }
+      }
+    }
+    if ((bottom-top+1)*(right-left+1) > entries.length + covered.size) fault("填充范围超出了表格、选区或包含非锚点的合并格");
   }
   const changes = fill ? workbookRangeUpdates(op) : op.cells;
   if (!fill && (!Array.isArray(changes) || !changes.length)) fault("请提供要修改的单元格");
-  const selected = new Map(entries.map(e => [e.address, e.node]));
   const seen = new Set(), changed = new Set();
   for (const change of changes) {
     const cell = fill ? change.address : change?.cell;
+    if (covered.has(cell)) continue;
     const node = selected.get(cell);
     if (!node || seen.has(node)) fault("目标单元格未选中、超出表格、重复或不是合并格的左上角");
     seen.add(node);

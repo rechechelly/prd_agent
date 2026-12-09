@@ -1,3 +1,4 @@
+import { coveredCellAnchor, intersectingMerges, mergeSummary } from "../../shared/workbook-ranges.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { createWorkbook, workbookRange } from "../../shared/workbook.mjs";
 import { describeWorkbookCells } from "../workspace/spreadsheet.mjs";
@@ -34,15 +35,18 @@ export function workbookReferences(refs, doc) {
   const sampleSize = Math.floor(200 / rangeCount);
   return [...sheets].map(([sheet, ranges]) => {
     const seen = new Set(), cells = [];
+    const merges = new Set();
     let nextRead;
     for (const box of ranges.values()) {
+      for (const range of intersectingMerges(sheet, box)) merges.add(range);
       let remaining = Math.floor(12000 / rangeCount), taken = 0;
       sample: for (let row = box.top; row <= box.bottom; row++) {
         for (let col = box.left; col <= box.right; col++) {
           const address = cellAddress(row, col);
-          if (seen.has(address)) continue;
-          const cell = sheet.cells[address];
-          const entry = { address, ...describe(sheet.id, address),
+          const anchor = coveredCellAnchor(sheet, address) ?? address;
+          if (seen.has(anchor)) continue;
+          const cell = sheet.cells[anchor];
+          const entry = { address: anchor, ...describe(sheet.id, anchor),
             ...(cell?.style?.numberFormat && { number_format: cell.style.numberFormat }) };
           remaining -= JSON.stringify(entry).length;
           if (taken >= sampleSize || remaining < 0) {
@@ -52,14 +56,14 @@ export function workbookReferences(refs, doc) {
             nextRead ??= { id: doc.id, sheet: sheet.id, range: address === end ? address : address + ":" + end };
             break sample;
           }
-          seen.add(address);
+          seen.add(anchor);
           cells.push(entry);
           taken++;
         }
       }
     }
     return { kind: "sheet_range", id: doc.id, title: doc.title, sheet: sheet.id, sheet_name: sheet.name,
-      ranges: [...ranges.keys()], content_version: version, ...(book.date1904 && { date1904: true }), cells, truncated: !!nextRead,
+      ranges: [...ranges.keys()], ...mergeSummary([...merges]), content_version: version, ...(book.date1904 && { date1904: true }), cells, truncated: !!nextRead,
       ...(nextRead && { read_online_file: nextRead }) };
   });
 }

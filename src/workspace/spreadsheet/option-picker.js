@@ -79,5 +79,5 @@ export function optionPicker(parent, label, items, change, { command = false, in
     e.preventDefault();
     buttons[next].focus();
   };
-  return { get value() { return value; }, set value(next) { setValue(next); } };
+  return { trigger, get value() { return value; }, set value(next) { setValue(next); } };
 }

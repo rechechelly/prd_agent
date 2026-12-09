@@ -5,6 +5,7 @@ export const onlineFileTypes = Object.freeze({
   html: "交互 HTML",
   folder: "文件夹",
 });
+export const workspaceSaveBytes = 128 * 1024 * 1024;
 export const boardType = (type) => type === onlineFileTypes.canvas || type === "原型画布";
 export function storedDocumentType(type) {
   if (type === onlineFileTypes.spreadsheet) return type;

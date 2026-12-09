@@ -1,5 +1,5 @@
 import { optionPicker } from "./option-picker";
-import { control, sheetColors } from "./toolbar";
+import { control, sheetColors, syncMergeButton } from "./toolbar";
 import { placeTableToolbar, textMarks } from "../../editor/floating-toolbar";
 import { rangeLabel } from "./ranges";
 
@@ -14,6 +14,7 @@ export function selectionToolbar(root, actions) {
   const structure = document.createElement("span");
   structure.className = "ss-structure-tools";
   bar.append(structure);
+  const merge = control(structure, "合并单元格", actions.merge);
   const marks = [];
   for (const [key, label, symbol] of textMarks) {
     const mark = control(bar, label, () => actions.toggle(key), null, symbol);
@@ -26,12 +27,13 @@ export function selectionToolbar(root, actions) {
   optionPicker(bar, "粘贴", [["values", "粘贴为数值"], ["formulas", "粘贴为公式"]], actions.paste, {command: true});
   control(bar, "清空内容", actions.clear);
   if (actions.ask) control(bar, "问 Agent", actions.ask);
-  function refresh(style) {
+  function refresh(style, target) {
     if (bar.hidden) return;
     for (const mark of marks) mark.setAttribute("aria-pressed", !!style[mark.dataset.mark]);
     refreshColors(style);
+    if (structure.contains(merge)) syncMergeButton(merge, target);
   }
-  function show(axis, area, canMerge, canUnmerge, canRestore, hasHiddenRows) {
+  function show(axis, area, canRestore, hasHiddenRows) {
     structure.replaceChildren();
     bar.hidden = false;
     if (axis) {
@@ -57,9 +59,7 @@ export function selectionToolbar(root, actions) {
       control(structure, "隐藏" + unit, () => actions.visibility(false));
       control(structure, "取消隐藏" + unit, () => actions.visibility(true)).disabled = !canRestore;
       if (rows && hasHiddenRows) control(structure, "显示所有隐藏行", actions.revealAllRows);
-    } else {
-      control(structure, canUnmerge ? "取消合并" : "合并单元格", actions.merge, null, canUnmerge ? "拆分" : "合并").disabled = !(canMerge || canUnmerge);
-    }
+    } else structure.append(merge);
     bar.title = rangeLabel(area);
   }
   function position() {

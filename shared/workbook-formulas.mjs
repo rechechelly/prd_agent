@@ -1,84 +1,36 @@
 import { compute, errorText } from "xlcalc";
-import { engineFormula } from "./excel-formula-syntax.mjs";
-import { cellAddress, cellIndices } from "./table-cells.mjs";
+import { engineFormula, normalizeFormulaSeparators } from "./excel-formula-syntax.mjs";
+import { formulaTokens, renaming, rewriteFormula } from "../node_modules/xlcalc/dist/structure/rewrite.js";
+import { copyTransform, deleteSpan, insertSpan } from "../node_modules/xlcalc/dist/structure/transform.js";
+import { shiftTransform } from "../node_modules/xlcalc/dist/structure/shift.js";
+import { sheetKey } from "../node_modules/xlcalc/dist/syntax/print.js";
+import { cellIndices } from "./table-cells.mjs";
+import { applyRowVisibility } from "./workbook-formula-visibility.mjs";
+import { WORKBOOK_LIMITS } from "./workbook-limits.mjs";
 
-export const MAX_ROWS = 1048576,
-  MAX_COLS = 16384;
+export const { rows: MAX_ROWS, columns: MAX_COLS } = WORKBOOK_LIMITS;
 export function coordinate(address) {
   const { row, column } = cellIndices(String(address).replaceAll("$", "").toUpperCase());
   if (row >= MAX_ROWS || column >= MAX_COLS) throw RangeError("单元格超出工作表范围");
   return { row: row + 1, column: column + 1 };
 }
 
-// Keep text literals and quoted sheet names intact when moving a formula.
-const reference =
-  /(?:(?:'((?:[^']|'')+)'|([\p{L}_][\p{L}\p{N}_.]*))!)?(\$?)([A-Z]{1,3})(\$?)([1-9]\d*)(?![\p{L}\p{N}_.(])/iuy;
-const literal = /"(?:[^"]|"")*"/y;
-const rangeSeparator = /\s*:\s*/y;
-const qualifier = (name) =>
-  /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) ? name + "!" : "'" + name.replaceAll("'", "''") + "'!";
-const sameName = (left, right) => left?.toLowerCase() === right?.toLowerCase();
-const within = (r, c) => r > 0 && r <= MAX_ROWS && c > 0 && c <= MAX_COLS;
-function refAt(source, index) {
-  reference.lastIndex = index;
-  const m = reference.exec(source);
-  if (!m) return;
-  const label = m[4].toUpperCase(),
-    r = Number(m[6]),
-    c = cellIndices(label + "1").column + 1;
-  if (!within(r, c)) return;
-  return {
-    end: reference.lastIndex,
-    sheet: m[1]?.replaceAll("''", "'") ?? m[2],
-    row: r,
-    col: c,
-    lockRow: !!m[5],
-    lockCol: !!m[3],
-  };
-}
-function printRef(ref) {
-  if (!within(ref.row, ref.col)) return "#REF!";
-  return (
-    (ref.sheet ? qualifier(ref.sheet) : "") +
-    (ref.lockCol ? "$" : "") +
-    cellAddress(1, ref.col).slice(0, -1) +
-    (ref.lockRow ? "$" : "") +
-    ref.row
-  );
-}
-function rewrite(formula, adjust) {
-  let out = "",
-    i = 0;
-  while (i < formula.length) {
-    literal.lastIndex = i;
-    const text = literal.exec(formula);
-    if (text) {
-      out += text[0];
-      i = literal.lastIndex;
-      continue;
-    }
-    const ref = (i === 0 || !/[\p{L}\p{N}_.]/u.test(formula[i - 1])) && refAt(formula, i);
-    if (!ref) {
-      out += formula[i++];
-      continue;
-    }
-    rangeSeparator.lastIndex = ref.end;
-    const end = rangeSeparator.test(formula) && refAt(formula, rangeSeparator.lastIndex);
-    const part = formula.slice(i, end ? end.end : ref.end);
-    out += adjust(ref, end, part);
-    i = end ? end.end : ref.end;
+// The engine tokenizes without the leading "=". Normalizing separators preserves
+// token offsets, so the edits can be applied to the user's original spelling.
+function rewriteReferences(formula, owner, nextOwner, transform) {
+  const source = formula.slice(1);
+  const tokens = formulaTokens(normalizeFormulaSeparators(source), false);
+  if (!tokens) return formula;
+  const names = new Map();
+  for (const token of tokens) {
+    if (token.sheet) names.set(sheetKey(token.sheet), token.sheet);
   }
-  return out;
-}
-export function translateFormula(formula, rows, columns) {
-  const move = (r) =>
-    printRef({ ...r, row: r.row + (r.lockRow ? 0 : rows), col: r.col + (r.lockCol ? 0 : columns) });
-  return rewrite(formula, (a, b) => joinReferences(move(a), b && move(b)));
+  return "=" + rewriteFormula(source, owner, nextOwner, transform, names, tokens);
 }
 
-function joinReferences(first, last) {
-  if (first === "#REF!" || last === "#REF!") return "#REF!";
-  return last ? first + ":" + last : first;
+export function translateFormula(formula, rows, columns) {
+  if (!rows && !columns) return formula;
+  return rewriteReferences(formula, "", "", copyTransform(rows, columns));
 }
 
 // A structural delete shrinks an intersecting range; a deleted single reference becomes #REF!.
@@ -96,44 +48,40 @@ export function moveInterval(a, b, at, count, insert) {
   }
   return a <= b ? [first, last] : [last, first];
 }
-export function restructureFormula(formula, owner, target, op) {
-  return rewrite(formula, (a, b, original) => {
-    const first = sameName(a.sheet || owner, target);
-    const last = b && sameName(b.sheet || a.sheet || owner, target);
-    if (!first && !last) return original;
-    if (op.op === "rename_sheet") {
-      if (a.sheet && first) a.sheet = op.name;
-      if (b?.sheet && last) b.sheet = op.name;
-    } else if (op.op === "delete_sheet") return "#REF!";
-    else {
-      const dimension = op.op.endsWith("_rows") ? "row" : "col";
-      const move = (x, y) => moveInterval(x, y, op.at, op.count ?? 1, op.op.startsWith("insert_"));
-      if (first && last) {
-        const interval = move(a[dimension], b[dimension]);
-        if (!interval) return "#REF!";
-        [a[dimension], b[dimension]] = interval;
-      } else {
-        const changed = first ? a : b;
-        const interval = move(changed[dimension], changed[dimension]);
-        if (!interval) return "#REF!";
-        changed[dimension] = interval[0];
-      }
-    }
-    return joinReferences(printRef(a), b && printRef(b));
-  });
+export function restructureFormula(formula, owner, target, op, adjustSpan) {
+  const key = sheetKey(target);
+  if (op.op === "rename_sheet") {
+    const nextOwner = sheetKey(owner) === key ? op.name : owner;
+    return rewriteReferences(formula, owner, nextOwner, renaming(new Map([[key, op.name]])));
+  }
+  if (op.op === "delete_sheet") {
+    return rewriteReferences(formula, owner, owner, {
+      ref: ({ sheet }) => sheetKey(sheet) === key ? "gone" : undefined,
+      sheet: name => sheetKey(name) === key ? null : undefined,
+    });
+  }
+  const axis = op.op.endsWith("_rows") ? "r" : "c";
+  const adjust = adjustSpan ?? (op.op.startsWith("insert_") ? insertSpan : deleteSpan);
+  return rewriteReferences(formula, owner, owner, shiftTransform(target, axis, op.at - 1, op.count ?? 1, adjust));
 }
 
 class FormulaError extends Error {}
 
-const calcLimits = { formulas: 200000, cells: 100000, spill: 100000 };
+// SUMIFS materializes each criteria range. It must be able to read a full
+// worksheet column even though writing a large spilled array has a lower limit.
+const calcLimits = { formulas: WORKBOOK_LIMITS.cells, cells: MAX_ROWS, spill: 100000 };
 const excelError = /^#(?:DIV\/0!|N\/A|NAME\?|VALUE!|REF!|NUM!|NULL!|SPILL!|CALC!)$/;
 
 function formulaResults(book) {
+  let usesVisibility = false;
   const sheets = book.sheets.map(sheet => {
     const cells = Object.create(null);
-    for (const [key, cell] of Object.entries(sheet.cells)) {
-      if (cell.formula) cells[key] = { formula: engineFormula(cell.formula) };
-      else if (cell.excelError) cells[key] = { formula: excelError.test(cell.value) ? cell.value : "#VALUE!" };
+    for (const key of Object.keys(sheet.cells)) {
+      const cell = sheet.cells[key];
+      if (cell.formula) {
+        cells[key] = { formula: engineFormula(cell.formula) };
+        usesVisibility ||= /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(cells[key].formula);
+      } else if (cell.excelError) cells[key] = { formula: excelError.test(cell.value) ? cell.value : "#VALUE!" };
       else if (cell.value != null) cells[key] = { value: cell.value };
     }
     return { name: sheet.name, cells, ...(sheet.merges?.length && { merges: sheet.merges }) };
@@ -143,6 +91,12 @@ function formulaResults(book) {
   const now = new Date();
   const clock = { now: new Date(+now - now.getTimezoneOffset() * 60000).toISOString(), seed: Math.floor(Math.random() * 0x100000000) };
   const options = { execution: "closures", display: false, limits: calcLimits, clock };
+  if (usesVisibility) applyRowVisibility(book, sheets, () => computeProjection(input, options));
+  return computeProjection(input, options);
+}
+
+function computeProjection(input, options) {
+  const { sheets } = input;
   let results;
   // A limit aborts xlcalc's whole pass. Isolate individual oversized arrays in
   // this projection, with bounded retries for a workbook full of invalid arrays.

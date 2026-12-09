@@ -573,7 +573,7 @@ function header() {
         ? "描述要修改的页面样式或交互…"
         : "提问或描述想修改的内容…",
   );
-  const editableSheet = page === "sheetPage" && online && !doc?.externalReviews?.some(r => r.workbook && !r.resolved);
+  const editableSheet = page === "sheetPage" && online && !doc?.externalReviews?.some(r => (r.workbook || r.workbookEdit) && !r.resolved);
   const editableSource = page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden;
   renderFileToolbar(page, doc, { online, completion: isDoc || editableSheet || editableSource });
   $("assistantToggle").hidden =
@@ -1316,7 +1316,7 @@ function refreshChat(file, session) {
 }
 function hasProposal(file, session, messages = session.messages) {
   return [...messages.filter(m => (m.fileId || session?.sourceId) === file.id), ...(file.externalReviews || [])]
-    .some(m => (typeof m.proposed === "string" || m.canvasPatch || m.workbook) && !m.resolved);
+    .some(m => (typeof m.proposed === "string" || m.canvasPatch || m.workbook || m.workbookEdit) && !m.resolved);
 }
 function interrupt(pending) {
   if (pending.pausing || pending.ending) return;
@@ -1632,7 +1632,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       delete session.pausedQuestion;
       if (r.delivery) {
         await loadChangeTargets(r.delivery);
-        msg.written = msg.refs = archiveDelivery(owner, r.delivery).map(c => c.id);
+        msg.written = msg.refs = (await archiveDelivery(owner, r.delivery)).map(c => c.id);
       }
       finish();
       if (r.delivery) {
@@ -1711,8 +1711,8 @@ async function loadChangeTargets(output) {
   const index = directory();
   await Promise.all((output.changes || []).map(c => loadFile(index.entries.get(c.id)?.item)));
 }
-function archiveDelivery(owner, output, title = owner.title) {
-  const files = applyDelivery(docs, folders, owner, output, title, documentBody);
+async function archiveDelivery(owner, output, title = owner.title) {
+  const files = await applyDelivery(docs, folders, owner, output, title, documentBody);
   for (const file of files) reveal(file.parent);
   changed();
   return files;
@@ -1959,7 +1959,7 @@ async function setup() {
       if (!docs.includes(file) && !folders.includes(file))
         throw Error("源文档已移除");
       await loadChangeTargets(output);
-      archiveDelivery(file, output);
+      await archiveDelivery(file, output);
       await flush();
       tree();
       toast("已恢复到指定位置");

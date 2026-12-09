@@ -618,8 +618,8 @@ export async function runAgent(
       const state = createHash("sha256")
         .update(
           JSON.stringify([
-            workspace.entries,
-            workspace.changes,
+            workspace.deliveryFiles,
+            workspace.deliveryChanges,
             currentHtml,
             drawing.patch,
           ]),
@@ -720,8 +720,8 @@ export async function runAgent(
       answer,
       userEntry: submittedUserEntry(identity, requestId),
       ...(hasFiles() && {
-        workspaceFiles: workspace.entries,
-        workspaceChanges: workspace.changes,
+        workspaceFiles: workspace.deliveryFiles,
+        workspaceChanges: workspace.deliveryChanges,
       }),
       conversationId: root.id,
       answerEntry: receipt?.id ?? settled.answer,

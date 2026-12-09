@@ -1,41 +1,30 @@
-import { validateWorkbook } from "../../../shared/workbook.mjs";
-import { address } from "./geometry";
-import { checkSize, rangeLabel } from "./ranges";
+import { applyWorkbookOperations, validateWorkbook } from "../../../shared/workbook.mjs";
+import { rangeLabel } from "./ranges";
 
 export function replaceSheet(book, sheet, fields) {
   return validateWorkbook({ ...book, sheets: book.sheets.map((s) => (s === sheet ? { ...s, ...fields } : s)) });
 }
 
-export function mergeSelection(book, sheet, area, merges) {
-  const range = rangeLabel(area);
-  if (sheet.merges?.includes(range))
-    return replaceSheet(book, sheet, { merges: sheet.merges.filter((r) => r !== range) });
-  checkSize(area.bottom - area.top + 1, area.right - area.left + 1);
-  if (
-    merges.some(
-      (r) => r.top <= area.bottom && r.bottom >= area.top && r.left <= area.right && r.right >= area.left,
-    )
-  )
-    throw Error("请先取消与选区重叠的合并单元格");
-  const occupied = [];
-  for (let r = area.top; r <= area.bottom; r++)
-    for (let c = area.left; c <= area.right; c++) {
-      if (r === area.top && c === area.left) continue;
-      const key = address(r, c),
-        cell = sheet.cells[key];
-      if (cell && (cell.value != null || cell.formula)) occupied.push(key);
-    }
-  if (occupied.length && !window.confirm("合并后只保留左上角的内容。继续合并？")) return book;
-  let cells = sheet.cells;
-  if (occupied.length) {
-    cells = { ...cells };
-    for (const key of occupied) {
-      const { value, formula, excelError, excelValue, ...format } = cells[key];
-      if (Object.keys(format).length) cells[key] = format;
-      else delete cells[key];
-    }
+export function mergeTarget(areas, merges) {
+  if (areas.length !== 1 || areas[0].axis) return;
+  const [area] = areas;
+  const single = area.top === area.bottom && area.left === area.right;
+  const overlap = merges.find(m => m.top <= area.bottom && m.bottom >= area.top &&
+    m.left <= area.right && m.right >= area.left);
+  if (!overlap) return single ? undefined : { area, merged: false };
+  if (single || (overlap.top === area.top && overlap.bottom === area.bottom &&
+      overlap.left === area.left && overlap.right === area.right)) return { area: overlap, merged: true };
+}
+
+export function mergeSelection(book, sheet, { area, merged }) {
+  const op = { op: merged ? "unmerge_cells" : "merge_cells", sheet: sheet.id, range: rangeLabel(area) };
+  try {
+    return applyWorkbookOperations(book, [op]);
+  } catch (error) {
+    if (error.code !== "MERGE_OCCUPIED") throw error;
+    if (!window.confirm("合并后只保留左上角的内容。继续合并？")) return book;
+    return applyWorkbookOperations(book, [{ ...op, discard_covered: true }]);
   }
-  return replaceSheet(book, sheet, { cells, merges: [...(sheet.merges || []), range] });
 }
 
 // A header on either side of a hidden block can restore it, including at the sheet edge.
@@ -60,16 +49,16 @@ export function hiddenSelection(sheet, axis, area) {
   };
 }
 
-export function selectionBorder(mode, areas, row, column) {
+export function selectionBorder(mode, areas, row, column, current = 0) {
   if (mode === "all") return 15;
-  if (mode === "bottom") return 4;
   if (mode === "none") return 0;
-  let mask = 0;
+  let mask = current;
   for (const area of areas) {
     if (row < area.top || row > area.bottom || column < area.left || column > area.right) continue;
+    if (row === area.bottom) mask |= 4;
+    if (mode === "bottom") continue;
     if (row === area.top) mask |= 1;
     if (column === area.right) mask |= 2;
-    if (row === area.bottom) mask |= 4;
     if (column === area.left) mask |= 8;
   }
   return mask;

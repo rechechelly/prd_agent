@@ -3,7 +3,7 @@ import { onlineFileTypes } from "../../shared/workspace-files.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { defineOnlineTool, onlineBatchTool } from "./batch-tool.mjs";
 import { documentFormat } from "./document-format.mjs";
-import { tableLookup, workbookQueryFields } from "./spreadsheet.mjs";
+import { workbookQueryFields } from "./spreadsheet.mjs";
 
 const id = str({ pattern: "\\S", description: "在线文件 ID，单项必填" });
 const parentId = nullable(str({ pattern: "\\S" }), { description: "父节点 ID；根目录传 null" });
@@ -44,10 +44,9 @@ export function onlineFileTools(workspace, scope) {
       description: toolDescriptions.read_online_file,
       parameters: obj({ id, selection: opt(bool({ description: "仅补读本轮绑定的文件选区时传 true。" })),
         search: opt(str({ minLength: 1, maxLength: 256, description: "在文档正文或 HTML 源码中查找字面词（忽略大小写），返回精确原文、行号、偏移与上下文。同文件的多个词用 {id,list:[{search:词1},{search:词2}]}。offset 从指定 UTF-16 位置开始，limit 是最多命中数（默认 8，最多 32）。" })),
-        view:opt(oneOf(["tables"])), table:opt(str()), sheet:opt(str({description:"独立工作簿的工作表 id 或名称。"})), range:opt(str({description:"例如 B2:D8。"})),
+        view:opt(oneOf(["tables"], {description:"用于文档内表格和正文块清单。独立工作簿的工作表清单只传 id。"})), table:opt(str()), sheet:opt(str({description:"独立工作簿的工作表 id 或名称。"})), range:opt(str({description:"例如 B2:D8。"})),
         query: opt(obj({
           ...workbookQueryFields,
-          lookup: opt(tableLookup),
           top: opt(obj({
             metric: str({ minLength: 1, maxLength: 100, description: "metrics 中的 sum 或 count 指标名。" }),
             limit: int({ minimum: 1, maximum: 1000 }),

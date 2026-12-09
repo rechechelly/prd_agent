@@ -70,6 +70,7 @@
   white-space: nowrap;
 }
 .fileToolbar button:hover { background: #f3f2f7; color: #363545; }
+.fileToolbar #sheetDownloadMenu button { display: block; width: 100%; text-align: start; }
 .fileToolbar button:focus-visible { outline-offset: 1px; }
 .fileToolbar :is([aria-expanded="true"], [aria-pressed="true"]) {
   background: var(--tint);

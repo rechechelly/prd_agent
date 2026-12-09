@@ -3,6 +3,7 @@ import {
   applyWorkbookOperations,
   cellText,
   createWorkbook,
+  deleteFilteredRows,
   workbookValues,
 } from "../../../shared/workbook.mjs";
 import {
@@ -12,6 +13,7 @@ import {
   ROWS,
   COLS,
   selectionBounds,
+  sheetDimension,
   sheetGeometry,
   visibleIndex,
 } from "./geometry";
@@ -34,7 +36,7 @@ import { control, makeToolbar } from "./toolbar";
 import { sheetTabs } from "./sheet-tabs";
 import { formulaAssist } from "./formula-assist";
 import { selectionToolbar } from "./selection-toolbar";
-import { hiddenSelection, mergeSelection, replaceSheet, selectionBorder } from "./selection-edits";
+import { hiddenSelection, mergeSelection, mergeTarget, replaceSheet, selectionBorder } from "./selection-edits";
 import "./spreadsheet.css";
 
 
@@ -72,6 +74,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     secondary = [],
     value,
     geo,
+    selectedMerge,
     timer,
     stopped = false,
     axis,
@@ -114,8 +117,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     return { sheetId: sheet.id, sheetName: sheet.name, range: ranges.at(-1), ranges };
   }
   function calculate(reuse = false) {
-    if (!reuse) value = workbookValues(book);
-    geo = sheetGeometry(sheet, value, filterSettings(), display);
+    if (!reuse) {
+      const view = localFilters.size ? { ...book, sheets: book.sheets.map(s =>
+        localFilters.has(s.id) ? { ...s, ...localFilters.get(s.id) } : s) } : book;
+      value = workbookValues(view);
+    }
+    geo = sheetGeometry(sheet, value, filterSettings(), display, root);
     const row = geo.rank(a.row) == null ? geo.physical(0) : a.row;
     const end = geo.rank(b.row) == null ? row : b.row;
     secondary = secondary.filter((area) => geo.rank(area.top) != null && geo.rank(area.bottom) != null);
@@ -151,9 +158,10 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     if (stopped) return;
     const key = address(a.row, a.column),
       current = sheet.cells[key];
-    const proposals = completion?.cells;
+    const proposals = completion?.cells, ranges = areas();
+    selectedMerge = readOnly ? undefined : mergeTarget(ranges, geo.merges);
     grid.update(
-      { sheet, a, b, areas: areas(), geo, value, display, searchHits, searchHit, proposals, filters: filters(), uid },
+      { sheet, a, b, areas: ranges, geo, value, display, searchHits, searchHit, proposals, filters: filters(), uid },
       scrollTo,
     );
     if (document.activeElement !== posBox) posBox.value = selection().ranges.join(", ");
@@ -169,8 +177,8 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       revealSheetMark(formulaHighlight);
     }
     formula.classList.toggle("ss-proposed-formula", !!proposals?.has(key));
-    toolbar(current?.style || {}, !!geo.filterHeaderRow);
-    floating.refresh(current?.style || {});
+    toolbar(current?.style || {}, !!geo.filterHeaderRow, selectedMerge);
+    floating.refresh(current?.style || {}, selectedMerge);
     if (announce) {
       onSelection?.(selection());
       clearTimeout(statsTimer);
@@ -197,7 +205,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     completion?.schedule();
     redraw(scrollTo, true);
   }
-  function apply(next, remember = true) {
+  function apply(next, { remember = true, reuseValues = false } = {}) {
     if (readOnly || book === next) return;
     completion?.clear();
     if (remember) {
@@ -215,7 +223,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       axis = undefined;
     }
     sheet = retained || book.sheets[Math.min(index, book.sheets.length - 1)];
-    calculate();
+    calculate(reuseValues);
     renderTabs();
     redraw(null, true);
     search.refresh();
@@ -255,7 +263,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     const source = back ? undo : redo;
     if (!source.length) return;
     (back ? redo : undo).push(book);
-    apply(source.pop(), false);
+    apply(source.pop(), {remember: false});
   }
   function openFormat() {
     const key = address(a.row, a.column);
@@ -281,9 +289,13 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     const start = rows ? area.top : area.left,
       end = rows ? area.bottom : area.right;
     const deleting = op.startsWith("delete");
-    if (deleting && !window.confirm("删除选中的 " + (end - start + 1) + (rows ? " 行" : " 列") + "？")) return;
+    const visible = deleting && rows && geo.visible
+      ? geo.visible.filter(row => row >= start && row <= end) : null;
+    const selected = visible?.length ?? end - start + 1;
+    if (deleting && (!selected || !window.confirm("删除选中的 " + selected + (rows ? " 行" : " 列") + "？"))) return;
     floating.hide();
-    change({ op, at: side === "after" ? end + 2 : start + 1, count: count ?? end - start + 1 });
+    if (visible && selected < end - start + 1) attempt(() => apply(deleteFilteredRows(book, sheet, visible)));
+    else change({ op, at: side === "after" ? end + 2 : start + 1, count: count ?? selected });
     gridEl.focus({ preventScroll: true });
   }
   function edit(text) {
@@ -333,28 +345,34 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     e.stopPropagation();
     find(mode);
   }, true);
-  function merge(mode) {
-    if (axis || areas().length !== 1) return warn("合并或拆分时请选择一个连续的单元格区域");
-    const area = selectionBounds(a, b),
-      merged = sheet.merges?.includes(rangeLabel(area));
-    if ((mode === "split" && !merged) || (mode === "merge" && merged)) return;
-    if (!merged && area.top === area.bottom && area.left === area.right) return warn("请先选择多个单元格");
-    attempt(() => apply(mergeSelection(book, sheet, area, geo.merges)));
+  function merge() {
+    if (!selectedMerge) return;
+    attempt(() => apply(mergeSelection(book, sheet, selectedMerge)));
     floating.hide();
+    gridEl.focus({ preventScroll: true });
   }
-  function setFilters(header, rules) {
+  function setFilters(header, rules, range = filterSettings().filterRange) {
     const settings = { filterHeaderRow: header || undefined,
-      filterRange: header ? filterSettings().filterRange : undefined, filters: rules };
+      filterRange: header ? range : undefined, filters: rules };
     if (readOnly) {
       localFilters.set(sheet.id, settings);
-      calculate(true);
+      calculate();
       redraw(null, true);
       search.refresh();
     } else apply(replaceSheet(book, sheet, settings));
   }
   function toggleFilter() {
     cancelFilter?.();
-    setFilters(geo.filterHeaderRow ? 0 : Math.min(a.row, b.row) + 1, {});
+    if (geo.filterHeaderRow) return setFilters(0, {});
+    const ranges = areas();
+    if (ranges.length !== 1) return warn("筛选时请选择一个连续区域");
+    const [area] = ranges;
+    let range;
+    if (!area.axis && (area.top !== area.bottom || area.left !== area.right)) {
+      const bottom = area.top === area.bottom ? Math.max(area.top, geo.lastRow) : area.bottom;
+      range = rangeLabel({ ...area, bottom });
+    }
+    setFilters(area.top + 1, {}, range);
   }
   function showFilter(column) {
     cancelFilter?.();
@@ -500,7 +518,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       }),
     format: openFormat,
     structure,
-    merge: () => merge(),
+    merge,
     visibility(unhide) {
       const hidden = hiddenSelection(sheet, axis, selectionBounds(a, b));
       attempt(() => apply(replaceSheet(book, sheet, hidden.update(unhide))));
@@ -537,12 +555,10 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     floating.show(
       single ? axis : undefined,
       area,
-      single && !axis && (area.top !== area.bottom || area.left !== area.right),
-      single && sheet.merges?.includes(rangeLabel(area)),
       axis && hiddenSelection(sheet, axis, area).canRestore,
       Boolean(sheet.hiddenRows?.length),
     );
-    floating.refresh(sheet.cells[address(a.row, a.column)]?.style || {});
+    floating.refresh(sheet.cells[address(a.row, a.column)]?.style || {}, selectedMerge);
   }
   const assist = !readOnly && formulaAssist(root, formula, (refs) => grid.highlight(refs), positionMenu);
   const grid = createGrid(
@@ -556,6 +572,10 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       completionKey: (event) => completion?.keydown(event),
       selectAll: () => select({ row: 0, column: 0 }, { row: geo.lastRow, column: geo.lastCol }),
       axis: selectAxis,
+      resize(axis, index, pixels) {
+        const dimensions = sheetDimension(axis, index, pixels, sheet);
+        attempt(() => apply(replaceSheet(book, sheet, dimensions), {reuseValues: true}));
+      },
       hideTools: floating.hide,
       showTools,
       positionTools: positionMenus,
@@ -598,22 +618,23 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
           }),
         );
       },
-      indent(delta) {
-        attempt(() =>
-          set(
-            selectedChanges(geo, areas(), (r, c, key) => ({
-              style: { indent: limit((sheet.cells[key]?.style?.indent || 0) + delta, 0, 15) },
-            })),
-          ),
-        );
+      adjustStyle(field, delta) {
+        const font = field === "fontSize";
+        attempt(() => set(selectedChanges(geo, areas(), (_row, _column, key) => {
+          const current = sheet.cells[key]?.style?.[field] ?? (font ? 11 : 0);
+          const next = limit(current + delta, font ? 1 : 0, font ? 409 : 250);
+          return next === current ? null : { style: { [field]: next } };
+        })));
       },
       border(mode) {
         const ranges = areas();
         attempt(() =>
           set(
-            selectedChanges(geo, ranges, (row, column) => ({
-              style: { border: selectionBorder(mode, ranges, row, column) },
-            })),
+            selectedChanges(geo, ranges, (row, column, key) => {
+              const current = sheet.cells[key]?.style?.border ?? 0;
+              const border = selectionBorder(mode, ranges, row, column, current);
+              return border === current ? null : { style: { border } };
+            }),
           ),
         );
       },

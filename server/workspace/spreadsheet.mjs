@@ -3,7 +3,8 @@ import XLSX from "xlsx";
 import { workbookCellDetails } from "../../shared/workbook-formulas.mjs";
 import { formatCellValue } from "../../shared/workbook-format.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
-import { queryWorkbook } from "./workbook-query.mjs";
+import { coveredCellAnchor, intersectingMerges } from "../../shared/workbook-ranges.mjs";
+import { queryTable } from "./table-query.mjs";
 import {
   createWorkbook,
   workbookRange,
@@ -31,15 +32,18 @@ export const workbookFillSeries = union([
   obj({ start: num(), step: num(), axis: fillAxis }),
   obj({ values: arr(value, { minItems: 1, maxItems: 2000 }), axis: fillAxis }),
 ], { description: "等差数列用 start、step（可为负数或小数）；循环序列用 values，从范围左上角开始。" });
-export const tableLookup = obj({
+const tableLookup = obj({
   id: opt(str({minLength:1, description:"关联表所属在线文件 ID，省略时使用当前文件。"})),
   sheet: opt(sheet), table: opt(str({pattern:"^T[1-9]\\d*$"})),
   range: str({description:"关联表范围，首行是表头。"}),
   key: joinKey, foreign_key: joinKey,
 });
 export const workbookQueryFields = {
+  lookup: opt(tableLookup),
   where: opt(arr(condition, { maxItems: 16, description: "所有条件同时满足才纳入统计；日期值传 YYYY-MM-DD。" })),
-  group_by: opt(arr(obj({ column, period: opt(oneOf(["month", "quarter", "year"])) }), { maxItems: 4 })),
+  group_by: opt(arr(obj({ column, period: opt(oneOf(["month", "quarter", "year"])) }), {
+    maxItems: 4, description: "每个维度组合输出一行，按用户要求的汇总粒度选列。例如按地区汇总时只传地区列，商品编码在 lookup 中作关联键。",
+  })),
   metrics: arr(obj({
     name: metricName,
     column,
@@ -84,6 +88,11 @@ const entry = {
   style: opt(nullable(workbookCellStyle)),
 };
 export const workbookOperations = [
+  obj({ op: oneOf(["merge_cells"]), sheet,
+    range: str({description:"合并矩形区域，如 A1:D1，保留左上角内容。"}),
+    discard_covered: opt(bool({description:"明确同意丢弃其他格的已有内容时传 true；默认遇到已有值或公式会报告其坐标。"})),
+  }),
+  obj({ op: oneOf(["unmerge_cells"]), sheet, range: str({description:"传合并区内任一单格或包含完整合并区的矩形。"}) }),
   obj({
     op: oneOf(["set_cells"]),
     sheet,
@@ -110,17 +119,17 @@ export const workbookOperations = [
   obj({
     op: oneOf(["query_to_sheet"]), sheet,
     range: str({description:"源工作表中包含表头的范围。"}), query: obj(workbookQueryFields),
-    name: str({minLength:1,maxLength:31,description:"保存统计结果的新工作表名称。"}),
-    pivot_column: opt(str({pattern:"^[A-Za-z]{1,3}$",description:"宽表的列维度，例如 A 日期列生成各季度列。group_by 需含两个不同列，仅支持一个 sum 或 count 指标。缺少的组合留空；group 按各交叉格舍入后汇总，final 按源值汇总后舍入。"})),
+    name: str({minLength:1,maxLength:31,description:"当前工作簿尚未使用的表名。query_to_sheet 会在同一项操作中创建这张新工作表并写入汇总。"}),
+    pivot_column: opt({...column, description:"从 group_by 的两个维度中指定横向展开的列，例如 A 或 lookup.B。仅支持一个 sum 或 count 指标。缺少的组合留空；group 按各交叉格舍入后汇总，final 按源值汇总后舍入。"}),
   }),
   obj({ op: oneOf(["rename_sheet"]), sheet, name }),
   obj({ op: oneOf(["delete_sheet"]), sheet }),
 ];
 
-export function querySheetCells(book, op, reports) {
+export function querySheetCells(node, op, reports, resolve) {
   if (op.query?.top !== undefined)
     throw Error("前 N 名排名和占比请用 read_online_file 的 query.top。query_to_sheet 保存完整分组或交叉汇总。");
-  const result = queryWorkbook(book, op.sheet, op.range, op.query, op.pivot_column);
+  const result = queryTable(node, op, op.query, resolve, op.pivot_column);
   const groups = op.query.group_by?.length ?? 0;
   const total = result.footer ?? result.columns.map((label, index) =>
     index < groups ? (index === 0 ? "合计" : null) : result.totals[label]);
@@ -148,17 +157,25 @@ export function readWorkbook(node, sheet, range, version, maxChars) {
   if ((box.bottom - box.top + 1) * (box.right - box.left + 1) > 2000)
     throw Error("一次最多读取 2000 个格，请缩小 range");
   const describe = describeWorkbookCells(book), cells = [];
-  let size = 0;
+  const merges = intersectingMerges(tab, box);
+  const anchors = new Set(merges.map(range => range.split(":")[0]));
+  let size = JSON.stringify(merges).length;
+  function add(address) {
+    const cell = tab.cells[address];
+    const entry = { address, ...describe(tab.id, address), ...(cell?.style && { style: cell.style }) };
+    size += JSON.stringify(entry).length;
+    if (size > maxChars) throw Error("单元格内容超出读取预算，请缩小 range");
+    cells.push(entry);
+  }
   for (let row = box.top; row <= box.bottom; row++) {
     for (let col = box.left; col <= box.right; col++) {
-      const address = cellAddress(row, col),
-        cell = tab.cells[address];
-      if (!cell && (box.top !== box.bottom || box.left !== box.right)) continue;
-      const entry = { address, ...describe(tab.id, address), ...(cell?.style && { style: cell.style }) };
-      size += JSON.stringify(entry).length;
-      if (size > maxChars) throw Error("单元格内容超出读取预算，请缩小 range");
-      cells.push(entry);
+      const address = cellAddress(row, col);
+      if (coveredCellAnchor(tab, address)) continue;
+      const isAnchor = anchors.delete(address);
+      if (isAnchor || tab.cells[address] || (!merges.length && box.top === box.bottom && box.left === box.right))
+        add(address);
     }
   }
-  return { ...meta, sheet: tab.id, name: tab.name, range: range ?? "A1:J15", cells };
+  for (const address of anchors) add(address);
+  return { ...meta, sheet: tab.id, name: tab.name, range: range ?? "A1:J15", merges, cells };
 }

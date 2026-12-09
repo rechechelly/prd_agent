@@ -15,6 +15,14 @@ export function control(parent, label, fn, symbol, text = label) {
   return button;
 }
 
+export function syncMergeButton(button, target) {
+  const merged = target?.merged === true;
+  const label = merged ? "取消合并" : "合并单元格";
+  button.textContent = button.title = button.ariaLabel = label;
+  button.setAttribute("aria-pressed", String(merged));
+  button.disabled = !target;
+}
+
 function group(parent, name, cls) {
   const el = document.createElement("div");
   el.className = cls;
@@ -47,6 +55,7 @@ const sizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 48, 72];
 const fonts = ["宋体", "微软雅黑", "等线", "黑体", "Arial", "Calibri", "Times New Roman", "Courier New"];
 export function makeToolbar(el, actions, readOnly) {
   const refresh = [];
+  let merge;
   if (!readOnly) {
     const text = group(el, "字体设置", "ss-group ss-stack"),
       face = row(text),
@@ -70,7 +79,7 @@ export function makeToolbar(el, actions, readOnly) {
       control(
         face,
         label,
-        () => actions.style({ fontSize: Math.min(409, Math.max(1, Number(size.value) + sign)) }),
+        () => actions.adjustStyle("fontSize", sign),
         null,
         sign === 1 ? "A⁺" : "A⁻",
       );
@@ -127,28 +136,18 @@ export function makeToolbar(el, actions, readOnly) {
           b.setAttribute("aria-pressed", (style[key] || (key === "vertical" ? "middle" : "")) === value),
         );
       }
-    control(vertical, "减少缩进", () => actions.indent(-1), "outdent");
-    control(vertical, "增加缩进", () => actions.indent(1), "indent");
+    control(vertical, "减少缩进", () => actions.adjustStyle("indent", -1), "outdent");
+    control(vertical, "增加缩进", () => actions.adjustStyle("indent", 1), "indent");
     const wrap = control(horizontal, "自动换行", () => actions.toggle("wrap"), "wrap");
     refresh.push((style) => wrap.setAttribute("aria-pressed", !!style.wrap));
-    optionPicker(
-      horizontal,
-      "合并",
-      [
-        ["merge", "合并单元格"],
-        ["split", "取消合并"],
-      ],
-      actions.merge,
-      {command: true},
-    );
+    merge = control(horizontal, "合并单元格", actions.merge);
+    merge.className = "ss-merge";
   }
   const data = group(el, "数据工具", "ss-group ss-data-tools");
   function command(title, glyph, items, fn) {
-    const label = document.createElement("div");
-    label.className = "ss-ribbon-command";
-    label.innerHTML = icon(glyph);
-    data.append(label);
-    optionPicker(label, title, items, fn, {command: true});
+    const { trigger } = optionPicker(data, title, items, fn, {command: true});
+    trigger.classList.add("ss-ribbon-command");
+    trigger.insertAdjacentHTML("afterbegin", icon(glyph));
   }
   function button(title, glyph, fn) {
     const b = control(data, title, fn, glyph);
@@ -173,8 +172,9 @@ export function makeToolbar(el, actions, readOnly) {
       actions.freeze,
     );
   if (!readOnly) button("删除重复项", "dedup", actions.deduplicate);
-  return (style, filtered) => {
+  return (style, filtered, target) => {
     for (const sync of refresh) sync(style);
     filter.setAttribute("aria-pressed", String(filtered));
+    if (merge) syncMergeButton(merge, target);
   };
 }

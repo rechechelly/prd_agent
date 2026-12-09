@@ -1,4 +1,5 @@
 import { defaultTreeAdapter as dom, html } from "parse5";
+import { cellIndices } from "../../shared/table-cells.mjs";
 import { buildTableGrid, maxTableSlots } from "../../shared/table-grid.mjs";
 
 export const isTableCell = node => node.tagName === "td" || node.tagName === "th";
@@ -32,6 +33,15 @@ export function tableGrid(table) {
   return buildTableGrid(tableRows(table), row => row.childNodes.filter(isTableCell), (cell, remaining) => ({
     colspan: span(cell, "colspan"), rowspan: span(cell, "rowspan", remaining),
   }));
+}
+
+export function documentTableRange(grid, range) {
+  const endpoints = String(range).split(":");
+  if (endpoints.length > 2) throw Error("请指定单个矩形范围");
+  const start = cellIndices(endpoints[0]), end = cellIndices(endpoints.at(-1));
+  if (start.row > end.row || start.column > end.column || end.row >= grid.height || end.column >= grid.width)
+    throw Error("范围超出所选表格或起止坐标颠倒");
+  return {top:start.row, left:start.column, bottom:end.row + 1, right:end.column + 1};
 }
 
 const widthAttrs = ["colwidth", "data-colwidth"];
@@ -78,7 +88,7 @@ function updateColgroups(table, at, count, adding, sample) {
 
 // A merged cell occupies the same node in every covered slot. After a band moves,
 // place its original node at the surviving top-left slot, keeping rich content intact.
-function materialize(grid, selected, sourceColumns) {
+function materialize(grid, selected, sourceColumns, resize = false) {
   const {matrix, rows, byNode} = grid;
   const bounds = new Map(), anchors = rows.map(() => []);
   matrix.forEach((line, r) => line.forEach((node, c) => {
@@ -107,7 +117,7 @@ function materialize(grid, selected, sourceColumns) {
       }
       putSpan(node, "colspan", right - left);
     }
-    if (old && (bottom - top !== old.rowspan || attr(node, "rowspan")?.value === "0"))
+    if (old && (bottom - top !== old.rowspan || (resize && attr(node, "rowspan")?.value === "0")))
       putSpan(node, "rowspan", bottom - top);
   }
   anchors.forEach((nodes, r) => {
@@ -155,102 +165,169 @@ function addColumns(grid, selected, at, count, sample) {
   }
 }
 
-export function applyTableStructure(table, selected, op) {
+function selectionAnchor(grid, selected, address) {
+  const entry = grid.cells.get(address);
+  if (!entry || !selected.has(entry.node)) throw Error("请使用当前选区中的单元格坐标，合并格使用左上角坐标");
+  return entry;
+}
+
+function mergeBounds(grid, selected, op) {
+  if (op.op === "split_cell" && Object.keys(op).some(k => !["op","cell"].includes(k)))
+    throw Error("split_cell 仅接受 cell");
+  if (op.range !== undefined) return documentTableRange(grid, op.range);
+  const start = selectionAnchor(grid, selected, op.cell);
+  const end = op.op === "merge_cells" ? grid.cells.get(op.end) : start;
+  if (!end || end.row < start.row || end.column < start.column)
+    throw Error("合并范围请用左上格 cell 和右下格 end 指定");
+  return {top:start.row, left:start.column, bottom:end.row + end.rowspan, right:end.column + end.colspan};
+}
+
+// Imported cells can contain loose text or inline markup. Give each run its own
+// paragraph so serializing adjacent cells does not concatenate their values.
+const blockContent = /^(?:address|article|aside|blockquote|details|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|section|table|ul)$/;
+function groupInlineContent(cell) {
+  let paragraph;
+  for (const child of [...cell.childNodes]) {
+    if (blockContent.test(child.tagName)) {
+      paragraph = undefined;
+    } else if (paragraph || child.tagName || child.value?.trim()) {
+      if (!paragraph) {
+        paragraph = element("p");
+        dom.insertBefore(cell, paragraph, child);
+      }
+      dom.detachNode(child);
+      dom.appendChild(paragraph, child);
+    }
+  }
+}
+
+function mergeContents(anchor, cells) {
+  // Plain empty paragraphs can be omitted when moving a single typed value or formula.
+  // Other elements (including images, breaks and nested tables) carry rich content.
+  function hasContent(node) {
+    if (node.nodeName === "#text") return !!node.value.trim();
+    return node.tagName !== "p" || node.attrs.length || node.childNodes.some(hasContent);
+  }
+  const occupied = cells.filter(({node}) => node.childNodes.some(hasContent) || attr(node,"data-formula"));
+  if (occupied.length > 1) for (const {node} of occupied) groupInlineContent(node);
+  const metadata = (occupied.length === 1 ? occupied[0].node.attrs : [])
+    .filter(a => a.name === "data-formula" || a.name === "data-cell-type");
+  anchor.attrs = anchor.attrs.filter(a => a.name !== "data-formula" && a.name !== "data-cell-type").concat(metadata);
+  if (metadata.length && occupied[0].node !== anchor) anchor.childNodes = [];
+  for (const {node} of cells) {
+    if (node === anchor || (metadata.length && node !== occupied[0].node)) continue;
+    for (const child of [...node.childNodes]) {
+      dom.detachNode(child);
+      dom.appendChild(anchor, child);
+    }
+  }
+}
+
+function splitCell(matrix, selected, entry) {
+  const {row,column,rowspan,colspan} = entry;
+  for (let r = row; r < row + rowspan; r++) {
+    for (let c = column; c < column + colspan; c++) {
+      if (r === row && c === column) continue;
+      const cell = blankCell(entry, c);
+      matrix[r][c] = cell;
+      selected.add(cell);
+    }
+  }
+}
+
+function changeMerges(grid, selected, op, changed, columns) {
+  const {top,left,bottom,right} = mergeBounds(grid, selected, op);
+  const merging = op.op === "merge_cells", single = bottom === top + 1 && right === left + 1;
+  if (merging && grid.rows[top].parentNode !== grid.rows[bottom - 1].parentNode)
+    throw Error("合并单元格不能跨越表头、表体或表尾分区");
+  const touched = new Set();
+  for (let r = top; r < bottom; r++) {
+    for (let c = left; c < right; c++) {
+      const cell = grid.byNode.get(grid.matrix[r][c]);
+      if (!selected.has(cell.node)) throw Error("请选中操作范围中的所有单元格");
+      if ((merging || !single) && (cell.row < top || cell.column < left ||
+          cell.row + cell.rowspan > bottom || cell.column + cell.colspan > right))
+        throw Error("请选中完整的矩形范围，包含其中的所有合并格");
+      touched.add(cell);
+    }
+  }
+  if (!merging) {
+    const merged = [...touched].filter(cell => cell.rowspan > 1 || cell.colspan > 1);
+    if (!merged.length && op.op === "unmerge_cells") return false;
+    if (!merged.length) throw Error("该范围未合并。要将内容拆成两列，先用 insert_columns 插列，再用 set_cells 分别填写");
+    for (const cell of merged) splitCell(grid.matrix, selected, cell);
+    materialize(grid, selected, columns);
+    return;
+  }
+  if (touched.size === 1 && !single && op.range) return false;
+  if (touched.size < 2) throw Error("合并至少需要两个单元格");
+  const anchor = grid.matrix[top][left];
+  const widths = widthAttrs.map(name => {
+    const values = grid.matrix[top].slice(left, right).map((node, i) =>
+      attr(node, name)?.value.split(",")[left + i - grid.byNode.get(node).column]);
+    return {name, values};
+  });
+  mergeContents(anchor, [...touched]);
+  changed?.add(anchor);
+  for (let r = top; r < bottom; r++) grid.matrix[r].fill(anchor, left, right);
+  materialize(grid, selected, columns);
+  // A merge spans the original column widths, including widths taken from removed cells.
+  for (const {name, values} of widths) {
+    if (!values.some(Boolean)) continue;
+    const value = values.map(v => v || "0").join(","), a = attr(anchor, name);
+    if (a) a.value = value;
+    else anchor.attrs.push({name, value});
+  }
+}
+
+export function applyTableStructure(table, selected, op, changed) {
   const grid = tableGrid(table);
   const {width, height, matrix} = grid;
   if (matrix.some(line => line.length !== width || line.includes(undefined)))
     throw Error("目标表格存在缺口，请先补齐表格再调整结构");
-  const entry = grid.cells.get(op.cell);
-  if (!entry || !selected.has(entry.node)) throw Error("请使用当前选区中的单元格坐标，合并格使用左上角坐标");
   const columns = Array.from({length:width}, (_, i) => i);
+  if (["merge_cells","unmerge_cells","split_cell"].includes(op.op)) {
+    return changeMerges(grid, selected, op, changed, columns);
+  }
+  const entry = selectionAnchor(grid, selected, op.cell);
   const {row, column, rowspan, colspan} = entry;
-  let structuralEdit;
-  if (op.op === "merge_cells") {
-    const end = grid.cells.get(op.end);
-    if (!end || end.row < row || end.column < column)
-      throw Error("合并范围请用左上格 cell 和右下格 end 指定");
-    const bottom = end.row + end.rowspan, right = end.column + end.colspan;
-    if (grid.rows[row].parentNode !== grid.rows[bottom - 1].parentNode)
-      throw Error("合并单元格不能跨越表头、表体或表尾分区");
-    const merged = new Set();
-    for (let r = row; r < bottom; r++) {
-      for (let c = column; c < right; c++) {
-        const node = matrix[r][c], cell = grid.byNode.get(node);
-        if (!selected.has(node) || cell.row < row || cell.column < column ||
-            cell.row + cell.rowspan > bottom || cell.column + cell.colspan > right)
-          throw Error("请选中完整的矩形范围，包含其中的所有合并格");
-        merged.add(node);
-        matrix[r][c] = entry.node;
-      }
-    }
-    if (merged.size < 2) throw Error("合并至少需要两个单元格");
-    // Retain typed/formula semantics when a single occupied cell survives the merge.
-    const occupied = [...merged].filter(node => node.childNodes.some(function content(child) {
-      return child.tagName === "img" || child.tagName === "table" || child.value?.trim() || child.childNodes?.some(content);
-    }) || attr(node,"data-formula"));
-    const metadata = (occupied.length === 1 ? occupied[0].attrs : [])
-      .filter(a => a.name === "data-formula" || a.name === "data-cell-type");
-    entry.node.attrs = entry.node.attrs.filter(a => a.name !== "data-formula" && a.name !== "data-cell-type").concat(metadata);
-    if (metadata.length && occupied[0] !== entry.node) entry.node.childNodes = [];
-    for (const node of merged) {
-      if (node === entry.node) continue;
-      if (metadata.length && node !== occupied[0]) continue;
-      for (const child of [...node.childNodes]) {
-        dom.detachNode(child);
-        dom.appendChild(entry.node, child);
-      }
-    }
-  } else if (op.op === "split_cell") {
-    if (Object.keys(op).some(k => !["op","cell"].includes(k))) throw Error("split_cell 仅接受 cell");
-    if (rowspan === 1 && colspan === 1)
-      throw Error("该格未合并。要将内容拆成两列，先用 insert_columns 插列，再用 set_cells 分别填写");
-    for (let r = row; r < row + rowspan; r++) {
-      for (let c = column; c < column + colspan; c++) {
-        if (r === row && c === column) continue;
-        const cell = blankCell(entry, c);
-        matrix[r][c] = cell;
-        selected.add(cell);
-      }
+  const rows = op.op === "insert_rows" || op.op === "delete_rows";
+  const adding = op.op === "insert_rows" || op.op === "insert_columns";
+  if (!rows && !adding && op.op !== "delete_columns") throw Error("未知表格结构操作");
+  if (Object.keys(op).some(k => !["op","cell","count"].includes(k) && !(adding && k === "side")))
+    throw Error("行列操作接受 cell、count，插入时还须指定 side 为 before 或 after");
+  const count = op.count ?? 1;
+  if (!Number.isSafeInteger(count) || count < 1) throw Error("count 须为正整数");
+  const start = rows ? row : column, size = rows ? height : width;
+  const at = adding && op.side === "after" ? start + (rows ? rowspan : colspan) : start;
+  const structuralEdit = {op:op.op,at:at + 1,count};
+  if (adding) {
+    if (!["before","after"].includes(op.side)) throw Error("插入位置 side 须为 before 或 after");
+    if ((size + count) * (rows ? width : height) > maxTableSlots || count > 10000)
+      throw Error("此次插入后表格过大，请减少 count");
+    const sample = op.side === "before" ? at : at - 1;
+    if (rows) addRows(grid, selected, entry.node.parentNode.parentNode, at, count, sample);
+    else {
+      updateColgroups(table, at, count, true, sample);
+      addColumns(grid, selected, at, count, sample);
+      columns.splice(at, 0, ...Array(count).fill(sample));
     }
   } else {
-    const rows = op.op === "insert_rows" || op.op === "delete_rows";
-    const adding = op.op === "insert_rows" || op.op === "insert_columns";
-    if (!rows && !adding && op.op !== "delete_columns") throw Error("未知表格结构操作");
-    if (Object.keys(op).some(k => !["op","cell","count"].includes(k) && !(adding && k === "side")))
-      throw Error("行列操作接受 cell、count，插入时还须指定 side 为 before 或 after");
-    const count = op.count ?? 1;
-    if (!Number.isSafeInteger(count) || count < 1) throw Error("count 须为正整数");
-    const start = rows ? row : column, size = rows ? height : width;
-    const at = adding && op.side === "after" ? start + (rows ? rowspan : colspan) : start;
-    structuralEdit = {op:op.op,at:at + 1,count};
-    if (adding) {
-      if (!["before","after"].includes(op.side)) throw Error("插入位置 side 须为 before 或 after");
-      if ((size + count) * (rows ? width : height) > maxTableSlots || count > 10000)
-        throw Error("此次插入后表格过大，请减少 count");
-      const sample = op.side === "before" ? at : at - 1;
-      if (rows) addRows(grid, selected, entry.node.parentNode.parentNode, at, count, sample);
-      else {
-        updateColgroups(table, at, count, true, sample);
-        addColumns(grid, selected, at, count, sample);
-        columns.splice(at, 0, ...Array(count).fill(sample));
-      }
+    if (start + count > size) throw Error("待删除的行或列超出表格范围");
+    if (count === size) throw Error("必须保留至少一行和一列，无法用行列操作删除整张表");
+    for (let i = start; i < start + count; i++) {
+      const selectedBand = rows ? matrix[i].some(node => selected.has(node)) : matrix.some(line => selected.has(line[i]));
+      if (!selectedBand) throw Error("每条待删除的行或列均须与选区相交，请缩小 count 或重新选中该范围");
+    }
+    if (rows) {
+      grid.rows.splice(start, count).forEach(dom.detachNode);
+      matrix.splice(start, count);
     } else {
-      if (start + count > size) throw Error("待删除的行或列超出表格范围");
-      if (count === size) throw Error("必须保留至少一行和一列，无法用行列操作删除整张表");
-      for (let i = start; i < start + count; i++) {
-        const selectedBand = rows ? matrix[i].some(node => selected.has(node)) : matrix.some(line => selected.has(line[i]));
-        if (!selectedBand) throw Error("每条待删除的行或列均须与选区相交，请缩小 count 或重新选中该范围");
-      }
-      if (rows) {
-        grid.rows.splice(start, count).forEach(dom.detachNode);
-        matrix.splice(start, count);
-      } else {
-        updateColgroups(table, start, count, false);
-        for (const line of matrix) line.splice(start, count);
-        columns.splice(start, count);
-      }
+      updateColgroups(table, start, count, false);
+      for (const line of matrix) line.splice(start, count);
+      columns.splice(start, count);
     }
   }
-  materialize(grid, selected, columns);
+  materialize(grid, selected, columns, true);
   return structuralEdit;
 }

@@ -23,8 +23,11 @@ export function axisOperations(axes, insertFields = {}) {
   ];
 }
 export function structureOperations(insertFields = {}) {
+  const range = str({pattern:"^[A-Z]{1,4}[1-9]\\d*(?::[A-Z]{1,4}[1-9]\\d*)?$",
+    description:"文档表格的逻辑坐标。合并传完整矩形（如 A1:B2）；取消合并可传合并区域内任一坐标（如 B2）或完整矩形。"});
   return [
     ...axisOperations(["rows","columns"], insertFields),
+    obj({op:oneOf(["merge_cells","unmerge_cells"]), table, range}),
     obj({op:oneOf(["merge_cells"]), table, cell, end:cell}),
     obj({op:oneOf(["split_cell"]), table, cell}),
     obj({op:oneOf(["delete_table"]), table}),

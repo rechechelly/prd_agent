@@ -42,9 +42,12 @@
                     <button type="button" id="renderMode" title="渲染模式"><i data-ico="image"></i><span class="fileToolLabel">渲染模式</span></button>
                     <button type="button" id="sourceMode" title="Raw Text"><i data-ico="code"></i><span class="fileToolLabel">Raw Text</span></button>
                   </div>
-                  <div id="sheetTools" class="fileToolGroup" role="group" aria-label="表格导出" hidden>
-                    <button type="button" id="exportWorkbook" aria-label="导出 Excel 工作簿" title="导出 Excel 工作簿"><i data-ico="download"></i><span>Excel</span></button>
-                    <button type="button" id="exportWorksheet" aria-label="导出当前工作表为 CSV" title="导出当前工作表为 CSV"><i data-ico="download"></i><span>CSV</span></button>
+                  <div id="sheetTools" class="fileToolGroup" role="group" aria-label="表格下载" hidden>
+                    <button type="button" id="exportWorkbook" aria-label="下载工作簿" title="下载工作簿" aria-haspopup="dialog" aria-controls="sheetDownloadMenu"><i data-ico="download"></i><span>下载</span><i data-ico="down"></i></button>
+                    <div id="sheetDownloadMenu" class="ss-options" popover="auto" role="dialog" aria-label="选择下载格式">
+                      <button type="button" value="xlsx">Excel 工作簿 (.xlsx)</button>
+                      <button type="button" value="csv">CSV (.csv)</button>
+                    </div>
                   </div>
                   <div id="canvasTools" class="fileToolGroup" role="group" aria-label="画布操作" hidden>
                     <button type="button" id="icons" title="图标库"><i data-ico="board"></i><span class="fileToolLabel">图标库</span></button>

@@ -1,4 +1,4 @@
-import { arr, bool, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { imageIdPattern } from "../attachments/image-source.mjs";
@@ -34,6 +34,24 @@ const create = createTableOperation({
   side:opt(oneOf(["before","after"])),
 });
 
+// The two file types share operation names. Diagnose a rejected item against its
+// own file type so a worksheet call never receives a document-only parameter hint.
+const worksheetValidators = new Map();
+function worksheetErrors(args, errors) {
+  const match = /^\/operations\/(\d+)(?:\/|$)/.exec(errors[0]?.path ?? "");
+  const op = match && args?.operations?.[match[1]];
+  if (!op || typeof op.sheet !== "string" || op.table !== undefined) return;
+  let validator = worksheetValidators.get(op.op);
+  if (!validator) {
+    const shape = workbookOperations.find(schema => schema.properties.op.enum.includes(op.op));
+    if (!shape) return;
+    validator = compile(shape);
+    worksheetValidators.set(op.op, validator);
+  }
+  if (validator.check(op)) return;
+  return validator.errors(op).map(error => ({ ...error, path: "/operations/" + match[1] + error.path }));
+}
+
 export function onlineTableTool(workspace, scope) {
   return defineOnlineTool({
     name:"edit_online_table",
@@ -44,7 +62,8 @@ export function onlineTableTool(workspace, scope) {
       operations:arr(union(scope ? documentOperations : [...documentOperations,create,...workbookOperations]), {minItems:1,maxItems:100}),
     }),
     strict:true,
-    addressHint:"传 id、base_version 和 operations；文档用 table，工作簿用 sheet。set_cells 的每格传 cell 和 value 或 formula；同规律填充用 fill_range。",
+    refineErrors:scope ? undefined : worksheetErrors,
+    addressHint:"传 id、base_version 和 operations；文档用 table，工作簿用 sheet。set_cells 的每格传 cell 和 value 或 formula；同规律填充用 fill_range。合并或取消合并传 range（如 A1:B2）。",
     execute: args => editTable(workspace, scope, args),
   });
 }

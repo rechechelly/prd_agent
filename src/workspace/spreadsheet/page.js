@@ -1,7 +1,9 @@
 import { createWorkbook } from "../../../shared/workbook.mjs";
 import { $, toast } from "../../shared";
+import { installToolbarPopover } from "../../editor/toolbar-popover";
 import { mountSpreadsheet } from "./index";
 import { readSpreadsheet, writeSpreadsheet } from "./io";
+import { workbookPreview } from "../workbook-review";
 
 export function installSheetImport() {
   const kind = $("kind"), input = $("sheetImport"), name = $("name"), submit = $("submit");
@@ -38,29 +40,66 @@ export function installSheetImport() {
 }
 
 export function spreadsheetPage({ changed, refresh, quote, completion }) {
-  let entry, grid, displayed, editable;
+  let entry, grid, displayed, editable, rendering = 0;
+  const trigger = $("exportWorkbook"), menu = $("sheetDownloadMenu");
+  installToolbarPopover(menu, trigger, () => menu.firstElementChild);
+  menu.addEventListener("beforetoggle", event => {
+    if (event.newState === "open" && !displayed) return event.preventDefault();
+    if (event.newState === "open")
+      menu.querySelector('[value="csv"]').textContent = displayed.sheets.length > 1 ? "CSV 压缩包 (.zip)" : "CSV (.csv)";
+  });
   function close() {
+    rendering++;
+    if (menu.matches(":popover-open")) menu.hidePopover();
     grid?.dispose();
     entry = grid = displayed = undefined;
   }
-  async function download(format) {
-    if (!grid) return;
-    const name = entry.title, { sheetId } = grid.getSelection();
+  menu.onclick = async event => {
+    const option = event.target.closest("button");
+    if (!option || !grid || trigger.disabled) return;
+    menu.hidePopover();
+    trigger.disabled = true;
     try {
-      const blob = await writeSpreadsheet(displayed, format, sheetId);
+      const { blob, filename } = await writeSpreadsheet(displayed, option.value, entry.title);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = name + "." + format;
+      link.download = filename;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    } catch (error) { toast(error.message); }
-  }
-  $("exportWorkbook").onclick = () => download("xlsx");
-  $("exportWorksheet").onclick = () => download("csv");
-  function render(file) {
-    const proposal = file.externalReviews?.find(item => item.workbook && !item.resolved);
-    const stale = !!proposal && JSON.stringify(proposal.workbookBase) !== JSON.stringify(file.workbook);
-    const book = proposal && !stale ? proposal.workbook : file.workbook;
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      trigger.disabled = false;
+    }
+  };
+  async function render(file) {
+    const proposal = file.externalReviews?.find(item => (item.workbook || item.workbookEdit) && !item.resolved);
+    const base = file.workbook;
+    const bar = $("sheetReview");
+    let book = base, stale = false, failure;
+    if (proposal?.workbookEdit) {
+      // Remove the previous editable grid while verifying a newly arrived proposal.
+      if (file !== entry || editable) close();
+      const attempt = ++rendering;
+      bar.hidden = false;
+      bar.textContent = "正在核对工作簿版本…";
+      try {
+        book = await workbookPreview(base, proposal.workbookEdit);
+        stale = !book;
+      } catch (error) {
+        stale = true;
+        failure = error.message;
+      }
+      if (rendering !== attempt) return;
+      if (base !== file.workbook) return render(file);
+      book ||= base;
+    } else {
+      rendering++;
+      if (proposal) {
+        stale = JSON.stringify(proposal.workbookBase) !== JSON.stringify(base);
+        if (!stale) book = proposal.workbook;
+      }
+    }
     if (file !== entry || editable !== !proposal) {
       close();
       entry = file;
@@ -79,20 +118,18 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
       });
     } else if (displayed !== book) grid.update(book);
     displayed = book;
-    const bar = $("sheetReview");
     bar.hidden = !proposal;
     if (!proposal) return;
-    bar.textContent = stale ? "工作簿已变更，请放弃旧建议后重新提问" : "工作簿修改预览";
+    bar.textContent = failure || (stale ? "工作簿已变更，请放弃旧建议后重新提问" : "工作簿修改预览");
     for (const keep of [true, false]) {
       const button = document.createElement("button");
       button.textContent = keep ? "采用 Keep" : "放弃 Undo";
       button.disabled = keep && stale;
       button.onclick = () => {
-        if (keep) {
-          if (JSON.stringify(file.workbook) !== JSON.stringify(proposal.workbookBase)) return render(file);
-          file.workbook = proposal.workbook;
-        }
-        file.externalReviews.splice(file.externalReviews.indexOf(proposal), 1);
+        const index = file.externalReviews.indexOf(proposal);
+        if (index < 0 || (keep && file.workbook !== base)) return render(file);
+        if (keep) file.workbook = book;
+        file.externalReviews.splice(index, 1);
         changed();
         refresh();
       };

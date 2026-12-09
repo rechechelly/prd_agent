@@ -10,7 +10,7 @@ description: 从在线工作簿或文档表格取数，按唯一键关联同一�
 ## 从源表计算
 
 - 当前文件上下文的 `sheets` 已提供工作表 ID、尺寸和 `first_row`。据此确定列和范围后，第一步直接统计。需要同时展示编码和名称时，将两列同时放入 `group_by`。遇到多层表头、尾部小计或单位不明时，只抽读需要辨认的几行；仅在样本中未见的名称不能标为空。
-- 用 `read_online_file({id,sheet,range,query})` 直接对该范围计算。筛选、分组、指标与排名写在 `query` 对象内。日期按报告期起点（含）和下一期起点（不含）筛选，再按实际需要的月、季或年分组。期中生效的折扣放在相应指标的 `adjustments`，只有满足条件的源行乘系数。
+- 用 `read_online_file({id,sheet,range,query})` 直接对该范围计算。筛选、分组、指标与排名写在 `query` 对象内。按用户需要的每行结果选择 `group_by` 维度。例如每个地区一行时，将地区列放在 `group_by`，用于查价的商品编码放在 `lookup` 的关联键中。日期按报告期起点（含）和下一期起点（不含）筛选，再按实际需要的月、季或年分组。期中生效的折扣放在相应指标的 `adjustments`，只有满足条件的源行乘系数。
 - 原价、实付和各项业务成本可以在同一查询中分别定义为具名指标。用 `calculated` 引用指标做四则运算。占比使用 `divide` 和 `percent:true`；总占比取总分子除以总分母。业务构成列的和可与全平台列核对，避免将总金额和它的组成部分再次相加。
 - 对分组排名，在同一查询加 `top:{"metric":"销售额","limit":5}`，指标名称对应本次定义的 `sum` 或 `count`。逐行金额取 `rows`，逐行占全部的百分数取同下标的 `top.row_share_percent`。入选合计和占比取 `top.subtotal` 和 `top.share_percent`，分母为 `top.total`。一次排名里要同时引用前二和前五时，分别取 `top.cumulative[1]` 和 `top.cumulative[4]` 的累计值。去重后的全部参与组数量取 `top.group_count`。用 `list` 可以把排名和业务构成一起查出。
 - 列示每月实付和合计时，默认按月分组，使用 `rounding:"group"` 让合计等于所列月金额之和。若指定期末才舍入，使用 `"final"` 并注明口径。同一实付指标涵盖全部适用期间。没有返回的期间标为无记录，返回的 0 保留为 0。
@@ -32,6 +32,8 @@ description: 从在线工作簿或文档表格取数，按唯一键关联同一�
 ## 交付
 
 - 正文只解读题目所问的期间和维度。每个数值都从工具结果按“期间、分组、指标”取回，再连同标签写入正文。比较两期的金额、增幅或倍数时，先取得相同指标、相同分组、相同时间粒度的两行及计算结果；缺任一项就省略这项延伸解读。月度行只能说明该月。归因到具体业务或供应商时同样核对对应分组。
-- 用户要求新增汇总 Sheet 时，用 `edit_online_table` 的 `query_to_sheet` 提交源 `sheet`、`range`、`query` 和新表 `name`。要把一个维度横向展开时，使用两个分组维度、一个求和或计数指标，并在操作顶层传 `pivot_column`。工具会从源表计算右侧和底部合计，无须再定义合计指标。它写入本次统计快照。
+- 用户要求新增汇总 Sheet 时，向 `edit_online_table` 提交一个 `query_to_sheet` 操作，传源 `sheet`、`range`、`query` 和新表 `name`。该操作会自动创建目标工作表并写入结果。要核对已用表名，调用 `read_online_file({id})` 查看 `sheets`。跨 Sheet、跨工作簿或关联文档表格时，沿用读取统计的 `query.lookup`。要把一个维度横向展开时，使用两个分组维度、一个求和或计数指标，在操作顶层传 `pivot_column`，如主表的 `A` 或关联表的 `lookup.B`。工具会写入本次统计快照，并计算右侧和底部合计。行列组合过多时，保留分组明细或按用户所需期间筛选后再展开。
 - 用户要可以随原数据变化而重算的结果时，使用 `edit_online_table({id,base_version,operations})`。每项操作用 `sheet` 指定工作表，离散公式放进 `set_cells.cells`，如 `{"cell":"C2","formula":"=A2*B2"}`。同规律区域用 `fill_range`，可和增删行列一起提交。例如 `{"op":"fill_range","sheet":"销售明细","range":"F2:F200","formula":"=ROUND((C2*D2-E2)*$H$1,2)"}` 按行计算，汇率一直取 H1。矩形区域也只传左上角的公式，引擎会按行和列平移相对引用。需要保留已填内容时加 `only_empty:true`。用边界格核对公式和结果。
 - 同一 `fill_range` 可用 `value:"待审核"` 重复文本，用 `series:{"start":100,"step":-5}` 生成等差数列，或用 `series:{"values":["早班","晚班"]}` 周期重复。单行默认向右，其余区域默认向下，可用 `axis:"column"`（向右）或 `axis:"row"`（向下）指定序列方向。
+
+- 用 `read_online_file` 查看 `merges`。读取合并区内任一格会带回左上格的数据。工作簿与文档内表格均用 `merge_cells` 和 `unmerge_cells`，分别传 `sheet` 或 `table` 及 `range`。例如 `{"op":"merge_cells","sheet":"汇总","range":"A1:D1"}`，取消时可传 `"range":"B1"`。工作簿仅在允许丢弃非左上格的已有值时加 `discard_covered:true`。文档合并会将富文本按顺序移入左上格。

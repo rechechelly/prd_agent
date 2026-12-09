@@ -1,8 +1,8 @@
 import { parse, parseFragment, serializeOuter } from "parse5";
-import { cellAddress, cellIndices, forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
+import { cellAddress, forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
 import { maxTableSlots } from "../../shared/table-grid.mjs";
 import { documentTableCells, describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
-import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
+import { applyTableStructure, documentTableRange, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 
 const locationOptions = {sourceCodeLocationInfo:true};
 const tablePageSize = 12, blockPageSize = 32;
@@ -58,36 +58,50 @@ function required(map, key, kind) {
   return entry;
 }
 
-function summary(table, {node,heading}) {
-  let grid;
-  try { grid = tableGrid(node); }
-  catch (error) { return {table,heading,rows:tableRows(node).length,error:error.message}; }
-  const sample = grid.matrix.slice(0, 3).map((row,i) =>
-    Array.from(row.slice(0, i ? 8 : 24), cell => excerpt(cell, 60)));
-  return {table, heading, rows:grid.height, columns:grid.width, headers:sample.shift() || [], sample};
+function mergeRange({row,column,rowspan,colspan}) {
+  if (rowspan === 1 && colspan === 1) return;
+  return cellAddress(row + 1,column + 1) + ":" + cellAddress(row + rowspan,column + colspan);
 }
 
-function rangeCells(node, range) {
-  const endpoints = range.split(":");
-  if (endpoints.length > 2) throw Error("请指定单个矩形范围");
-  const start = cellIndices(endpoints[0]), end = cellIndices(endpoints.at(-1)), grid = tableGrid(node);
-  if (start.row > end.row || start.column > end.column || end.row >= grid.height || end.column >= grid.width)
-    throw Error("范围超出所选表格或起止坐标颠倒");
-  if ((end.row - start.row + 1) * (end.column - start.column + 1) > 100)
+function summary(table, {node,heading}, range) {
+  let grid;
+  try { grid = tableGrid(node); }
+  catch (error) {
+    if (range) throw error;
+    return {table,heading,rows:tableRows(node).length,error:error.message};
+  }
+  const sample = grid.matrix.slice(0, 3).map((row,i) =>
+    Array.from(row.slice(0, i ? 8 : 24), cell => excerpt(cell, 60)));
+  const result = {table, heading, rows:grid.height, columns:grid.width, headers:sample.shift() || [], sample};
+  if (range) return {...result, range, ...rangeCells(grid, range)};
+  const merges = [];
+  let count = 0;
+  for (const entry of grid.cells.values()) {
+    if (entry.rowspan === 1 && entry.colspan === 1) continue;
+    count++;
+    if (merges.length < 32) merges.push(mergeRange(entry));
+  }
+  return {...result, merge_count:count, merges, ...(count > merges.length && {merges_truncated:true})};
+}
+
+function rangeCells(grid, range) {
+  const {top,left,bottom,right} = documentTableRange(grid, range);
+  if ((bottom - top) * (right - left) > 100)
     throw Error("一次最多读取 100 格，请缩小 range");
-  const seen = new Set(), entries = [];
-  for (let r = start.row; r <= end.row; r++) {
-    for (let c = start.column; c <= end.column; c++) {
+  const seen = new Set(), entries = [], merges = [];
+  for (let r = top; r < bottom; r++) {
+    for (let c = left; c < right; c++) {
       const cell = grid.matrix[r][c];
       if (!cell || seen.has(cell)) continue;
       seen.add(cell);
-      const {row,column} = grid.byNode.get(cell);
-      entries.push({node:cell, address:cellAddress(row + 1,column + 1), header:excerpt(grid.matrix[0][column],100)});
+      const entry = grid.byNode.get(cell), merge = mergeRange(entry);
+      if (merge) merges.push(merge);
+      entries.push({...entry, address:cellAddress(entry.row + 1,entry.column + 1), header:excerpt(grid.matrix[0][entry.column],100)});
     }
   }
   const cells = describeCells(entries,tableEntries(grid));
   if (JSON.stringify(cells).length > 30000) throw Error("选定范围内容过长，请缩小 range 或按字符读取原文");
-  return cells;
+  return {cells,merges};
 }
 
 function windowOf(map, offset, size) {
@@ -105,7 +119,7 @@ export function readDocumentTables(html, {table,range,block_offset=0,table_offse
   const counts = {table_count:tables.size, block_count:blocks.size};
   if (table) {
     const entry = required(tables, table, "表格");
-    return {...counts, ...summary(table, entry), ...(range && {range,cells:rangeCells(entry.node, range)})};
+    return {...counts, ...summary(table, entry, range)};
   }
   if (range) throw Error("读取单元格范围请同时传 table 和 range");
   return {...counts,
@@ -195,9 +209,13 @@ export function editDocumentTables(html, operations) {
       report.changed ??= changed.size ?? changed.length;
     } else {
       const grid = tableGrid(node);
-      state.originalAttrs ??= new Map(cellNodes(node).map(cell => [cell,JSON.stringify(cell.attrs)]));
-      structuralEdit = applyTableStructure(node, new Set(grid.byNode.keys()), op);
-      if (op.op === "merge_cells") state.changed.add(grid.cells.get(op.cell).node);
+      const originalAttrs = state.originalAttrs ?? new Map(cellNodes(node).map(cell => [cell,JSON.stringify(cell.attrs)]));
+      structuralEdit = applyTableStructure(node, new Set(grid.byNode.keys()), op, state.changed);
+      if (structuralEdit === false) {
+        report.changed = 0;
+        return;
+      }
+      state.originalAttrs = originalAttrs;
       entries = tableEntries(tableGrid(node));
     }
     recalculateCells(entries,state.changed,structuralEdit);

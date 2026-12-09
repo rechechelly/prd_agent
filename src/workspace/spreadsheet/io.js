@@ -1,6 +1,7 @@
+import JSZip from "jszip";
 import { maxAttachmentBytes } from "../../../shared/assistant-context.mjs";
-import { validateWorkbook } from "../../../shared/workbook.mjs";
-import { readCsv, writeCsv } from "./csv";
+import { validateWorkbook, workbookValues } from "../../../shared/workbook.mjs";
+import { readCsv, csvText } from "./csv";
 import { readExcel, writeExcel } from "./excel";
 
 export async function readSpreadsheet(file) {
@@ -13,11 +14,30 @@ export async function readSpreadsheet(file) {
   validateWorkbook(book);
   return book;
 }
-export async function writeSpreadsheet(book, format, sheetId) {
+function fileStem(name, fallback) {
+  const stem = (name || "").normalize("NFC").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
+    .trim().slice(0, 80).replace(/^[. ]+|[. ]+$/g, "") || fallback;
+  return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(stem) ? "_" + stem : stem;
+}
+
+export async function writeSpreadsheet(book, format, title) {
   validateWorkbook(book);
-  if (format === "xlsx") return writeExcel(book);
+  const name = fileStem(title?.replace(/\.(xlsx|csv|zip)$/i, ""), "表格");
+  if (format === "xlsx") return { filename: name + ".xlsx", blob: await writeExcel(book) };
   if (format !== "csv") throw Error("请选择 XLSX 或 CSV 格式");
-  const sheet = sheetId == null ? book.sheets[0] : book.sheets.find(s => s.id === sheetId);
-  if (!sheet) throw Error("工作表不存在");
-  return writeCsv(book, sheet);
+  const value = workbookValues(book);
+  if (book.sheets.length === 1) {
+    const blob = new Blob([csvText(book.sheets[0], value)], { type: "text/csv;charset=utf-8" });
+    return { filename: name + ".csv", blob };
+  }
+  const zip = new JSZip(), used = new Set();
+  for (const sheet of book.sheets) {
+    const stem = fileStem(sheet.name, "Sheet");
+    let entry = stem;
+    for (let i = 2; used.has(entry.toLowerCase()); i++) entry = stem + " (" + i + ")";
+    used.add(entry.toLowerCase());
+    zip.file(entry + ".csv", csvText(sheet, value));
+  }
+  const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+  return { filename: name + ".zip", blob };
 }

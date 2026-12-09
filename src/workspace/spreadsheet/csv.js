@@ -1,6 +1,6 @@
 import { cellAddress, cellIndices } from "../../../shared/table-cells.mjs";
 import { maxAttachmentBytes } from "../../../shared/assistant-context.mjs";
-import { WORKBOOK_LIMITS, workbookCellLimitMessage, workbookValues } from "../../../shared/workbook.mjs";
+import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "../../../shared/workbook.mjs";
 import { parseDelimited, quoteField } from "./delimited";
 
 function decode(bytes) {
@@ -45,15 +45,16 @@ export function readCsv(bytes, filename) {
   });
   return { sheets: [sheet] };
 }
-export function writeCsv(workbook, sheet) {
-  const get = workbookValues(workbook), rows = new Map();
+export function csvText(sheet, get) {
+  const rows = new Map();
   let height = 0, width = 0;
-  for (const [address, cell] of Object.entries(sheet.cells)) {
+  for (const address of Object.keys(sheet.cells)) {
+    const cell = sheet.cells[address];
     if (!cell.formula && cell.value == null) continue;
     const { row, column } = cellIndices(address);
     let fields = rows.get(row);
     if (!fields) rows.set(row, fields = []);
-    const value = get(sheet.id, address);
+    const value = cell.formula ? get(sheet.id, address) : cell.value;
     let text = String(value ?? "");
     if (typeof value === "boolean") text = value ? "TRUE" : "FALSE";
     if (typeof value === "string" && /^[=+@-]/.test(text.trimStart())) text = "'" + text;
@@ -68,5 +69,5 @@ export function writeCsv(workbook, sheet) {
     if (fields) fields.length = width;
     lines.push(fields ? fields.join(",") : empty);
   }
-  return new Blob(["\uFEFF", lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  return "\uFEFF" + lines.join("\r\n");
 }
