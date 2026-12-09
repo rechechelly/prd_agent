@@ -122,7 +122,8 @@ export function createGrid(el, events, readOnly) {
         cell.replaceChildren(label);
         if (searchHit?.key === key) activeLabel = label;
       }
-      if (row + 1 === geo.filterHeaderRow && !editing && !references.length) {
+      if (row + 1 === geo.filterHeaderRow && column >= geo.filterFirstColumn && column <= geo.filterLastColumn &&
+          !editing && !references.length) {
         const filter = document.createElement("button");
         filter.type = "button";
         filter.dataset.filterColumn = column;

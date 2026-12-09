@@ -4,6 +4,7 @@ import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "../../../shared/workb
 import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
 import { fromExcelFormula, toExcelFormula } from "../../../shared/excel-formula-syntax.mjs";
 import { numberFormat } from "./cell-format";
+import { excelFilterReader, restoreExcelFilters } from "./excel-filters";
 
 const rgb = color => /^[\da-f]{8}$/i.test(color?.argb) ? "#" + color.argb.slice(2) : undefined;
 function asArgb(color) {
@@ -84,7 +85,8 @@ function importCell(source, item, date1904) {
 }
 export async function readExcel(bytes) {
   const excel = new ExcelJS.Workbook();
-  await excel.xlsx.load(bytes);
+  const filters = await excelFilterReader(bytes);
+  await excel.xlsx.load(filters.bytes, { ignoreNodes: ["tableParts"] });
   const date1904 = !!excel.properties.date1904;
   if (excel.worksheets.length > WORKBOOK_LIMITS.sheets) throw RangeError("工作表数量超过上限");
   const sheets = [], styles = [], styleCache = new WeakMap(), stylesByContent = new Map();
@@ -129,6 +131,7 @@ export async function readExcel(bytes) {
       }
     }
     if (mergeEnds.size) sheet.merges = Array.from(mergeEnds, ([start, end]) => start + ":" + end);
+    restoreExcelFilters(sheet, source, await filters.sheet(source), date1904);
     sheets.push(sheet);
   }
   return { sheets, ...(date1904 && { date1904 }), ...(styles.length && { excelStyles: styles }) };

@@ -93,6 +93,8 @@ export function validateWorkbook(book) {
     }
     if (sheet.filterHeaderRow !== undefined && (!Number.isSafeInteger(sheet.filterHeaderRow) ||
         sheet.filterHeaderRow < 1 || sheet.filterHeaderRow > MAX_ROWS)) throw Error("筛选表头行号无效");
+    if (sheet.filterRange !== undefined && (typeof sheet.filterRange !== "string" ||
+        workbookRange(sheet.filterRange).top !== sheet.filterHeaderRow)) throw Error("筛选区域与表头行不一致");
     if (sheet.freeze !== undefined && (!plain(sheet.freeze) ||
         !Number.isInteger(sheet.freeze.rows) || sheet.freeze.rows < 0 || sheet.freeze.rows >= MAX_ROWS ||
         !Number.isInteger(sheet.freeze.columns) || sheet.freeze.columns < 0 || sheet.freeze.columns >= MAX_COLS))
@@ -132,7 +134,7 @@ export function validateWorkbook(book) {
         }
         if (field !== "filters" && (!Number.isFinite(value) || value < 0))
           throw Error("行高和列宽应为非负数字");
-        if (field === "filters" && !validFilter(value)) throw Error("列筛选条件无效");
+        if (field === "filters" && !validFilter(value, MAX_ROWS)) throw Error("列筛选条件无效");
       }
     }
     for (const address in sheet.cells) {
@@ -256,6 +258,20 @@ function resizeSheet(sheet, op) {
       delete out.filters;
     }
   }
+  if (sheet.filterRange) {
+    const {top, bottom, left, right} = workbookRange(sheet.filterRange);
+    const interval = moveInterval(rows ? top : left, rows ? bottom : right, at, count, insert);
+    if (out.filterHeaderRow && interval && interval[0] <= limit) {
+      const last = Math.min(interval[1], limit);
+      const start = cellAddress(rows ? interval[0] : top, rows ? left : interval[0]);
+      const end = cellAddress(rows ? last : bottom, rows ? right : last);
+      out.filterRange = start + ":" + end;
+    } else {
+      delete out.filterRange;
+      delete out.filterHeaderRow;
+      delete out.filters;
+    }
+  }
   const dimension = rows ? "rows" : "columns";
   const frozen = sheet.freeze?.[dimension];
   if (frozen && at <= frozen) out.freeze = {...sheet.freeze,
@@ -272,11 +288,18 @@ function resizeSheet(sheet, op) {
       return a === b ? [] : [a + ":" + b];
     });
   for (const field of rows ? ["rowHeights"] : ["columnWidths", "filters"]) {
-    if (!sheet[field]) continue;
+    if (!out[field]) continue;
     out[field] = {};
     for (const [key, value] of Object.entries(sheet[field])) {
       const x = move(rows ? Number(key) : coordinate(key + "1").column);
       if (x) out[field][rows ? x[0] : cellAddress(1, x[0]).slice(0, -1)] = value;
+    }
+  }
+  if (rows && out.filters && Object.values(out.filters).some(rule => rule?.hiddenRows)) {
+    out.filters = { ...out.filters };
+    for (const [column, rule] of Object.entries(out.filters)) {
+      if (rule?.hiddenRows) out.filters[column] = { ...rule,
+        hiddenRows: rule.hiddenRows.flatMap(index => move(index)?.slice(0, 1) ?? []) };
     }
   }
   return out;

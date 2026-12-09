@@ -6,25 +6,24 @@ import { control } from "./toolbar";
 export function filterMenu(menu, sheet, column, filters, geo, value, display, actions) {
   const name = columnName(column),
     stored = filters[name];
-  const rule = typeof stored === "object" ? { ...stored } : stored == null ? {} : { values: [String(stored)] };
-  let selected = new Set(rule.values),
-    exclude = rule.values == null || !!rule.exclude;
+  const rule = stored && typeof stored === "object" ? stored : {};
+  const savedRowFilter = stored != null && (typeof stored !== "object" || rule.hiddenRows)
+    ? rowFilter(sheet, { [name]: stored }, value, display) : null;
+  const selected = new Set(savedRowFilter ? [] : rule.values);
+  let exclude = !savedRowFilter && (rule.values == null || !!rule.exclude), changed = false;
   const other = { ...filters };
   delete other[name];
   const accepts = rowFilter(sheet, other, value, display),
     counts = new Map(),
     colors = new Set();
-  const priorValues = new Set();
   for (const r of geo.dataRows) {
-    if (r < geo.filterHeaderRow || geo.hiddenRows.has(r) || !accepts(r)) continue;
+    if (r < geo.filterHeaderRow || r > geo.filterLastRow || geo.hiddenRows.has(r) || !accepts(r)) continue;
     const key = name + (r + 1),
       text = display(key);
-    if (stored != null && typeof stored !== "object" && String(value(sheet.id, key)) === String(stored))
-      priorValues.add(text);
+    if (savedRowFilter?.(r)) selected.add(text);
     counts.set(text, (counts.get(text) || 0) + 1);
     colors.add(sheet.cells[key]?.style?.background || "");
   }
-  if (stored != null && typeof stored !== "object") selected = priorValues;
   const ordered = [...counts.keys()].sort(
     (a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, "zh-CN"),
   );
@@ -33,6 +32,8 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     footer = document.createElement("div"),
     summary = document.createElement("output");
   const bulk = document.createElement("div");
+  const all = document.createElement("input"), allRow = document.createElement("label"),
+    items = document.createElement("div");
   let limit = 150,
     visible = [];
   const events = new AbortController();
@@ -62,14 +63,19 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
   list.className = "ss-filter-values";
   list.setAttribute("role", "group");
   list.setAttribute("aria-label", "筛选值");
+  all.type = "checkbox";
+  allRow.append(all, "全选");
+  list.append(allRow, items);
   const checked = (t) => selected.has(t) !== exclude;
+  const allMatchingChecked = () => visible.length > 0 && visible.every(checked);
   function filtersForDraft() {
+    if (!changed) return filters;
     const draft = {};
     if (search.value.trim()) {
       draft.query = search.value.trim();
       draft.mode = mode.value;
     }
-    if (!exclude || selected.size) {
+    if (!allMatchingChecked() && (!exclude || selected.size)) {
       draft.values = [...selected];
       draft.exclude = exclude;
     }
@@ -77,13 +83,20 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     return Object.keys(draft).length ? { ...other, [name]: draft } : other;
   }
   function setChecked(t, on) {
+    changed = true;
     if (on !== exclude) selected.add(t);
     else selected.delete(t);
+  }
+  function syncAll() {
+    all.disabled = visible.length === 0;
+    all.checked = allMatchingChecked();
+    all.indeterminate = !all.checked && visible.some(checked);
   }
   function update() {
     const match = keywordMatch(search.value, mode.value);
     visible = ordered.filter(match);
-    list.replaceChildren();
+    syncAll();
+    items.replaceChildren();
     for (const t of visible.slice(0, limit)) {
       const item = document.createElement("label"),
         check = document.createElement("input");
@@ -92,12 +105,13 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
       check.setAttribute("aria-label", t || "（空白）");
       check.onchange = () => {
         setChecked(t, check.checked);
+        syncAll();
       };
       item.append(check, document.createTextNode((t || "（空白）") + " (" + counts.get(t) + ")"));
-      list.append(item);
+      items.append(item);
     }
     if (visible.length > limit)
-      control(list, "显示更多", () => {
+      control(items, "显示更多", () => {
         limit += 150;
         update();
       });
@@ -110,15 +124,16 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     menu.classList.remove("ss-filter-panel");
     actions.finish(save ? filtersForDraft() : null);
   }
-  control(bulk, "全选", () => {
-    for (const t of visible) setChecked(t, true);
+  all.onchange = () => {
+    for (const t of visible) setChecked(t, all.checked);
     update();
-  });
+  };
   control(bulk, "反选", () => {
     for (const t of visible) setChecked(t, !checked(t));
     update();
   });
   control(bulk, "清除此列筛选", () => {
+    changed = true;
     selected.clear();
     exclude = true;
     search.value = "";
@@ -137,6 +152,7 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     }
   };
   function searchChanged() {
+    changed = true;
     limit = 150;
     update();
   }

@@ -24,7 +24,6 @@ import { deduplicate } from "./deduplicate";
 import { fileSearch, searchShortcut } from "../../editor/find-replace";
 import { markedSheetText, revealSheetMark, sheetReplacements, sheetSearchMatches } from "./sheet-search";
 import { sortedCells } from "./data-actions";
-import { filterHeaderRow } from "../../../shared/workbook-filters.mjs";
 import { filterMenu } from "./filter";
 import { adjacentSheetFillEnd, fillCells } from "./fill";
 import { fillEndpoint } from "../../../shared/table-fill.mjs";
@@ -116,7 +115,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   }
   function calculate(reuse = false) {
     if (!reuse) value = workbookValues(book);
-    geo = sheetGeometry(sheet, value, filters(), display, filterHeaderRow(filterSettings()));
+    geo = sheetGeometry(sheet, value, filterSettings(), display);
     const row = geo.rank(a.row) == null ? geo.physical(0) : a.row;
     const end = geo.rank(b.row) == null ? row : b.row;
     secondary = secondary.filter((area) => geo.rank(area.top) != null && geo.rank(area.bottom) != null);
@@ -344,7 +343,8 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     floating.hide();
   }
   function setFilters(header, rules) {
-    const settings = { filterHeaderRow: header || undefined, filters: rules };
+    const settings = { filterHeaderRow: header || undefined,
+      filterRange: header ? filterSettings().filterRange : undefined, filters: rules };
     if (readOnly) {
       localFilters.set(sheet.id, settings);
       calculate(true);
@@ -505,6 +505,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       const hidden = hiddenSelection(sheet, axis, selectionBounds(a, b));
       attempt(() => apply(replaceSheet(book, sheet, hidden.update(unhide))));
       floating.hide();
+      gridEl.focus({ preventScroll: true });
+    },
+    revealAllRows() {
+      attempt(() => apply(replaceSheet(book, sheet, { hiddenRows: undefined })));
+      floating.hide();
+      gridEl.focus({ preventScroll: true });
     },
     copy() {
       attempt(() => {
@@ -534,6 +540,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       single && !axis && (area.top !== area.bottom || area.left !== area.right),
       single && sheet.merges?.includes(rangeLabel(area)),
       axis && hiddenSelection(sheet, axis, area).canRestore,
+      Boolean(sheet.hiddenRows?.length),
     );
     floating.refresh(sheet.cells[address(a.row, a.column)]?.style || {});
   }

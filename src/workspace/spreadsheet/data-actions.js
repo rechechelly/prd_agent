@@ -4,13 +4,15 @@ import { address, readAddress } from "./geometry";
 const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
 export function sortedCells(sheet, geo, column, direction, value) {
-  const top = geo.filterHeaderRow, bottom = geo.lastRow;
-  if (geo.merges.some((m) => m.bottom >= top && m.top <= bottom))
+  const top = geo.filterHeaderRow, bottom = geo.filterLastRow;
+  const {filterFirstColumn: left, filterLastColumn: right} = geo;
+  if (geo.merges.some((m) => m.bottom >= top && m.top <= bottom && m.right >= left && m.left <= right))
     throw Error("排序范围内有合并单元格，请先拆分");
   const records = new Map();
   for (const [key, cell] of Object.entries(sheet.cells)) {
     const p = readAddress(key);
-    if (p.row < top || p.row > bottom || geo.rank(p.row) == null || geo.hiddenRows.has(p.row)) continue;
+    if (p.row < top || p.row > bottom || p.column < left || p.column > right ||
+        geo.rank(p.row) == null || geo.hiddenRows.has(p.row)) continue;
     if (!records.has(p.row)) records.set(p.row, []);
     records.get(p.row).push({ column: p.column, cell });
   }

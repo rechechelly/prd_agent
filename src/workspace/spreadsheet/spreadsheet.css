@@ -419,8 +419,8 @@
 .ss-filter-panel input[type=search] { width:100%; padding:6px; border:1px solid var(--ss-edge); border-radius:4px; }
 .ss-filter-panel output { margin-left:auto; color:#666; font-size:12px; }
 .ss-filter-panel .ss-filter-values { display:block; overflow:auto; max-height:min(34vh,280px); }
-.ss-filter-values label { display:flex; align-items:center; gap:6px; padding:3px 0; font-weight:400; }
-.ss-filter-values input { accent-color:var(--ss-active); }
+.ss-filter-values label { display:flex; align-items:center; gap:6px; margin:0; padding:3px 0; font-weight:400; cursor:pointer; }
+.ss-filter-values input[type=checkbox] { flex:none; width:16px; height:16px; margin:0; padding:0; accent-color:var(--ss-active); }
 .ss-filter-panel > div:last-child { justify-content:flex-end; }
 .ss-filter-panel > div:last-child button:last-child { color:white; background:var(--ss-active); }
 .ss-dedup { border:1px solid var(--ss-edge); border-radius:10px; padding:18px; width:min(300px,90vw); color:var(--ss-ink); }

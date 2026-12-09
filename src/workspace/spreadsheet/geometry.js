@@ -1,7 +1,7 @@
-import { rowFilter } from "../../../shared/workbook-filters.mjs";
+import { filterHeaderRow, rowFilter } from "../../../shared/workbook-filters.mjs";
 import { cellAddress, cellIndices, columnLabel } from "../../../shared/table-cells.mjs";
 
-import { WORKBOOK_LIMITS } from "../../../shared/workbook.mjs";
+import { WORKBOOK_LIMITS, workbookRange } from "../../../shared/workbook.mjs";
 
 export const { rows: ROWS, columns: COLS } = WORKBOOK_LIMITS;
 export const address = (r, c) => cellAddress(r + 1, c + 1);
@@ -114,26 +114,35 @@ function measureSheet(sheet, value) {
   };
 }
 
-export function sheetGeometry(sheet, value, filters, display, filterHeaderRow) {
+export function sheetGeometry(sheet, value, settings, display) {
   let base = layoutCache.get(sheet);
   if (!base || base.value !== value) {
     base = { ...measureSheet(sheet, value), value };
     layoutCache.set(sheet, base);
   }
   const { dataRows, lastRow, lastCol, merges, hiddenRows, hiddenCols, rowHeights } = base;
+  const filters = settings.filters || {};
+  const header = filterHeaderRow(settings);
+  const range = settings.filterRange && workbookRange(settings.filterRange);
+  const filterLastRow = range ? range.bottom - 1 : lastRow;
   const accepts = rowFilter(sheet, filters, value, display);
   const visible = Object.keys(filters).length ? [] : null;
   if (visible) {
-    for (let row = 0; row < filterHeaderRow; row++) if (!hiddenRows.has(row)) visible.push(row);
+    for (let row = 0; row < header; row++) if (!hiddenRows.has(row)) visible.push(row);
     for (const row of dataRows)
-      if (row >= filterHeaderRow && !hiddenRows.has(row) && accepts(row)) visible.push(row);
+      if (row >= header && row <= filterLastRow && !hiddenRows.has(row) && accepts(row)) visible.push(row);
+    for (let row = filterLastRow + 1; row <= lastRow; row++)
+      if (!hiddenRows.has(row)) visible.push(row);
   }
   if (visible && !visible.length) visible.push(visibleIndex(0, 1, hiddenRows, ROWS));
   const ranks = visible && new Map();
   visible?.forEach((row, i) => ranks.set(row, i));
   return {
     visible,
-    filterHeaderRow,
+    filterHeaderRow: header,
+    filterLastRow,
+    filterFirstColumn: range ? range.left - 1 : 0,
+    filterLastColumn: range ? range.right - 1 : COLS - 1,
     hiddenRows,
     hiddenCols,
     dataRows,

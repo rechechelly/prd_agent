@@ -31,7 +31,7 @@ export function selectionToolbar(root, actions) {
     for (const mark of marks) mark.setAttribute("aria-pressed", !!style[mark.dataset.mark]);
     refreshColors(style);
   }
-  function show(axis, area, canMerge, canUnmerge, canRestore) {
+  function show(axis, area, canMerge, canUnmerge, canRestore, hasHiddenRows) {
     structure.replaceChildren();
     bar.hidden = false;
     if (axis) {
@@ -56,6 +56,7 @@ export function selectionToolbar(root, actions) {
       control(structure, "删除选中" + unit, () => actions.structure("delete_" + (rows ? "rows" : "columns")));
       control(structure, "隐藏" + unit, () => actions.visibility(false));
       control(structure, "取消隐藏" + unit, () => actions.visibility(true)).disabled = !canRestore;
+      if (rows && hasHiddenRows) control(structure, "显示所有隐藏行", actions.revealAllRows);
     } else {
       control(structure, canUnmerge ? "取消合并" : "合并单元格", actions.merge, null, canUnmerge ? "拆分" : "合并").disabled = !(canMerge || canUnmerge);
     }

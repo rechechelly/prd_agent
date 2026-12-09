@@ -4,7 +4,7 @@ export function filterHeaderRow(sheet) {
   return sheet.filterHeaderRow ?? (Object.keys(sheet.filters || {}).length ? 1 : 0);
 }
 
-export function validFilter(rule) {
+export function validFilter(rule, maxRows) {
   if (["string", "number", "boolean"].includes(typeof rule)) return true;
   return (
     rule &&
@@ -14,7 +14,9 @@ export function validFilter(rule) {
     (rule.mode == null || filterModes.includes(rule.mode)) &&
     (rule.values == null || (Array.isArray(rule.values) && rule.values.every((v) => typeof v === "string"))) &&
     (rule.exclude == null || typeof rule.exclude === "boolean") &&
-    (rule.color == null || typeof rule.color === "string")
+    (rule.color == null || typeof rule.color === "string") &&
+    (rule.hiddenRows == null || (Array.isArray(rule.hiddenRows) &&
+      rule.hiddenRows.every(row => Number.isSafeInteger(row) && row >= 1 && row <= maxRows)))
   );
 }
 
@@ -38,6 +40,10 @@ export function keywordMatch(query = "", mode = "contains") {
 export function rowFilter(sheet, filters, value, display) {
   const rules = Object.entries(filters).map(([col, rule]) => {
     if (typeof rule !== "object") return [col, (key) => String(value(sheet.id, key) ?? "") === String(rule)];
+    if (rule.hiddenRows) {
+      const hidden = new Set(rule.hiddenRows);
+      return [col, (_key, row) => !hidden.has(row + 1)];
+    }
     const matches = keywordMatch(rule.query, rule.mode);
     const values = rule.values && new Set(rule.values);
     return [
@@ -55,6 +61,6 @@ export function rowFilter(sheet, filters, value, display) {
   return (row) =>
     rules.every(([column, match]) => {
       const key = column + (row + 1);
-      return match(key);
+      return match(key, row);
     });
 }
