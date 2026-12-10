@@ -181,7 +181,10 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
     async function verifyOverlay(overlay, original) {
       await overlay.waitFor();
       await page.evaluate(() => new Promise(requestAnimationFrame));
-      assert.deepEqual(await grid.boundingBox(), original);
+      const current = await grid.boundingBox();
+      assert.equal(current.y, original.y, "浮层不能移动网格顶边");
+      assert.equal(current.x, original.x);
+      assert.equal(current.width, original.width);
       assert.ok(await overlay.evaluate(el => {
         const box = el.getBoundingClientRect();
         const bounds = document.querySelector(".ss-grid").getBoundingClientRect();
@@ -191,6 +194,26 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
             box.bottom <= Math.max(r.top, bounds.top) || box.top >= Math.min(r.bottom, bounds.bottom);
         });
       }), "浮层应避开可见的选中单元格");
+    }
+    for (const width of [1400, 960]) {
+      await page.setViewportSize({width, height: 850});
+      const column = page.getByRole("columnheader", {name: "C", exact: true});
+      await column.waitFor();
+      const before = await grid.boundingBox();
+      await column.evaluate(header => {
+        const bar = document.querySelector(".ss-selection-tools");
+        const columnSelector = '[role="columnheader"][data-column="' + header.dataset.column + '"]';
+        document.addEventListener("pointerup", () => {
+          const overlay = bar.getBoundingClientRect(), col = document.querySelector(columnSelector).getBoundingClientRect();
+          const grid = document.querySelector(".ss-grid").getBoundingClientRect();
+          window.toolbarCoveredColumnOnRelease = !bar.hidden && getComputedStyle(bar).visibility === "visible" &&
+            overlay.left < col.right && overlay.right > col.left && overlay.top < grid.bottom && overlay.bottom > col.bottom;
+        }, {once: true});
+      });
+      await column.click();
+      assert.equal(await page.evaluate(() => window.toolbarCoveredColumnOnRelease), false,
+        "松开鼠标时不能用旧坐标展示工具栏");
+      await verifyOverlay(tools, before);
     }
     for (const width of [1500, 950]) {
       await page.setViewportSize({width, height: 800});

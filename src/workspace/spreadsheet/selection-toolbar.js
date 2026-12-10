@@ -35,6 +35,8 @@ export function selectionToolbar(root, actions) {
   }
   function show(axis, area, canRestore, hasHiddenRows) {
     structure.replaceChildren();
+    // Measure the toolbar with its new controls, then reveal it with the freshly drawn selection.
+    bar.style.visibility = "hidden";
     bar.hidden = false;
     if (axis) {
       const rows = axis === "row",
@@ -88,8 +90,10 @@ export function selectionToolbar(root, actions) {
       rect = rect ? { left: Math.min(rect.left, r.left), top: Math.min(rect.top, r.top),
         right: Math.max(rect.right, r.right), bottom: Math.max(rect.bottom, r.bottom) } : r;
     }
-    if (rect) placeTableToolbar(bar, rect, bounds, placeOverflow);
-    else hide();
+    if (rect) {
+      placeTableToolbar(bar, rect, bounds, placeOverflow);
+      bar.style.visibility = "";
+    } else hide();
   }
   function hide() {
     for (const panel of bar.querySelectorAll(":popover-open")) panel.hidePopover();
