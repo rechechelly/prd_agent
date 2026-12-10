@@ -148,8 +148,10 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
     const previewBytes = await assertIncrementalSave(await response);
     assert.equal(hash(savedFile().workbook), baseVersion, "待审修改写入时原账单应逐字节一致");
     await page.goto("/qa/" + file.id);
-    const bar = page.locator("#sheetReview");
+    const bar = page.locator("#agentReview");
+    if (await page.locator("#agent").isHidden()) await page.locator("#assistantToggle").click();
     await bar.waitFor();
+    await page.waitForFunction(() => !document.querySelector("#adoptAgentEdit").disabled);
     assert.equal(await cell("C1").textContent(), "核验状态");
     assert.equal(await cell("C2").textContent(), "已核验");
     const address = page.locator(".ss-address");
@@ -157,7 +159,7 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
     await address.press("Enter");
     assert.equal(await cell("C" + rows).textContent(), "已核验");
     const save = workspaceSave(page, file.id, runId, false);
-    await bar.getByRole("button", {name: keep ? "采用 Keep" : "放弃 Undo"}).click();
+    await bar.getByRole("button", {name: keep ? "全部 Keep" : "全部 Undo"}).click();
     const resolvedBytes = await assertIncrementalSave(await save);
     t.diagnostic("预览保存 " + previewBytes + " B，" + (keep ? "采纳" : "放弃") + "保存 " + resolvedBytes + " B");
     await saved();
@@ -196,7 +198,8 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
   assert.equal(hash(stored.workbook), complete.content_version);
 
   await page.goto("/qa/" + legacy.id);
-  const keep = page.locator("#sheetReview").getByRole("button", {name: "采用 Keep"});
+  const keep = page.locator("#agentReview").getByRole("button", {name: "全部 Keep"});
+  if (await page.locator("#agent").isHidden()) await page.locator("#assistantToggle").click();
   await keep.waitFor();
   assert.equal(await cell("A1").textContent(), "旧版提案");
   const legacySaved = page.waitForResponse(response => response.url().endsWith("/api/workspace") &&
@@ -207,5 +210,5 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
   await page.reload();
   await cell("A1").waitFor();
   assert.equal(await cell("A1").textContent(), "旧版提案");
-  assert.ok(await page.locator("#sheetReview").isHidden());
+  assert.ok(await page.locator("#agentReview").isHidden());
 });

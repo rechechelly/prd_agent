@@ -3,7 +3,9 @@ import { $, toast } from "../../shared";
 import { installToolbarPopover } from "../../editor/toolbar-popover";
 import { mountSpreadsheet } from "./index";
 import { readSpreadsheet, writeSpreadsheet } from "./io";
-import { workbookPreview } from "../workbook-review";
+import { workbookPreview, acceptedWorkbookEdits } from "../workbook-review";
+import { reviewCard } from "../review-card";
+import { workbookReviewParts } from "../../../shared/workbook-review-parts.mjs";
 
 export function installSheetImport() {
   const kind = $("kind"), input = $("sheetImport"), name = $("name"), submit = $("submit");
@@ -40,7 +42,8 @@ export function installSheetImport() {
 }
 
 export function spreadsheetPage({ changed, refresh, quote, completion }) {
-  let entry, grid, displayed, editable, rendering = 0;
+  let entry, grid, displayed, editable, shownProposal, original = false, rendering = 0;
+  let cached, localDecision;
   const trigger = $("exportWorkbook"), menu = $("sheetDownloadMenu");
   installToolbarPopover(menu, trigger, () => menu.firstElementChild);
   menu.addEventListener("beforetoggle", event => {
@@ -52,7 +55,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
     rendering++;
     if (menu.matches(":popover-open")) menu.hidePopover();
     grid?.dispose();
-    entry = grid = displayed = undefined;
+    entry = grid = displayed = shownProposal = cached = localDecision = undefined;
   }
   menu.onclick = async event => {
     const option = event.target.closest("button");
@@ -75,14 +78,14 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
   async function render(file) {
     const proposal = file.externalReviews?.find(item => (item.workbook || item.workbookEdit) && !item.resolved);
     const base = file.workbook;
-    const bar = $("sheetReview");
+    if (proposal !== shownProposal) original = false;
+    const showBase = original;
     let book = base, stale = false, failure;
     if (proposal?.workbookEdit) {
       // Remove the previous editable grid while verifying a newly arrived proposal.
       if (file !== entry || editable) close();
       const attempt = ++rendering;
-      bar.hidden = false;
-      bar.textContent = "正在核对工作簿版本…";
+      reviewCard({label: "正在核对工作簿版本…"});
       try {
         book = await workbookPreview(base, proposal.workbookEdit);
         stale = !book;
@@ -100,11 +103,27 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
         if (!stale) book = proposal.workbook;
       }
     }
-    if (file !== entry || editable !== !proposal) {
+    const choices = proposal?.reviewParts || {};
+    let plan, preview = showBase ? base : book;
+    if (proposal && !stale) {
+      plan = cached?.book === book && cached?.base === base ? cached.plan : workbookReviewParts(base,book,proposal.workbookEdit);
+      preview = plan.materialize(choices, !showBase);
+    }
+    function delta() {
+      if (!plan) return;
+      return (sheet,row,col) => {
+        const mark = plan.delta(showBase, sheet, row, col);
+        return mark && !choices[mark.part] ? mark : undefined;
+      };
+    }
+    if (file !== entry || editable !== !proposal || proposal !== shownProposal) {
       close();
       entry = file;
       editable = !proposal;
-      grid = mountSpreadsheet($("sheetMount"), book, {
+      shownProposal = proposal;
+      grid = mountSpreadsheet($("sheetMount"), preview, {
+        reviewDelta: delta(),
+        decidePart: proposal ? (part, keep) => localDecision?.(part,keep) : undefined,
         readOnly: !editable,
         completion: completion && {
           ...completion,
@@ -116,25 +135,38 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
           changed();
         },
       });
-    } else if (displayed !== book) grid.update(book);
-    displayed = book;
-    bar.hidden = !proposal;
-    if (!proposal) return;
-    bar.textContent = failure || (stale ? "工作簿已变更，请放弃旧建议后重新提问" : "工作簿修改预览");
-    for (const keep of [true, false]) {
-      const button = document.createElement("button");
-      button.textContent = keep ? "采用 Keep" : "放弃 Undo";
-      button.disabled = keep && stale;
-      button.onclick = () => {
-        const index = file.externalReviews.indexOf(proposal);
-        if (index < 0 || (keep && file.workbook !== base)) return render(file);
-        if (keep) file.workbook = book;
-        file.externalReviews.splice(index, 1);
-        changed();
-        refresh();
-      };
-      bar.append(button);
+    } else if (displayed !== preview || cached?.choices !== proposal?.reviewParts) grid.update(preview, delta());
+    cached = {base, book, plan, choices: proposal?.reviewParts};
+    displayed = preview;
+    if (!proposal) return reviewCard();
+    localDecision = (part, keep) => {
+      if (!plan || shownProposal !== proposal || file.workbook !== base || choices[part]) return;
+      const updated = {...choices,[part]: keep ? "keep" : "undo"};
+      if (Object.keys(updated).length === plan.count()) return decide(keep, updated);
+      proposal.reviewParts = updated;
+      changed();
+      render(file);
+    };
+    function decide(keep, selected = choices) {
+      const index = file.externalReviews.indexOf(proposal);
+      if (file !== entry || index < 0) return;
+      if (keep && file.workbook !== base) return render(file);
+      if (plan && file.workbook === base) {
+        const result = plan.materialize(selected, keep);
+        if (proposal.workbookEdit && result !== base && result !== book)
+          acceptedWorkbookEdits.set(result, {base,edit:proposal.workbookEdit,parts:{choices:selected,keep}});
+        file.workbook = result;
+      }
+      file.externalReviews.splice(index, 1);
+      changed();
+      refresh();
     }
+    reviewCard({
+      label: failure || (stale ? "工作簿已变更，请放弃旧建议后重新提问" : file.title + " · 待审阅"),
+      compareLabel: showBase ? "查看修改后" : "查看修改前",
+      compare: !stale && (() => { original = !original; render(file); }),
+      keep: !stale && (() => decide(true)), undo: () => decide(false),
+    });
   }
   return { render, close, openSearch: mode => grid?.openSearch(mode), clearCompletion: () => grid?.clearCompletion() };
 }

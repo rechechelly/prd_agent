@@ -8,6 +8,7 @@ import { removeTranscript } from "../agent/queue.mjs";
 import { chatStorageId, sessionStore } from "../agent/history.mjs";
 import { directoryExpansion } from "./directory-view.mjs";
 import { createWorkbook, validateWorkbook } from "../../shared/workbook.mjs";
+import { workbookReviewParts } from "../../shared/workbook-review-parts.mjs";
 import { replayWorkbookEdit } from "../../shared/workbook-review.mjs";
 import { pendingWorkbookEdit } from "./generation-log.mjs";
 
@@ -98,7 +99,7 @@ export function expandWorkspace(input, previous) {
       if (!prior) fault("文件已变更，请刷新", 409);
       file = { ...prior, title: file.title, parent: file.parent, position: file.position };
     } else if (file.type === "表格" && Object.hasOwn(file, "workbookSource")) {
-      const { workbookSource: source, ...metadata } = file;
+      const { workbookSource: source, workbookReviewParts: parts, ...metadata } = file;
       if (file.workbook || ((source === "saved" || prior) && !prior?.workbook)) fault("找不到要保存的原工作簿", 409);
       let workbook = prior?.workbook ?? createWorkbook();
       if (source !== "saved") {
@@ -108,8 +109,16 @@ export function expandWorkspace(input, previous) {
           pendingWorkbookEdit(file, source);
         const digest = book => createHash("sha256").update(JSON.stringify(book)).digest("hex");
         if (!edit || digest(workbook) !== edit.baseVersion) fault("工作簿版本已变化，无法采用此建议", 409);
-        workbook = replayWorkbookEdit(workbook, edit);
+        const base = workbook;
+        workbook = replayWorkbookEdit(base, edit);
         if (digest(workbook) !== source) fault("工作簿建议与保存版本不一致", 409);
+        if (parts) {
+          if (typeof parts.keep !== "boolean" || !parts.choices || Array.isArray(parts.choices) ||
+              typeof parts.choices !== "object" || Object.values(parts.choices).some(v => v !== "keep" && v !== "undo"))
+            fault("工作簿逐处审阅记录无效");
+          workbook = workbookReviewParts(base, workbook, edit).materialize(parts.choices, parts.keep);
+          validateWorkbook(workbook);
+        }
       }
       file = { ...metadata, workbook };
     } else if (file.type === "表格") {

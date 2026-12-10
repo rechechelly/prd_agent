@@ -195,6 +195,22 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
         });
       }), "浮层应避开可见的选中单元格");
     }
+    await page.setViewportSize({width: 1400, height: 920});
+    const first = page.locator('[data-cell="A10"]'), last = page.locator('[data-cell="C15"]');
+    await first.waitFor();
+    await last.waitFor();
+    const from = await first.boundingBox(), to = await last.boundingBox();
+    const initial = await grid.boundingBox();
+    await page.mouse.click(from.x + 6, from.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 6, to.y + 6, {steps: 5});
+    await page.mouse.up();
+    assert.equal(await page.locator(".ss-address").inputValue(), "A10:C15");
+    await verifyOverlay(tools, initial);
+    await grid.evaluate(el => { el.scrollTop = 1800; });
+    await tools.waitFor({state: "hidden"});
+    await grid.evaluate(el => { el.scrollTop = 0; });
+    await verifyOverlay(tools, initial);
     for (const width of [1400, 960]) {
       await page.setViewportSize({width, height: 850});
       const column = page.getByRole("columnheader", {name: "C", exact: true});

@@ -1,4 +1,5 @@
 import React from "react";
+import { reviewButtons, placeReviewButtons } from "../editor/review-actions";
 import { fileSearch } from "../editor/find-replace";
 import { boardSearchAdapter } from "./board-search";
 import { EditableBoard } from "./board-library";
@@ -7,7 +8,7 @@ import {
   Excalidraw,
   convertToExcalidrawElements,
   exportToCanvas,
-  getSceneVersion,
+  getSceneVersion, getCommonBounds, sceneCoordsToViewportCoords,
 } from "@excalidraw/excalidraw";
 const purple = "#6554ae",
   ink = "#36354c";
@@ -64,7 +65,7 @@ const sketch = [
   label(566, 138, "按状态筛选\n点击行查看详情", 14, "#756950"),
 ];
 export const demoScene = () => convertToExcalidrawElements(sketch);
-let root, api, owner, searchPanel;
+let root, api, owner, searchPanel, clearReview;
 export function boardSearch(rail) {
   searchPanel = fileSearch(rail, boardSearchAdapter(() => api, () => {
     document.querySelector("#boardMount .excalidraw")?.focus();
@@ -73,17 +74,58 @@ export function boardSearch(rail) {
 }
 export function unmountBoard() {
   searchPanel?.close();
+  clearReview?.();
+  clearReview = undefined;
   owner = null;
   root?.unmount();
   root = api = null;
 }
-export function mountBoard(doc, mount, onSceneChange, preview, focusIds) {
+export function mountBoard(doc, mount, onSceneChange, preview, focusIds, review) {
   unmountBoard();
   owner = doc;
   api = null;
   root = createRoot(mount);
   const elements = preview ?? doc.scene ?? [];
-  let lastSearchVersion;
+  let lastSearchVersion, active, position;
+  if (review) {
+    const tools = reviewButtons(keep => active && review.decide(active,keep));
+    tools.classList.add("floating-review");
+    tools.hidden = true;
+    mount.after(tools);
+    let selected;
+    position = (items, state) => {
+      const bounds = mount.getBoundingClientRect();
+      const candidates = items.filter(e => !e.isDeleted && review.ids.has(e.id));
+      const project = (sceneX,sceneY) => sceneCoordsToViewportCoords({sceneX,sceneY},state);
+      function rect(e) {
+        const [x,y,right,bottom] = getCommonBounds([e]);
+        const a = project(x,y), b = project(right,bottom);
+        return {left:a.x,top:a.y,right:b.x,bottom:b.y};
+      }
+      const item = candidates.find(e => e.id === selected) || candidates.find(e => {
+        const r = rect(e);
+        return r.left < bounds.right && r.right > bounds.left && r.top < bounds.bottom && r.bottom > bounds.top;
+      });
+      active = item?.id;
+      placeReviewButtons(tools,item && rect(item),bounds);
+    };
+    const pick = e => {
+      const state = api?.getAppState();
+      if (!state) return;
+      const items = api.getSceneElements();
+      const hit = [...items].reverse().find(el => {
+        if (!review.ids.has(el.id)) return false;
+        const [x,y,r,b] = getCommonBounds([el]);
+        const a = sceneCoordsToViewportCoords({sceneX:x,sceneY:y},state);
+        const z = sceneCoordsToViewportCoords({sceneX:r,sceneY:b},state);
+        return e.clientX >= a.x-3 && e.clientX <= z.x+3 && e.clientY >= a.y-3 && e.clientY <= z.y+3;
+      });
+      selected = hit?.id;
+      position(items,state);
+    };
+    mount.addEventListener("pointerdown",pick,true);
+    clearReview = () => { tools.remove(); mount.removeEventListener("pointerdown",pick,true); };
+  }
   let focusElements = focusIds?.size
     ? elements.filter((e) => focusIds.has(e.id) || focusIds.has(e.containerId))
     : null;
@@ -108,6 +150,7 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds) {
         scrollToContent: !focusElements?.length && (!!preview || !doc.view),
       },
       onChange: (items, state, files) => {
+        position?.(items,state);
         if (searchPanel?.isOpen) {
           const version = getSceneVersion(items);
           if (version !== lastSearchVersion) {
@@ -174,6 +217,30 @@ export async function sceneImage(elements, files = {}, bg = "#ffffff") {
     exportPadding: 10,
   });
   return canvas.toDataURL("image/png");
+}
+
+export function boardReviewScene(scene, patch, original) {
+  const before = scene.filter(e => !e.isDeleted);
+  const after = proposedScene(scene, patch);
+  const peers = new Map((original ? after : before).map(e => [e.id, e]));
+  const focus = new Set(), outlines = [];
+  function mark(element, deleted) {
+    const strokeColor = deleted ? "#a33332" : "#197641";
+    const backgroundColor = deleted ? "#fce3e1" : "#dcf5e6";
+    focus.add(element.id);
+    if (element.type === "image") {
+      const {x, y, width, height, angle} = element;
+      outlines.push({type: "rectangle", x, y, width, height, angle,
+        strokeColor, strokeWidth: 3, roughness: 0, backgroundColor: "transparent"});
+    }
+    return {...element, strokeColor, backgroundColor};
+  }
+  let elements = (original ? before : after).map(e => peers.get(e.id) === e ? e : mark(e, original));
+  if (!original) {
+    const ids = new Set(after.map(e => e.id));
+    elements = before.filter(e => !ids.has(e.id)).map(e => mark(e, true)).concat(elements);
+  }
+  return {elements: elements.concat(convertToExcalidrawElements(outlines)), focus};
 }
 
 // Convert only touched elements. Untouched layers retain native styling, images and IDs.

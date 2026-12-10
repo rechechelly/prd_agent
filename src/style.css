@@ -658,6 +658,7 @@ button.primary:hover,
   margin-bottom: 3px;
 }
 #agentReview {
+  flex-wrap:wrap;
   margin: 0 5px -6px;
   padding: 8px 6px 13px;
   display: flex;
@@ -734,8 +735,6 @@ dialog select {
   flex: 1;
   min-height: 0;
 }
-#sheetReview { padding: 6px 16px; background: #f0edf9; }
-#sheetReview button { margin-left: 8px; }
 .switch {
   display: flex;
   gap: 5px;
@@ -868,16 +867,6 @@ dialog textarea {
 }
 #agent {
   flex: none;
-}
-#changeBar {
-  background: #f0edf9;
-  padding: 10px;
-  border-radius: 7px;
-  margin: 9px 0;
-}
-#changeBar button {
-  border: 1px solid #ccc5df;
-  margin: 3px;
 }
 .ref {
   background: #ede8fa;
@@ -1108,22 +1097,6 @@ button.danger:hover {
   margin: 3px 12px;
   font-family: ui-monospace, monospace;
 }
-#changeBar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 10px;
-  background: #f5f7f6;
-  color: #405249;
-  font-size: 12px;
-}
-#changeBar button {
-  padding: 3px 7px;
-  border: 1px solid #cbd6ce;
-  border-radius: 5px;
-  background: white;
-}
 .chatToolCalls > div {
   display: flex;
   flex-wrap: wrap;
@@ -1260,22 +1233,6 @@ button.danger:hover {
   line-height: 1.7;
 }
 
-#boardReview:not([hidden]) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--line);
-  background: #f4f2fc;
-}
-#boardReview span {
-  flex: 1;
-}
-#boardReview button {
-  border: 1px solid #c8c4d6;
-  border-radius: 5px;
-  padding: 3px 8px;
-}
 #resultName {
   box-sizing: border-box;
   line-height: 1.3;

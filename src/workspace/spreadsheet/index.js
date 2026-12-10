@@ -67,7 +67,8 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     redo = [],
     localFilters = new Map(),
     selections = new Map();
-  let book = initial || createWorkbook(),
+  let reviewDelta = options.reviewDelta,
+    book = initial || createWorkbook(),
     sheet = book.sheets[0],
     a = { row: 0, column: 0 },
     b = a,
@@ -161,7 +162,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     const proposals = completion?.cells, ranges = areas();
     selectedMerge = readOnly ? undefined : mergeTarget(ranges, geo.merges);
     grid.update(
-      { sheet, a, b, areas: ranges, geo, value, display, searchHits, searchHit, proposals, filters: filters(), uid },
+      { sheet, reviewDelta, a, b, areas: ranges, geo, value, display, searchHits, searchHit, proposals, filters: filters(), uid },
       scrollTo,
     );
     if (document.activeElement !== posBox) posBox.value = selection().ranges.join(", ");
@@ -570,6 +571,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       cancelEdit: () => redraw(),
       move: adjust,
       completionKey: (event) => completion?.keydown(event),
+      decidePart: options.decidePart,
       selectAll: () => select({ row: 0, column: 0 }, { row: geo.lastRow, column: geo.lastCol }),
       axis: selectAxis,
       resize(axis, index, pixels) {
@@ -826,8 +828,9 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     getWorkbook: () => book,
     getSelection: selection,
     clearCompletion: () => completion?.clear(),
-    update(next) {
-      if (book === next) return;
+    update(next, delta) {
+      if (book === next && reviewDelta === delta) return;
+      reviewDelta = delta;
       cancelFilter?.();
       completion?.clear();
       book = next;

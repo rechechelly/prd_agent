@@ -41,3 +41,6 @@ span[data-inline-delta="remove"]+span[data-inline-delta="add"]{margin-inline-sta
 }
 @keyframes completionSpin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .completionPending::before { animation: none; } }
+
+.inline-edit-actions.floating-review { position:fixed; z-index:9; margin:0; }
+.inline-edit-actions[hidden] { display:none!important; }

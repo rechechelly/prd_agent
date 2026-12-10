@@ -1,3 +1,4 @@
+import { reviewButtons } from "./review-actions";
 import { diffArrays } from "diff";
 import DOMPurify from "dompurify";
 import { mergeRegions } from "./review-merge";
@@ -101,8 +102,20 @@ export function planEdits(base, proposal, current) {
       !b.childNodes.length
     )
       return replacement([a], [b]);
-    if (a.localName === "table" && tableShape(a) !== tableShape(b))
-      return replacement([a], [b]);
+    if (a.localName === "table" && tableShape(a) !== tableShape(b)) {
+      if (!simpleColumnCount(a) || !simpleColumnCount(b)) return replacement([a], [b]);
+      // Show individual row/cell differences but accept the rectangular structure atomically.
+      const id = count, children = align(a, b);
+      count = id + 1;
+      return (parent, choice) => {
+        const mode = choice(id);
+        if (mode !== "review") return copy(mode === "keep" ? b : a)(parent);
+        const table = b.cloneNode(false);
+        children.forEach(op => op(table, () => "review"));
+        for (const element of table.querySelectorAll("[data-inline-change]")) element.dataset.inlineChange = id;
+        parent.append(table);
+      };
+    }
     const children = align(a, b);
     return (parent, choice) => {
       const el = b.cloneNode(false);
@@ -241,24 +254,7 @@ export function wireEdits(root, decide, focusIndex, conflicts) {
     groups.set(Number(el.dataset.inlineChange), el);
   for (const [id, el] of groups) {
     const conflict = conflicts?.has(id);
-    const buttons = root.ownerDocument.createElement("span");
-    buttons.className = "inline-edit-actions";
-    if (conflict) buttons.append("修改冲突 ");
-    for (const [label, keep] of [
-      ["Undo", false],
-      ["Keep", true],
-    ]) {
-      const button = root.ownerDocument.createElement("button");
-      button.type = "button";
-      button.textContent = conflict ? (keep ? "采用建议" : "保留当前") : label;
-      button.title = (keep ? "采用" : "放弃") + "此处修改";
-      button.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        decide(id, keep);
-      };
-      buttons.append(button);
-    }
+    const buttons = reviewButtons(keep => decide(id, keep), conflict);
     // Keep controls outside links and inside valid table/list containers.
     if (el.matches("tr,thead,tbody,tfoot,ul,ol,table")) {
       (

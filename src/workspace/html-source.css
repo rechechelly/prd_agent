@@ -1,5 +1,3 @@
-#htmlChangeBar { display:flex; align-items:center; gap:8px; padding:6px 14px; background:#f1f4f8; font-size:12px; }
-#htmlChangeBar button { border:1px solid #c8cfdb; border-radius:4px; }
 #htmlSourceEditor, #htmlDiff { flex:1; min-height:0; min-width:0; }
 #htmlSourceEditor { display:flex; align-items:flex-start; overflow:auto; background:#fbfcff; position:relative; }
 #htmlLineNumbers,#htmlInput,#htmlInput pre,#htmlDiff {

@@ -33,7 +33,9 @@ export function selectionToolbar(root, actions) {
     refreshColors(style);
     if (structure.contains(merge)) syncMergeButton(merge, target);
   }
+  let requested = false;
   function show(axis, area, canRestore, hasHiddenRows) {
+    requested = true;
     structure.replaceChildren();
     // Measure the toolbar with its new controls, then reveal it with the freshly drawn selection.
     bar.style.visibility = "hidden";
@@ -81,7 +83,7 @@ export function selectionToolbar(root, actions) {
     return [left + gap, top - bar.offsetHeight - gap];
   }
   function position() {
-    if (bar.hidden) return;
+    if (!requested) return;
     const bounds = grid.getBoundingClientRect();
     let rect;
     for (const cell of grid.querySelectorAll('.ss-cell[aria-selected="true"]')) {
@@ -93,9 +95,10 @@ export function selectionToolbar(root, actions) {
     if (rect) {
       placeTableToolbar(bar, rect, bounds, placeOverflow);
       bar.style.visibility = "";
-    } else hide();
+    } else bar.hidden = true;
   }
   function hide() {
+    requested = false;
     for (const panel of bar.querySelectorAll(":popover-open")) panel.hidePopover();
     bar.hidden = true;
   }

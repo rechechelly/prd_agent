@@ -24,6 +24,8 @@ import { installReferenceInput } from "./chat/reference-input";
 import { contentDigest, documentRange, rangeReference } from "./editor/selection-reference";
 import { installWorkspaceSettings } from "./workspace/settings";
 import { exampleWorkspace } from "./workspace/example";
+import { splitBoardPatch } from "./workspace/board-review-parts";
+import { reviewCard } from "./workspace/review-card";
 import { planEdits, wireEdits } from "./editor/edit-comparison";
 import { fileKey, maxAttachmentBytes, resolveFile } from "../shared/assistant-context.mjs";
 import {
@@ -35,7 +37,7 @@ import { DOMSerializer, DOMParser as SchemaParser } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { StepMap } from "@tiptap/pm/transform";
 import {
-  boardSearch,
+  boardSearch, boardReviewScene,
   mountBoard,
   unmountBoard,
   proposedScene,
@@ -279,11 +281,7 @@ function reviewDraft(focusIndex) {
     || target?.externalReviews?.find(m => typeof m.proposed === "string" && !m.resolved);
   const isHtml = page === "result" && target?.type === "交互 HTML";
   const preview = $(isHtml ? "htmlDiff" : "draftPreview");
-  const review = $("agentReview");
-  const bar = $(isHtml ? "htmlChangeBar" : "changeBar");
-  bar.hidden = !pending || (isHtml && !rawMode);
-
-  review.hidden = !pending;
+  if (!pending) reviewCard();
   const stale =
     pending && isHtml &&
     (pending.reviewCurrent ?? pending.base) !== target.html;
@@ -321,18 +319,6 @@ function reviewDraft(focusIndex) {
   }
   if (visibleProposal !== pending && focusIndex === undefined) focusIndex = 0;
   visibleProposal = pending;
-  bar.replaceChildren(
-    stale
-      ? "正文已变化，请放弃旧建议并重新请求修改。"
-      : remaining + " 处修改待审阅" + (conflicts ? "，其中 " + conflicts + " 处与当前正文冲突" : ""),
-  );
-  const action = (label, cb) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.onclick = cb;
-    bar.append(button);
-  };
   function decide(id, keep, confirmed = false) {
     if (scopedDocument) id = null;
     if (
@@ -408,24 +394,17 @@ function reviewDraft(focusIndex) {
     else reviewDraft(id);
     header();
   }
-  const toggle = () => {
-    previewOriginal = !previewOriginal;
-    reviewDraft(0);
-  };
-  if (!stale) action(previewOriginal ? "查看行内修改" : "查看原文", toggle);
-  if (stale || !remaining) action("放弃建议", () => decide(null, false));
-  if (!stale && !remaining) action("Keep", () => decide(null, true));
-  review.querySelector("span").textContent =
-    doc.title + " · " + remaining + " 处" + (conflicts ? "（" + conflicts + " 处冲突）" : "");
-  $("adoptAgentEdit").disabled = !!stale;
-  $("adoptAgentEdit").onclick = () => decide(null, true);
-  $("discardAgentEdit").onclick = () => decide(null, false);
-  $("compareAgentEdit").disabled = !!stale;
-  $("compareAgentEdit").onclick = () => {
-    if (isHtml) rawMode = true;
-    previewOriginal = false;
-    reviewDraft(0);
-  };
+  reviewCard({
+    label: stale ? "文件已变化，请放弃旧建议" : target.title + " · " + remaining + " 处待审阅" +
+      (conflicts ? "（" + conflicts + " 处冲突）" : ""),
+    keep: !stale && (() => decide(null, true)), undo: () => decide(null, false),
+    compareLabel: inline && (!isHtml || rawMode) ? "查看原文" : "查看修改",
+    compare: !stale && (() => {
+      previewOriginal = inline && (!isHtml || rawMode);
+      if (isHtml) rawMode = true;
+      reviewDraft(0);
+    }),
+  });
   if (!inline || (isHtml && !rawMode)) return;
   const content = plan.preview(choices);
   preview.replaceChildren(...content.body.childNodes);
@@ -613,53 +592,56 @@ function show(p) {
   tree();
   header();
 }
-let mountedBoard, mountedPatch;
+let mountedBoard, mountedPatch, mountedOriginal;
 function updateBoard() {
   const session = selectedSession(doc),
     msg = session.messages.findLast((m) => targetsFile(m, session, doc) && m.canvasPatch && !m.resolved)
       || doc.externalReviews?.find(m => m.canvasPatch && !m.resolved);
-  const bar = $("boardReview");
-  const stale = msg && sceneVersion(doc.scene) !== msg.canvasBase;
+  const file = doc;
+  const stale = msg && sceneVersion(file.scene) !== msg.canvasBase;
   const patch = !stale && msg ? msg.canvasPatch : null;
-  bar.hidden = !msg;
-  if (mountedBoard === doc && mountedPatch === patch && !msg) return;
-  if (mountedBoard !== doc || mountedPatch !== patch) {
-    mountedBoard = doc;
+  if (mountedBoard !== file || mountedPatch !== patch || mountedOriginal !== previewOriginal) {
+    mountedBoard = file;
     mountedPatch = patch;
-    mountBoard(
-      doc,
-      $("boardMount"),
-      changed,
-      patch ? proposedScene(doc.scene, patch) : undefined,
-      patch && new Set(patch.elements.map((e) => e.id)),
-    );
+    mountedOriginal = previewOriginal;
+    const preview = patch && boardReviewScene(file.scene || [], patch, previewOriginal);
+    mountBoard(file, $("boardMount"), changed, preview?.elements, preview?.focus, patch && {
+      ids: new Set([...patch.remove, ...patch.elements.map(e => e.id)]),
+      decide: (id, keep) => decide(keep, id),
+    });
   }
-  if (!msg) return;
-  bar.replaceChildren();
-  const label = document.createElement("span");
-  label.textContent = stale
-    ? "画布已更新，请放弃旧建议后重新提问"
-    : "画布修改预览";
-  bar.append(label);
-  for (const keep of [false, true]) {
-    const button = document.createElement("button");
-    button.textContent = keep ? "采用 Keep" : "放弃 Undo";
-    button.disabled = keep && stale;
-    button.onclick = () => {
-      if (keep) {
-        if (sceneVersion(doc.scene) !== msg.canvasBase) return updateBoard();
-        doc.scene = proposedScene(doc.scene, msg.canvasPatch);
-        delete doc.view;
-      }
-      msg.resolved = keep ? "已采用画布修改" : "已放弃画布修改";
-      delete msg.canvasPatch;
-      delete msg.canvasBase;
-      mountedBoard = null;
+  if (!msg) return reviewCard();
+  function decide(keep, id) {
+    if (file !== doc || msg.resolved || (id && msg.canvasPatch !== patch)) return;
+    if ((keep || id) && sceneVersion(file.scene) !== msg.canvasBase) return updateBoard();
+    const [chosen, remaining] = id ? splitBoardPatch(patch,file.scene,id) : [patch];
+    if (keep) {
+      file.scene = proposedScene(file.scene, chosen);
+      delete file.view;
+    }
+    if (remaining && (remaining.remove.length || remaining.elements.length)) {
+      msg.canvasPatch = remaining;
+      msg.canvasBase = sceneVersion(file.scene);
+      msg.partialCanvas = keep ? (msg.partialCanvas || 0) | 1 : (msg.partialCanvas || 0) | 2;
       changed();
       chat();
-    };
-    bar.append(button);
+      return;
+    }
+    const decisions = (msg.partialCanvas || 0) | (keep ? 1 : 2);
+    msg.resolved = decisions === 3 ? "已部分采用" : keep ? "已采用画布修改" : "已放弃画布修改";
+    delete msg.partialCanvas;
+    delete msg.canvasPatch;
+    delete msg.canvasBase;
+    previewOriginal = false;
+    changed();
+    chat();
   }
+  reviewCard({
+    label: stale ? "画布已更新，请放弃旧建议" : file.title + " · 待审阅",
+    compareLabel: previewOriginal ? "查看修改后" : "查看修改前",
+    compare: !stale && (() => { previewOriginal = !previewOriginal; updateBoard(); }),
+    keep: !stale && (() => decide(true)), undo: () => decide(false),
+  });
 }
 let navigation = 0;
 async function openDoc(d, replace = false) {
@@ -708,7 +690,6 @@ async function openDoc(d, replace = false) {
     } else {
       $("htmlSourceEditor").hidden =
         $("htmlDiff").hidden =
-        $("htmlChangeBar").hidden =
           true;
       chat();
     }
@@ -1298,10 +1279,8 @@ function chat(focusIndex) {
   $("askForm").querySelector(".send").disabled =
     !!pendingUploads.get(session);
   if (page === "boardPage") {
-    $("agentReview").hidden = true;
     updateBoard();
   } else if (page === "sheetPage") {
-    $("agentReview").hidden = true;
     workbookPage.render(file);
   } else reviewDraft(focusIndex);
   if (messages.length) area.scrollTop = area.scrollHeight;

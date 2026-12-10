@@ -1,3 +1,4 @@
+import { reviewButtons, placeReviewButtons } from "../../editor/review-actions";
 import { address, columnName, defaultAxisSize, limit, ROWS, COLS, resizedAxis, sizedAxis, selectionBounds } from "./geometry";
 import { installAxisResize } from "./axis-resize";
 import { gridScrollAxis } from "./scroll-axis";
@@ -91,6 +92,13 @@ export function createGrid(el, events, readOnly) {
     const left = bounds.left + x * zoom, top = bounds.top + y * zoom;
     return { left, top, right: left + w.size(column) * zoom, bottom: top + h.size(rank) * zoom };
   }
+  let activePart;
+  const review = events.decidePart && reviewButtons(keep => activePart && events.decidePart(activePart, keep));
+  if (review) {
+    review.classList.add("floating-review");
+    review.hidden = true;
+    el.after(review);
+  }
   function render() {
     frame = 0;
     if (!view) return;
@@ -162,6 +170,12 @@ export function createGrid(el, events, readOnly) {
       const proposal = view.proposals?.get(key);
       const shownStyle = proposal ? proposal.style : style;
       paintCell(cell, shownStyle, view.value(sheet.id, key));
+      const delta = view.reviewDelta?.(sheet, row, column);
+      if (delta) {
+        cell.dataset.inlineDelta = delta.kind;
+        cell.dataset.reviewPart = delta.part;
+        if (delta.removed !== undefined) cell.prepend(String(delta.removed));
+      }
       if (proposal) {
         const before = cell.textContent,
           added = document.createElement("ins");
@@ -190,6 +204,8 @@ export function createGrid(el, events, readOnly) {
         if (!merged.some((m) => m.left <= c && m.right >= c)) cellAt(row, c, i, i, c);
       const rowhead = box("ss-head ss-row", String(row + 1), x0, top, gutter, h.size(i));
       rowhead.setAttribute("role", "rowheader");
+      const rowDelta = view.reviewDelta?.(sheet, row, null);
+      if (rowDelta) Object.assign(rowhead.dataset, {inlineDelta:rowDelta.kind, reviewPart:rowDelta.part});
       rowhead.dataset.row = row;
       if (!readOnly) rowhead.classList.toggle("ss-has-leading-edge", i > 0);
       if (i < vertical.freeze) rowhead.classList.add("ss-pinned-head");
@@ -210,6 +226,8 @@ export function createGrid(el, events, readOnly) {
         heading,
       );
       node.setAttribute("role", "columnheader");
+      const columnDelta = view.reviewDelta?.(sheet, null, c);
+      if (columnDelta) Object.assign(node.dataset, {inlineDelta:columnDelta.kind, reviewPart:columnDelta.part});
       node.dataset.column = c;
       if (!readOnly) node.classList.toggle("ss-has-leading-edge", c > 0);
       if (c < horizontal.freeze) node.classList.add("ss-pinned-head");
@@ -281,6 +299,17 @@ export function createGrid(el, events, readOnly) {
         edit.style.width = Math.max(100, w.size(editing.column)) + "px";
         edit.style.height = h.size(rank) + "px";
       }
+    }
+    if (review) {
+      const bounds = el.getBoundingClientRect();
+      const selected = layer.querySelector('[data-cell="' + address(a.row,a.column) + '"][data-review-part]');
+      const anchor = selected || [...layer.querySelectorAll("[data-review-part]")].find(node => {
+        const r = node.getBoundingClientRect();
+        return r.left < bounds.right && r.right > bounds.left && r.top < bounds.bottom && r.bottom > bounds.top;
+      });
+      activePart = anchor?.dataset.reviewPart;
+      review.title = activePart === "structure" ? "行列结构及关联修改" : anchor?.dataset.cell || "";
+      placeReviewButtons(review, anchor?.getBoundingClientRect(), bounds);
     }
     events.positionTools();
   }
@@ -371,20 +400,10 @@ export function createGrid(el, events, readOnly) {
         drag = { kind: "column", start: e.shiftKey && !add ? view.a : p, keep };
         events.axis("column", drag.start.column, p.column, keep);
       } else {
-        if (
-          !readOnly &&
-          !add &&
-          !e.shiftKey &&
-          lastCell?.address === address(p.row, p.column) &&
-          e.timeStamp - lastCell.time < 380
-        ) {
-          lastCell = null;
-          events.select(p, p);
-          events.edit();
-          return;
-        }
+        const secondClick = !readOnly && !add && !e.shiftKey &&
+          lastCell?.address === address(p.row, p.column) && e.timeStamp - lastCell.time < 380;
         lastCell = null;
-        drag = { kind: "cells", start: e.shiftKey && !add ? view.a : p, keep };
+        drag = { kind: "cells", start: e.shiftKey && !add ? view.a : p, keep, secondClick };
         events.select(drag.start, p, undefined, keep);
       }
       (drag.kind === "fill" ? handle : el).setPointerCapture(e.pointerId);
@@ -418,6 +437,12 @@ export function createGrid(el, events, readOnly) {
   el.addEventListener(
     "pointerup",
     (e) => {
+      if (drag?.secondClick && !drag.moved) {
+        drag = null;
+        events.edit();
+        if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+        return;
+      }
       if (drag?.kind === "cells" && !drag.moved && !e.shiftKey && !e.ctrlKey && !e.metaKey)
         lastCell = { address: address(drag.start.row, drag.start.column), time: e.timeStamp };
       if (drag?.kind === "fill") { if (drag.to) events.fillTo(drag.to); draw(); }

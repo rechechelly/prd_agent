@@ -73,7 +73,7 @@ export function packWorkspace(data) {
               prior && JSON.stringify(item.workbook) === base ? "saved" : undefined;
             if (source) {
               const { workbook, ...metadata } = item;
-              return { ...metadata, workbookSource: source };
+              return { ...metadata, workbookSource: source, ...(source !== "saved" && accepted?.parts && {workbookReviewParts:accepted.parts}) };
             }
           }
         }
