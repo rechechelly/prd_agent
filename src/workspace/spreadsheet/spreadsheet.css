@@ -374,6 +374,8 @@
 .ss-functions > div:not(.ss-function-list) { max-width:260px; padding:3px; }
 .ss-signature { font-family:ui-monospace,monospace; margin-bottom:4px; overflow-wrap:anywhere; }
 .ss-signature strong { color:var(--ss-active); text-decoration:underline; }
+.ss-formula-example { margin-top:7px; color:var(--muted); }
+.ss-formula-example code { display:block; margin-top:2px; color:var(--ss-ink); font-family:ui-monospace,monospace; overflow-wrap:anywhere; }
 .ss-tab-group { display:flex; flex:none; align-items:center; }
 .ss-tabs .ss-tab-delete { opacity:0; width:20px; padding:2px; }
 .ss-tab-group:hover .ss-tab-delete, .ss-tab-group:focus-within .ss-tab-delete { opacity:1; }
@@ -451,7 +453,7 @@
 .ss-dedup > div:last-child button:last-child { color:white; background:var(--ss-active); }
 
 .ss-filter-panel { right:auto; overflow:auto; }
-.ss-selection-tools { position:fixed; width:max-content; }
+.ss-selection-tools { position:fixed; width:max-content; overflow:auto; overscroll-behavior:contain; }
 
 .ss-formula-actions { display:none; align-items:center; gap:1px; padding-inline:3px; }
 .sheet-editor:has(.ss-editor:focus, .ss-formula label input:focus) .ss-formula-actions { display:flex; }

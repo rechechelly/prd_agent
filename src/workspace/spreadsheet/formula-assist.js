@@ -1,19 +1,11 @@
 import { FUNCTION_NAMES, callAt, functionSignature, nameAt, refAt, scanReferences } from "xlcalc";
-import { functionDescription } from "xlcalc/function-text";
+import { formulaDescriptions } from "./formula-reference/descriptions.zh-CN.mjs";
+import { formulaExample } from "./formula-reference/examples.mjs";
+import { formulaParameterName } from "./formula-reference/parameters.zh-CN.mjs";
 import { rangeLabel } from "./ranges";
 import { selectionBounds } from "./geometry";
 
 const common = ["SUM", "AVERAGE", "COUNT", "IF", "TEXT", "VALUE", "SUMIF", "VLOOKUP"];
-const help = {
-  TEXT: '按指定格式把数值转换为文本，例如 TEXT(A1, "yyyy-mm")。',
-  VALUE: "将表示数字的文本转换为数值。",
-  SUM: "将数字、单元格或区域相加。",
-  AVERAGE: "计算数值的算术平均值。",
-  COUNT: "统计数值的个数。",
-  IF: "根据条件返回对应的值。",
-  SUMIF: "对满足条件的单元格求和。",
-  VLOOKUP: "在区域首列查找，并返回指定列的值。",
-};
 const palette = ["#346bdf", "#d27a21", "#168466", "#a149b0"];
 
 export function formulaAssist(root, bar, onReferences, positionMenu) {
@@ -28,7 +20,6 @@ export function formulaAssist(root, bar, onReferences, positionMenu) {
     prefix,
     pair,
     picking;
-  const description = (name) => help[name] || functionDescription(name);
   const relevant = (el) => el === bar || el?.classList?.contains("ss-editor");
   function refresh() {
     if (!editor || !editor.value.startsWith("=")) {
@@ -81,11 +72,17 @@ export function formulaAssist(root, bar, onReferences, positionMenu) {
       args.forEach((arg, i) => {
         if (i) line.append(", ");
         const part = document.createElement(i === current ? "strong" : "span");
-        part.textContent = arg.optional ? "[" + arg.name + "]" : arg.name;
+        const label = formulaParameterName(name, arg.name);
+        part.textContent = arg.optional ? "[" + label + "]" : label;
         line.append(part);
       });
       line.append(signature.repeat ? ", …)" : ")");
-      tip.append(line, description(name) || "");
+      const example = document.createElement("div");
+      example.className = "ss-formula-example";
+      const code = document.createElement("code");
+      code.textContent = formulaExample(name);
+      example.append("示例", code);
+      tip.append(line, formulaDescriptions[name], example);
       panel.append(tip);
     }
     panel.hidden = !panel.childNodes.length;

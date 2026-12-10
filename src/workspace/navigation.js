@@ -2,7 +2,7 @@ import { readFileDetail, online } from "../service";
 import { rememberFile, rememberChat } from "./save-records";
 import { chats } from "../chat/chat-sessions";
 
-let ownerPath;
+export let ownerPath;
 const loading = new WeakMap();
 export function configureNavigation(owner) {
   if (owner) ownerPath = new URL(encodeURIComponent(owner), document.baseURI).pathname;

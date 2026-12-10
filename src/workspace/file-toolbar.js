@@ -24,8 +24,7 @@ export function renderFileToolbar(page, file, { online, completion }) {
     title.previousElementSibling.outerHTML = icon(glyphs[kind]);
     $("htmlModes").hidden = kind !== "html";
     $("sheetTools").hidden = kind !== "sheet";
-    $("canvasTools").hidden = kind !== "canvas";
-    toolbar.querySelector(".fileTools").hidden = kind === "document" || kind === "folder";
+    toolbar.querySelector(".fileTools").hidden = kind !== "html" && kind !== "sheet";
   }
   if (title.textContent !== file.title) title.textContent = title.title = file.title;
   $("generationRuns").hidden = !online || (page !== "boardPage" && page !== "result");

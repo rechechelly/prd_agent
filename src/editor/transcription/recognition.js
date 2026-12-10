@@ -5,6 +5,7 @@ export async function startRecognition({ config, threshold, level, partial, sett
   const url = new URL("./api/asr/realtime", document.baseURI);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(url);
+  let lastSettledSegment = -1;
   let stopMic = () => {}, closed = false, finishing = false, finishTimeout;
   let resolveReady, rejectReady, resolveDone, rejectDone;
   const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
@@ -39,10 +40,15 @@ export async function startRecognition({ config, threshold, level, partial, sett
     try {
       const item = JSON.parse(event.data);
       if (item.type === "ready") { clearTimeout(connectTimeout); resolveReady(); }
-      else if (item.type === "text") partial(item.text);
-      else if (item.type === "done") {
-        if (item.final) close();
-        else { partial(item.text); settled(); }
+      else if (item.type === "done" && item.final) close();
+      else if (item.type === "text" || item.type === "done") {
+        if (!Number.isInteger(item.segment) || typeof item.text !== "string") throw Error();
+        if (item.segment <= lastSettledSegment) return;
+        if (item.type === "text") partial(item.text);
+        else {
+          lastSettledSegment = item.segment;
+          settled(item.text);
+        }
       } else if (item.type === "error") fail(Error(item.error));
     } catch { fail(Error("语音服务返回了无效数据，已识别文字仍保留在草稿中")); }
   };

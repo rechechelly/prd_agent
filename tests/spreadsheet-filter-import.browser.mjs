@@ -171,6 +171,50 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
       }
     });
   }
+  await t.test("选整列、整行时浮动工具和粘贴菜单避开选区，网格保持原位", async sub => {
+    const file = {id: randomUUID(), title: "悬浮工具", type: "表格", workbook: {
+      sheets: [{id: "main", name: "明细", cells: {A1: {value: "日期"}, B1: {value: "金额"}}}],
+    }};
+    const page = await savedWorkspace(sub, browser, file);
+    const grid = page.getByRole("grid", {name: "工作表网格"});
+    const tools = page.getByRole("toolbar", {name: "选区工具"});
+    async function verifyOverlay(overlay, original) {
+      await overlay.waitFor();
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      assert.deepEqual(await grid.boundingBox(), original);
+      assert.ok(await overlay.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const bounds = document.querySelector(".ss-grid").getBoundingClientRect();
+        return [...document.querySelectorAll('.ss-cell[aria-selected="true"]')].every(cell => {
+          const r = cell.getBoundingClientRect();
+          return box.right <= Math.max(r.left, bounds.left) || box.left >= Math.min(r.right, bounds.right) ||
+            box.bottom <= Math.max(r.top, bounds.top) || box.top >= Math.min(r.bottom, bounds.bottom);
+        });
+      }), "浮层应避开可见的选中单元格");
+    }
+    for (const width of [1500, 950]) {
+      await page.setViewportSize({width, height: 800});
+      await page.getByRole("columnheader", {name: "C", exact: true}).waitFor();
+      const before = await grid.boundingBox();
+      for (const [role, name] of [["columnheader", "C"], ["rowheader", "7"]]) {
+        await page.getByRole(role, {name, exact: true}).click();
+        await verifyOverlay(tools, before);
+        await tools.getByRole("combobox", {name: "粘贴"}).click();
+        await verifyOverlay(page.getByRole("listbox", {name: "粘贴"}), before);
+        await page.keyboard.press("Escape");
+      }
+    }
+    await page.getByRole("button", {name: "放大表格", exact: true}).click();
+    await page.getByRole("columnheader", {name: "A", exact: true}).click();
+    const before = await grid.boundingBox();
+    const header = await page.getByRole("columnheader", {name: "A", exact: true}).boundingBox();
+    await page.keyboard.down("Shift");
+    await page.mouse.click(before.x + before.width - 12, header.y + header.height / 2);
+    await page.keyboard.up("Shift");
+    await verifyOverlay(tools, before);
+    await tools.getByRole("combobox", {name: "粘贴"}).click();
+    await verifyOverlay(page.getByRole("listbox", {name: "粘贴"}), before);
+  });
   await t.test("顶栏同一按钮可连续合并和拆分，随选区与工作表更新", async sub => {
     const file = {id: randomUUID(), title: "合并单元格", type: "表格", workbook: {sheets: [
       {id: "main", name: "明细", cells: {A1: {value: "标题"}}},

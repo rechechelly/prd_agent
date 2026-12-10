@@ -1,5 +1,6 @@
 import WebSocket from "ws";
-import { transcript, transcribe } from "./transcribe.mjs";
+import { decodeWindows } from "./decode-windows.mjs";
+import { transcribe } from "./transcribe.mjs";
 
 export function realtimeStream(config, events) {
   const url = new URL(config.endpoint);
@@ -7,10 +8,12 @@ export function realtimeStream(config, events) {
   url.searchParams.set("model", config.model);
   const socket = new WebSocket(url, { headers: { Authorization: "Bearer " + config.secret },
     handshakeTimeout: 15000, maxPayload: 256000, followRedirects: false });
-  let started = false, ended = false, closed = false, raw = "", timeout, alive = true;
+  const controller = new AbortController();
+  let audio = [], raw = "", preview = "", multipleWindows = false;
+  let started = false, ended = false, receivedDone = false, closed = false, timeout, alive = true;
   const close = () => {
     if (closed) return;
-    closed = true; clearTimeout(timeout); clearInterval(heartbeat); socket.terminate();
+    closed = true; controller.abort(); audio = []; clearTimeout(timeout); clearInterval(heartbeat); socket.terminate();
   };
   const fail = message => { if (!closed) { close(); events.error(Error(message)); } };
   const send = data => {
@@ -25,8 +28,29 @@ export function realtimeStream(config, events) {
   }, 15000);
   socket.on("pong", () => { alive = true; });
   timeout = setTimeout(() => fail("连接实时语音接口超时"), 15000);
+  async function finish(rawFinal) {
+    receivedDone = true;
+    clearTimeout(timeout); clearInterval(heartbeat);
+    socket.close();
+    const final = decodeWindows(rawFinal);
+    let text = final.text;
+    if (multipleWindows || final.multiple) {
+      // Overlapping decoder hypotheses can repeat or omit words. Check the original
+      // utterance as one clip before settling it. WebSocket-only deployments retain
+      // the aligned realtime text if the optional file transcription is unavailable.
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+      try {
+        const corrected = await transcribe(config, Buffer.concat(audio), "auto", signal);
+        if (corrected.trim() && corrected.length <= 100000) text = corrected;
+      } catch {
+        // A usable realtime result is already available.
+      }
+    }
+    audio = [];
+    if (!closed) events.done(text);
+  }
   socket.on("message", bytes => {
-    if (closed) return;
+    if (closed || receivedDone) return;
     try {
       const item = JSON.parse(bytes.toString());
       if (item.type === "session.created") {
@@ -36,22 +60,22 @@ export function realtimeStream(config, events) {
       } else if (item.type === "transcription.delta" && started && typeof item.delta === "string") {
         raw += item.delta;
         if (raw.length > 100000) return fail("单次语音文本过长，请暂停后继续");
-        events.text(transcript(raw));
+        const window = decodeWindows(raw, true);
+        multipleWindows ||= window.multiple;
+        if (window.text !== preview) { preview = window.text; events.text(preview); }
       } else if (item.type === "transcription.done" && started) {
         if (!ended) return fail("实时语音接口提前结束了转录，请重新开始");
-        clearTimeout(timeout);
-        const text = transcript(typeof item.text === "string" ? item.text : raw, true);
-        started = false; ended = false; raw = "";
-        events.done(text);
+        void finish(typeof item.text === "string" ? item.text : raw).catch(() => fail("实时转录未能完成"));
       } else if (item.type === "error") fail("实时转录失败，请检查语音模型配置");
     } catch { fail("实时语音接口返回了无效数据"); }
   });
-  socket.on("error", () => fail("无法连接实时语音接口，请检查地址、密钥和网络"));
-  socket.on("close", () => fail("实时语音连接提前断开，已识别文字仍保留在草稿中"));
+  socket.on("error", () => { if (!receivedDone) fail("无法连接实时语音接口，请检查地址、密钥和网络"); });
+  socket.on("close", () => { if (!receivedDone) fail("实时语音连接提前断开，已识别文字仍保留在草稿中"); });
   return {
-    append(audio) {
+    append(chunk) {
+      audio.push(chunk);
       if (!started) { started = true; send({ type: "input_audio_buffer.commit" }); }
-      send({ type: "input_audio_buffer.append", audio: audio.toString("base64") });
+      send({ type: "input_audio_buffer.append", audio: chunk.toString("base64") });
     },
     end() {
       ended = true;

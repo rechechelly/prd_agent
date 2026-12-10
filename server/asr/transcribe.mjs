@@ -16,7 +16,7 @@ async function transcriptionAPI(config, audio, language, signal, update) {
   url.protocol = url.protocol === "ws:" ? "http:" : url.protocol === "wss:" ? "https:" : url.protocol;
   url.pathname = url.pathname.replace(/\/realtime$/, "/audio/transcriptions");
   const form = new FormData();
-  form.set("model", config.model); form.set("file", wav(audio), "speech.wav"); form.set("stream", "true");
+  form.set("model", config.model); form.set("file", wav(audio), "speech.wav"); form.set("stream", String(Boolean(update)));
   if (language !== "auto") form.set("language", language);
   const response = await fetch(url, { method: "POST", body: form, signal, redirect: "error",
     headers: { Authorization: "Bearer " + config.secret } });
@@ -40,7 +40,7 @@ async function transcriptionAPI(config, audio, language, signal, update) {
       if (item.error || item.type === "error") throw Error("语音接口未能完成转录");
       if (item.choices?.[0]?.finish_reason) finished = true;
       const delta = item.choices?.[0]?.delta?.content ?? item.delta;
-      if (typeof delta === "string") { text += delta; update(transcript(text)); }
+      if (typeof delta === "string") { text += delta; update?.(transcript(text)); }
       if (item.type === "transcript.text.done" && typeof item.text === "string") {
         text = item.text; finished = true;
       }

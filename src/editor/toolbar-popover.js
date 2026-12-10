@@ -9,7 +9,7 @@ export function updateTableMenuAnchor(bar, selection, bounds) {
 
 export function placeToolbarPopover(panel, trigger) {
   const box = trigger.getBoundingClientRect();
-  const top = box.bottom + 3;
+  let top = box.bottom + 3;
   const filter = trigger.closest(".ss-filter-panel")?.getBoundingClientRect();
   const anchor = tableAnchors.get(trigger.closest(".cellToolbar"));
   const sheet = trigger.closest(".sheet-editor");
@@ -40,7 +40,19 @@ export function placeToolbarPopover(panel, trigger) {
     else {
       const sides = across.flatMap(r => [r.left - width - 4, r.right + 4])
         .filter(x => x >= minX && x <= maxX && across.every(r => x + width <= r.left || x >= r.right));
-      left = sides.sort((a, b) => Math.abs(a - left) - Math.abs(b - left))[0] ?? left;
+      if (sides.length) left = sides.sort((a, b) => Math.abs(a - left) - Math.abs(b - left))[0];
+      else if (sheet && anchor) {
+        const below = Math.max(top, Math.min(anchor.bounds.bottom, anchor.selection.bottom) + 4);
+        if (room >= 30) panel.style.maxHeight = Math.min(panel.offsetHeight, room) + "px";
+        else if (bottom - below >= 36) {
+          top = below;
+          panel.style.maxHeight = Math.min(panel.offsetHeight, bottom - top - 4) + "px";
+        } else {
+          const edge = Math.min(box.top, Math.max(anchor.bounds.top, anchor.selection.top)) - 3;
+          panel.style.maxHeight = Math.max(1, Math.min(panel.offsetHeight, edge - 4)) + "px";
+          top = edge - panel.offsetHeight;
+        }
+      }
     }
   }
   panel.style.left = left + "px";

@@ -1,6 +1,7 @@
 import React from "react";
 import { fileSearch } from "../editor/find-replace";
 import { boardSearchAdapter } from "./board-search";
+import { EditableBoard } from "./board-library";
 import { createRoot } from "react-dom/client";
 import {
   Excalidraw,
@@ -87,7 +88,7 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds) {
     ? elements.filter((e) => focusIds.has(e.id) || focusIds.has(e.containerId))
     : null;
   root.render(
-    React.createElement(Excalidraw, {
+    React.createElement(preview ? Excalidraw : EditableBoard, {
       langCode: "zh-CN",
       theme: "light",
       detectScroll: true,
@@ -160,83 +161,6 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds) {
     }),
   );
 }
-export function addIcon(name) {
-  if (!api) return;
-  const s = api.getAppState(),
-    x = s.width / 2 / s.zoom.value - s.scrollX,
-    y = s.height / 2 / s.zoom.value - s.scrollY;
-  const group = crypto.randomUUID();
-  const paths = {
-    搜索: [
-      { type: "ellipse", x, y, width: 23, height: 23 },
-      {
-        type: "line",
-        x: x + 19,
-        y: y + 19,
-        points: [
-          [0, 0],
-          [11, 11],
-        ],
-      },
-    ],
-    返回: [
-      {
-        type: "line",
-        x,
-        y,
-        points: [
-          [15, 0],
-          [0, 13],
-          [15, 26],
-        ],
-      },
-    ],
-    菜单: [0, 9, 18].map((d) => ({
-      type: "line",
-      x,
-      y: y + d,
-      points: [
-        [0, 0],
-        [28, 0],
-      ],
-    })),
-    添加: [
-      {
-        type: "line",
-        x,
-        y: y + 13,
-        points: [
-          [0, 0],
-          [26, 0],
-        ],
-      },
-      {
-        type: "line",
-        x: x + 13,
-        y,
-        points: [
-          [0, 0],
-          [0, 26],
-        ],
-      },
-    ],
-  };
-  const items = convertToExcalidrawElements(
-    paths[name].map((item) => ({
-      ...item,
-      groupIds: [group],
-      strokeColor: purple,
-      strokeWidth: 2,
-      roughness: 0,
-    })),
-  );
-  api.updateScene({
-    elements: [...api.getSceneElements(), ...items],
-    appState: {
-      selectedElementIds: Object.fromEntries(items.map((i) => [i.id, true])),
-    },
-  });
-}
 export async function sceneImage(elements, files = {}, bg = "#ffffff") {
   if (!elements?.length) throw new Error("请先在画布上添加图层");
   const canvas = await exportToCanvas({
@@ -250,17 +174,6 @@ export async function sceneImage(elements, files = {}, bg = "#ffffff") {
     exportPadding: 10,
   });
   return canvas.toDataURL("image/png");
-}
-export async function currentImage() {
-  if (!api || !owner) throw new Error("画布正在加载");
-  const all = api.getSceneElements(),
-    selected = all.filter(
-      (item) =>
-        api.getAppState().selectedElementIds[item.id] ||
-        api.getAppState().selectedElementIds[item.containerId] ||
-        api.getAppState().selectedElementIds[item.frameId],
-    );
-  return sceneImage(selected.length ? selected : all, api.getFiles());
 }
 
 // Convert only touched elements. Untouched layers retain native styling, images and IDs.

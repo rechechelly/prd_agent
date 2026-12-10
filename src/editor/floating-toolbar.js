@@ -39,8 +39,7 @@ export function placeToolbar(bar, rect, bounds, pinAtTop = false) {
     : Math.min(rect.bottom + 6, bounds.bottom - bar.offsetHeight - 3)) + "px";
 }
 
-// A docked toolbar participates in layout so even a viewport-sized selection stays readable.
-export function placeTableToolbar(bar, rect, bounds) {
+export function placeTableToolbar(bar, rect, bounds, overflowPosition) {
   const gap = 5, left = Math.max(0, bounds.left), right = Math.min(innerWidth, bounds.right),
     top = Math.max(0, bounds.top), bottom = Math.min(innerHeight, bounds.bottom);
   if (!rect || rect.right <= left || rect.left >= right || rect.bottom <= top || rect.top >= bottom) {
@@ -48,6 +47,7 @@ export function placeTableToolbar(bar, rect, bounds) {
     return;
   }
   bar.hidden = false;
+  bar.style.maxHeight = "";
   bar.style.maxWidth = Math.max(0, right - left - 2 * gap) + "px";
   const w = bar.offsetWidth, h = bar.offsetHeight;
   const center = (lo, hi, size, min, max) =>
@@ -55,7 +55,8 @@ export function placeTableToolbar(bar, rect, bounds) {
   const x = center(rect.left, rect.right, w, left, right), y = center(rect.top, rect.bottom, h, top, bottom);
   const point = [[x, rect.top - gap - h], [x, rect.bottom + gap],
     [rect.right + gap, y], [rect.left - gap - w, y]].find(([px, py]) =>
-      px >= left && py >= top && px + w <= right && py + h <= bottom);
+      px >= left && py >= top && px + w <= right && py + h <= bottom) ??
+    overflowPosition?.(rect, {left, right, top, bottom}, gap);
   bar.classList.toggle("tableToolsDocked", !point);
   if (point) {
     bar.style.left = point[0] + "px";

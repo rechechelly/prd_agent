@@ -3,7 +3,8 @@ import { speechConfig } from "./providers.mjs";
 import { realtimeStream, rollingStream } from "./streams.mjs";
 
 function speechSession(socket) {
-  let stream, ready = false, finishing = false, closed = false, queuedBytes = 0, nextId = 0, finishTimeout;
+  let stream, connect, streamReady = false, ready = false, finishing = false, closed = false, queuedBytes = 0, nextId = 0, finishTimeout;
+  let native = false;
   const segments = [];
   let alive = true;
   const cleanup = () => {
@@ -27,7 +28,8 @@ function speechSession(socket) {
     if (!ready || closed) return;
     const segment = segments[0];
     if (!segment) { if (finishing) complete(); return; }
-    if (segment.sentEnd) return;
+    if (!stream) { connect(); return; }
+    if (!streamReady || segment.sentEnd) return;
     for (const chunk of segment.chunks) { queuedBytes -= chunk.length; stream.append(chunk); }
     segment.chunks.length = 0;
     if (segment.ended) { segment.sentEnd = true; stream.end(); }
@@ -55,26 +57,41 @@ function speechSession(socket) {
         segment.size += bytes.length; queuedBytes += bytes.length;
         if (segment.size > 480000 || queuedBytes > 960000 || segments.length > 16)
           throw Error("语音处理暂时跟不上录音速度，请暂停后继续");
-        segment.chunks.push(bytes); pump(); return;
+        segment.chunks.push(bytes);
+        pump(); return;
       }
       const item = JSON.parse(bytes.toString());
       if (item.type === "start") {
-        if (stream) throw Error("语音连接已开始");
+        if (connect) throw Error("语音连接已开始");
         if (!["auto", "zh", "en", "ja"].includes(item.language)) throw Error("不支持的转录语言");
         const config = speechConfig(item);
-        const native = item.language === "auto" && new URL(config.endpoint).pathname.endsWith("/realtime");
+        native = item.language === "auto" && new URL(config.endpoint).pathname.endsWith("/realtime");
         clearTimeout(startTimeout);
         const events = {
-          ready() { ready = true; emit({ type: "ready", transport: native ? "realtime" : "rolling", sampleRate: 16000 }); pump(); },
+          ready() {
+            streamReady = true;
+            if (!ready) {
+              ready = true;
+              emit({ type: "ready", transport: native ? "realtime" : "rolling", sampleRate: 16000 });
+            }
+            pump();
+          },
           text(text) { const segment = segments[0]; if (segment) emit({ type: "text", segment: segment.id, text }); },
           done(text) {
             const segment = segments.shift();
             if (segment) emit({ type: "done", segment: segment.id, text, final: false });
+            if (native) {
+              stream.close();
+              stream = undefined;
+              streamReady = false;
+            }
             pump();
           },
           error: fail,
         };
-        stream = native ? realtimeStream(config, events) : rollingStream(config, item.language, events);
+        // Each realtime connection receives exactly one segment of microphone audio.
+        connect = () => { stream = native ? realtimeStream(config, events) : rollingStream(config, item.language, events); };
+        connect();
       } else if (item.type === "end" || item.type === "finish") {
         if (!ready || finishing) throw Error("当前语音连接尚未就绪或已经结束");
         const segment = segments.at(-1);

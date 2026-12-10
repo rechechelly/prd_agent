@@ -39,8 +39,6 @@ import {
   mountBoard,
   unmountBoard,
   proposedScene,
-  currentImage,
-  addIcon,
 } from "./workspace/board";
 import { renderFileToolbar, showCompletionControls } from "./workspace/file-toolbar";
 import { openGenerationLog } from "./workspace/generation-log";
@@ -623,9 +621,6 @@ function updateBoard() {
   const bar = $("boardReview");
   const stale = msg && sceneVersion(doc.scene) !== msg.canvasBase;
   const patch = !stale && msg ? msg.canvasPatch : null;
-  const editable = !patch;
-  $("icons").disabled = !editable;
-  $("pasteArt").disabled = !editable;
   bar.hidden = !msg;
   if (mountedBoard === doc && mountedPatch === patch && !msg) return;
   if (mountedBoard !== doc || mountedPatch !== patch) {
@@ -1861,75 +1856,6 @@ async function setup() {
     },
   });
 
-  $("icons").onclick = () =>
-    dialog(
-      "插入图标",
-      '<label for="symbol">基础图标</label><select name="symbol" id="symbol"><option>搜索</option><option>返回</option><option>菜单</option><option>添加</option></select>',
-      ({ symbol }) => addIcon(symbol),
-      "插入图标",
-    );
-  $("pasteArt").onclick = async () => {
-    try {
-      const src = await currentImage();
-      const choices = docs.filter(
-        (d) => d.type === "文档",
-      );
-      if (!choices.length) return toast("请先在目录中新建文档");
-      const ancestor = directory()
-        .ancestors(doc.parent)
-        .find((e) => choices.includes(e.item));
-      dialog(
-        "插入到文档",
-        '<label for="targetDoc">目标文档</label><select id="targetDoc" name="id">' +
-          choices
-            .map(
-              (d) =>
-                '<option value="' +
-                esc(d.id) +
-                '"' +
-                (ancestor?.item === d ? " selected" : "") +
-                ">" +
-                esc(
-                  directory()
-                    .ancestors(d.id)
-                    .reverse()
-                    .map((e) => e.title)
-                    .join(" / "),
-                ) +
-                "</option>",
-            )
-            .join("") +
-          "</select>",
-        async ({ id }) => {
-          const target = choices.find(d => d.id === id);
-          await openDoc(target);
-          if (doc !== target) return;
-          editor.chain().focus("end").setImage({ src, alt: "画布选区" }).run();
-          toast("画布图片已插入正文");
-        },
-        "插入图片",
-      );
-    } catch (e) {
-      toast(e.message);
-    }
-  };
-  $("copyArt").onclick = async () => {
-    try {
-      const make = async () => {
-        const url = await currentImage();
-        const b = atob(url.split(",")[1]);
-        return new Blob([Uint8Array.from(b, (c) => c.charCodeAt(0))], {
-          type: "image/png",
-        });
-      };
-      await navigator.clipboard.write([
-        new ClipboardItem({ "image/png": make() }),
-      ]);
-      toast("已复制 PNG，可粘贴到文档");
-    } catch {
-      toast("未能复制，请使用「插入到文档」");
-    }
-  };
   installWorkspaceSettings();
   $("collaborationTools").addEventListener("click", event => {
     if (event.target.closest("#commentsToggle")) fitSidePanels(true);

@@ -27,6 +27,7 @@ const bundle = await esbuild.build({
   legalComments: "inline",
   loader: {
     ".html": "text",
+    ".excalidrawlib": "json",
     ".woff2": "dataurl",
     ".woff": "dataurl",
     ".ttf": "dataurl",

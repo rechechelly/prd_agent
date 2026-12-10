@@ -6,7 +6,7 @@ import { toast } from "../../shared";
 import { startRecognition } from "./recognition";
 import { transcriptionPanel } from "./panel";
 
-const combined = d => d.text + (d.text && d.partial && !/\s$/.test(d.text) && /^[a-z\d]/i.test(d.partial) ? " " : "") + d.partial;
+const combined = (d, partial = d.partial) => d.text + (d.text && partial && !/\s$/.test(d.text) && /^[a-z\d]/i.test(partial) ? " " : "") + partial;
 function microphoneError(error) {
   return { NotAllowedError:"麦克风权限未开启，请允许此网站使用麦克风后点击开始", NotFoundError:"未找到麦克风，请连接麦克风后再试",
     NotReadableError:"麦克风暂时不可用，请检查设备是否被占用" }[error?.name] || error?.message || "转录未能开始，请重试";
@@ -37,7 +37,7 @@ export function createTranscription() {
         config: { ...selection, language:d.language }, signal:controller.signal,
         threshold: () => d.threshold, level: value => { if (live()) d.panel.meter(value); },
         partial: text => { if (live()) { d.partial = text; d.panel.render(); } },
-        settled: () => { if (live()) { d.text = combined(d); d.partial = ""; d.panel.render(); } },
+        settled: text => { if (live()) { d.text = combined(d, text); d.partial = ""; d.panel.render(); } },
         failed: error => { if (live()) pause(d, microphoneError(error)); },
       });
       if (!live()) return;

@@ -62,6 +62,22 @@ export function selectionToolbar(root, actions) {
     } else structure.append(merge);
     bar.title = rangeLabel(area);
   }
+  function placeOverflow(rect, {left, right, top, bottom}, gap) {
+    // A full column leaves room beside it for a wrapped toolbar.
+    const spaceLeft = rect.left - left - 2 * gap, spaceRight = right - rect.right - 2 * gap;
+    const sideWidth = Math.max(spaceLeft, spaceRight);
+    if (sideWidth >= 120 && bottom - top >= 40 + 2 * gap) {
+      bar.style.maxWidth = sideWidth + "px";
+      bar.style.maxHeight = bottom - top - 2 * gap + "px";
+      const x = spaceRight >= spaceLeft ? rect.right + gap : rect.left - bar.offsetWidth - gap;
+      const y = Math.max(top + gap, Math.min(rect.top, bottom - bar.offsetHeight - gap));
+      return [x, y];
+    }
+    // When the selection fills the viewport, use the existing space above the grid.
+    const chromeTop = Math.max(0, root.getBoundingClientRect().top);
+    bar.style.maxHeight = Math.max(1, top - chromeTop - gap) + "px";
+    return [left + gap, top - bar.offsetHeight - gap];
+  }
   function position() {
     if (bar.hidden) return;
     const bounds = grid.getBoundingClientRect();
@@ -72,7 +88,7 @@ export function selectionToolbar(root, actions) {
       rect = rect ? { left: Math.min(rect.left, r.left), top: Math.min(rect.top, r.top),
         right: Math.max(rect.right, r.right), bottom: Math.max(rect.bottom, r.bottom) } : r;
     }
-    if (rect) placeTableToolbar(bar, rect, bounds);
+    if (rect) placeTableToolbar(bar, rect, bounds, placeOverflow);
     else hide();
   }
   function hide() {
