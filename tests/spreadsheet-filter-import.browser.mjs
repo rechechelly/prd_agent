@@ -246,7 +246,8 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
     await page.getByRole("button", {name: "放大表格", exact: true}).click();
     await page.getByRole("columnheader", {name: "A", exact: true}).click();
     const before = await grid.boundingBox();
-    const header = await page.getByRole("columnheader", {name: "A", exact: true}).boundingBox();
+    const header = await page.getByRole("columnheader", {name: "A", exact: true})
+      .evaluate(el => el.getBoundingClientRect().toJSON());
     await page.keyboard.down("Shift");
     await page.mouse.click(before.x + before.width - 12, header.y + header.height / 2);
     await page.keyboard.up("Shift");
@@ -443,6 +444,58 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
     await page.waitForFunction(({width, height}) =>
       document.querySelector('.ss-col[data-column="1"]')?.getBoundingClientRect().width === width &&
       document.querySelector('.ss-row[data-row="1"]')?.getBoundingClientRect().height === height, {width, height});
+  });
+  await t.test("公式跨工作表取参，确认只写原格，取消保留原公式", async sub => {
+    const file = {id: randomUUID(), title: "跨表取参", type: "表格", workbook: {sheets: [
+      {id: "sum", name: "汇总", cells: {C4: {value: 7}, A1: {value: 1}}},
+      {id: "data", name: "华东 O'Brien", cells: {B2: {value: 10}, B3: {value: 20}}},
+      {id: "extra", name: "调整", cells: {A2: {value: 4}}},
+    ]}};
+    const page = await savedWorkspace(sub, browser, file);
+    const tab = name => page.getByRole("tab", {name, exact: true});
+    const cell = key => page.locator('[data-cell="' + key + '"]');
+    const formula = page.getByRole("textbox", {name: "公式编辑栏"});
+    await cell("C4").dblclick();
+    await page.locator(".ss-editor:visible").fill("=SU");
+    await page.getByRole("option", {name: "SUM", exact: true}).click();
+    await tab("华东 O'Brien").click();
+    assert.equal(await formula.inputValue(), "=SUM()");
+    await page.waitForFunction(() => document.querySelector('[data-cell="B2"]')?.textContent === "10");
+    await cell("B3").waitFor();
+    const point = key => cell(key).evaluate(el => el.getBoundingClientRect().toJSON());
+    const start = await point("B2"), end = await point("B3");
+    await page.mouse.move(start.x + 10, start.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(end.x + 10, end.y + 10, {steps: 4});
+    await page.mouse.up();
+    assert.equal(await formula.inputValue(), "=SUM('华东 O''Brien'!B2:B3)");
+    await formula.pressSequentially(",");
+    await tab("调整").click();
+    await cell("A2").click();
+    await formula.pressSequentially(",");
+    await tab("汇总").click();
+    await cell("A1").click();
+    await formula.press("Shift+Digit0");
+    const expected = "=SUM('华东 O''Brien'!B2:B3,'调整'!A2,A1)";
+    assert.equal(await formula.inputValue(), expected);
+    await page.getByRole("button", {name: "确认编辑", exact: true}).click();
+    await reopen(page);
+    assert.equal(await cell("C4").innerText(), "35");
+    await cell("C4").click();
+    assert.equal(await formula.inputValue(), expected);
+    for (const key of ["Escape", "Enter"]) {
+      await formula.fill("=");
+      await tab("调整").click();
+      await cell("A2").click();
+      await formula.press(key);
+      assert.equal(await tab("汇总").getAttribute("aria-selected"), "true");
+      assert.equal(await formula.inputValue(), key === "Enter" ? "='调整'!A2" : expected);
+    }
+    await reopen(page);
+    assert.equal(await cell("C4").innerText(), "4");
+    await tab("调整").click();
+    await cell("A2").click();
+    assert.equal(await formula.inputValue(), "4");
   });
   await t.test("从汇总页下载整本，保留筛选和可恢复的数据", async sub => {
     const label = '华北 & <"甲"> $&';

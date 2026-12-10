@@ -456,6 +456,7 @@
 .ss-selection-tools { position:fixed; width:max-content; overflow:auto; overscroll-behavior:contain; }
 
 .ss-formula-actions { display:none; align-items:center; gap:1px; padding-inline:3px; }
+.sheet-editor.ss-picking-sheet .ss-formula-actions,
 .sheet-editor:has(.ss-editor:focus, .ss-formula label input:focus) .ss-formula-actions { display:flex; }
 .ss-formula-actions button { min-width:26px; font:18px/1 system-ui; }
 .ss-format-dialog { width:min(350px,92vw); padding:18px; border:1px solid var(--ss-edge); border-radius:10px; color:var(--ss-ink); }

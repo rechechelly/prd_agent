@@ -383,6 +383,7 @@ export function createGrid(el, events, readOnly) {
         el.setPointerCapture(e.pointerId);
         return;
       }
+      if (events.pickingSheet()) return;
       if (editing) finish(true);
       el.focus({ preventScroll: true });
       if (target.hasAttribute("data-corner")) {
@@ -528,7 +529,7 @@ export function createGrid(el, events, readOnly) {
       lastCell = null;
     },
     highlight(refs) {
-      if (refs.length === references.length && refs.every((ref,i) => ref.text === references[i].text)) return;
+      if (refs.length === references.length && refs.every((ref,i) => ref.text === references[i].text && ref.sheet === references[i].sheet)) return;
       references = refs;
       draw();
     },

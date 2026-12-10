@@ -81,7 +81,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     axis,
     lastCopy,
     statsTimer;
-  let cancelFilter, filterColumn;
+  let cancelFilter, filterColumn, formulaOrigin;
   let searchHits = new Map(), searchHit, formulaHighlight;
   const filterSettings = () => localFilters.get(sheet.id) || sheet;
   const filters = () => filterSettings().filters || {};
@@ -165,10 +165,11 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       { sheet, reviewDelta, a, b, areas: ranges, geo, value, display, searchHits, searchHit, proposals, filters: filters(), uid },
       scrollTo,
     );
-    if (document.activeElement !== posBox) posBox.value = selection().ranges.join(", ");
+    if (document.activeElement !== posBox)
+      posBox.value = formulaOrigin ? address(formulaOrigin.cell.row, formulaOrigin.cell.column) : selection().ranges.join(", ");
     posBox.title = posBox.value + " · Ctrl / ⌘ 可追加选区";
     posBox.style.setProperty("--ss-ref-width", Math.min(33, Math.max(12, posBox.value.length + 3)) + "ch");
-    if (document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
+    if (!formulaOrigin && document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
     formulaHighlight?.remove();
     formulaHighlight = undefined;
     if (searchHit?.inFormulaBar && searchHit.key === key) {
@@ -408,8 +409,17 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     }
     if (assist) assist.position();
   }
+  // Keep focus in the formula editor across the pointerdown/click sequence on a tab.
+  tabs.addEventListener("pointerdown", event => {
+    if (event.target.closest('[role="tab"]') && (formulaOrigin || assist?.activeInput)) event.preventDefault();
+  });
   function switchSheet(id) {
     if (sheet.id === id) return;
+    if (!formulaOrigin && assist?.activeInput) {
+      formulaOrigin = {sheetId: sheet.id, sheetName: sheet.name, cell: a};
+      root.classList.add("ss-picking-sheet");
+      assist.moveToBar(() => grid.finish(false));
+    }
     cancelFilter?.();
     search.close();
     completion?.clear();
@@ -422,9 +432,9 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       b: { row: 0, column: 0 },
     });
     menu.hidden = true;
-    calculate();
+    calculate(true);
     redraw(a, true);
-    gridEl.focus({ preventScroll: true });
+    (formulaOrigin ? formula : gridEl).focus({ preventScroll: true });
   }
   const renderSheetTabs = sheetTabs(
     tabs,
@@ -561,7 +571,9 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     );
     floating.refresh(sheet.cells[address(a.row, a.column)]?.style || {}, selectedMerge);
   }
-  const assist = !readOnly && formulaAssist(root, formula, (refs) => grid.highlight(refs), positionMenu);
+  const assist = !readOnly && formulaAssist(root, formula, refs => grid.highlight(
+    refs.map(ref => ref.sheet ? ref : {...ref, sheet: formulaOrigin?.sheetName ?? sheet.name})
+  ), positionMenu);
   const grid = createGrid(
     gridEl,
     {
@@ -582,7 +594,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       showTools,
       positionTools: positionMenus,
       filter: showFilter,
-      beginReference: (p) => assist && assist.begin(p),
+      beginReference: p => {
+        if (formulaOrigin) formula.focus({preventScroll: true});
+        const qualifier = formulaOrigin && formulaOrigin.sheetId !== sheet.id ? sheet.name : undefined;
+        return assist && assist.begin(p, qualifier);
+      },
+      pickingSheet: () => !!formulaOrigin,
       moveReference: (p) => assist.move(p),
       endReference: () => assist.end(),
       fillTo: (dest) => attempt(() => fill(null, dest)),
@@ -667,7 +684,18 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     }
   };
   function finishFormula(save) {
-    if (document.activeElement === formula) {
+    if (formulaOrigin) {
+      const origin = formulaOrigin, draft = formula.value;
+      // Blur while the draft is protected. Only the origin can receive this write.
+      formula.blur();
+      formulaOrigin = undefined;
+      root.classList.remove("ss-picking-sheet");
+      if (book.sheets.some(item => item.id === origin.sheetId)) {
+        switchSheet(origin.sheetId);
+        renderTabs();
+        if (save) commit(origin.cell, draft);
+      }
+    } else if (document.activeElement === formula) {
       if (!save) formula.value = cellText(sheet.cells[address(a.row, a.column)]);
     } else grid.finish(save);
     gridEl.focus({ preventScroll: true });
@@ -687,19 +715,20 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       e.preventDefault();
       finishFormula(false);
     }
-    if (e.key === "Enter") {
+    if (e.key === "Enter" || (formulaOrigin && e.key === "Tab")) {
       e.preventDefault();
+      const returnToOrigin = !!formulaOrigin;
       finishFormula(true);
-      adjust(1, 0);
+      if (!returnToOrigin) adjust(1, 0);
     }
   };
   formula.onblur = () => {
-    if (!readOnly) commit(a, formula.value);
+    if (!readOnly && !formulaOrigin) commit(a, formula.value);
   };
   formula.onfocus = () => {
     floating.hide();
     completion?.clear();
-    formula.value = cellText(sheet.cells[address(a.row, a.column)]);
+    if (!formulaOrigin) formula.value = cellText(sheet.cells[address(a.row, a.column)]);
   };
   gridEl.addEventListener("blur", () => completion?.clear());
   root.onpointerdown = (e) => {
@@ -830,6 +859,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     clearCompletion: () => completion?.clear(),
     update(next, delta) {
       if (book === next && reviewDelta === delta) return;
+      if (formulaOrigin && !next.sheets.some(item => item.id === formulaOrigin.sheetId)) finishFormula(false);
       reviewDelta = delta;
       cancelFilter?.();
       completion?.clear();

@@ -142,7 +142,21 @@ export function formulaAssist(root, bar, onReferences, positionMenu) {
     });
   return {
     position,
-    begin(point) {
+    get activeInput() {
+      return editor?.value.startsWith("=") ? editor : null;
+    },
+    moveToBar(finishInline) {
+      if (!editor || editor === bar) return;
+      const {value, selectionStart, selectionEnd} = editor;
+      const pairedParenthesis = pair;
+      finishInline();
+      bar.value = value;
+      bar.focus({preventScroll: true});
+      bar.setSelectionRange(selectionStart, selectionEnd);
+      pair = pairedParenthesis;
+      refresh();
+    },
+    begin(point, sheetName) {
       if (!editor?.value.startsWith("=")) return false;
       const text = editor.value,
         from = editor.selectionStart,
@@ -151,13 +165,14 @@ export function formulaAssist(root, bar, onReferences, positionMenu) {
         (r) => r.kind === "cells" && r.at <= from && r.end >= to && (from > r.at || to > from),
       );
       if (!ref && refAt(text, from).action !== "insert") return false;
-      picking = { start: point, before: text.slice(0, ref?.at ?? from), after: text.slice(ref?.end ?? to) };
+      const qualifier = sheetName ? "'" + sheetName.replaceAll("'", "''") + "'!" : "";
+      picking = { start: point, qualifier, before: text.slice(0, ref?.at ?? from), after: text.slice(ref?.end ?? to) };
       this.move(point);
       return true;
     },
     move(point) {
       if (!picking || !editor) return;
-      const range = rangeLabel(selectionBounds(picking.start, point));
+      const range = picking.qualifier + rangeLabel(selectionBounds(picking.start, point));
       const caret = picking.before.length + range.length;
       editor.value = picking.before + range + picking.after;
       editor.setSelectionRange(caret, caret);
