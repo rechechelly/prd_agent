@@ -567,6 +567,7 @@ export function createGrid(el, events, readOnly) {
       editing = pos;
       edit.hidden = false;
       edit.value = text;
+      edit.style.textAlign = view.sheet.cells[address(pos.row, pos.column)]?.style?.align || "";
       const { horizontal, vertical } = panes();
       place(
         edit,

@@ -22,6 +22,20 @@ export function placeToolbarPopover(panel, trigger) {
   if (trigger.matches('[role="combobox"]')) panel.style.minWidth = Math.min(box.width, right - minX) + "px";
   const width = panel.offsetWidth, maxX = right - width;
   let left = Math.max(minX, Math.min(maxX, box.left));
+  if (anchor && !sheet) {
+    // Keep document submenus next to their button. Open upwards when the selection is immediately below it.
+    const selection = anchor.selection;
+    const overlaps = left < selection.right && left + width > selection.left;
+    const upperEdge = overlaps && selection.bottom <= box.top ? Math.max(4, selection.bottom + 3) : 4;
+    const lowerEdge = overlaps && selection.top >= box.bottom ? Math.min(bottom - 4, selection.top - 3) : bottom - 4;
+    const above = box.top - 3 - upperEdge, below = lowerEdge - top;
+    const height = Math.min(innerHeight * 0.4, panel.scrollHeight + panel.offsetHeight - panel.clientHeight);
+    const upwards = below < height && above > below;
+    panel.style.maxHeight = Math.max(1, Math.min(height, upwards ? above : below)) + "px";
+    panel.style.left = left + "px";
+    panel.style.top = (upwards ? box.top - 3 - panel.offsetHeight : top) + "px";
+    return;
+  }
   const selections = anchor ? [anchor.selection] : [];
   if (sheet && trigger.closest(".ss-toolbar")) {
     const grid = sheet.querySelector(".ss-grid");

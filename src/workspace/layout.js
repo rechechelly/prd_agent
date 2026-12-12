@@ -98,7 +98,7 @@ export function installLayout() {
   const body = document.createElement("div");
   body.id = "panelArea";
   main.append(body);
-  body.append(center, $("reviewPanel"), agent);
+  body.append(center, agent);
   for (const id of ["work", "boardPage", "sheetPage", "result", "emptyPage"])
     center.append($(id));
   // Tiptap starts tracking modifier keys on mousedown. Seed its listener when Shift was already held before the drag.

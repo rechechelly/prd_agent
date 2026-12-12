@@ -91,14 +91,14 @@ export function installTableFillHandle(editor) {
     move(e);
     const point = drag?.point;
     cancel();
-    if (point) fillDocumentCells(editor, {point});
+    if (point) fillDocumentCells(editor, point);
   };
   handle.onlostpointercapture = handle.onpointercancel = cancel;
   handle.ondblclick = e => {
     e.preventDefault();
     if (!current(shown)) return;
     const point = documentFillEnd(shown.rect);
-    if (point) fillDocumentCells(editor, {point});
+    if (point) fillDocumentCells(editor, point);
   };
   function escape(e) {
     if (drag && e.key === "Escape") {

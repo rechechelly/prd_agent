@@ -10,7 +10,7 @@ import {
   skillPackage,
   migrateWritingRule,
 } from "./skills.mjs";
-import { findDelivery as findOutput, storedDocumentType, workspaceSaveBytes } from "../shared/workspace-files.mjs";
+import { storedDocumentType, workspaceSaveBytes } from "../shared/workspace-files.mjs";
 import {
   fileShareState,
   lookupShare,
@@ -36,7 +36,6 @@ import {
 } from "./workspace/generation-log.mjs";
 import { agentCatalog } from "./agent/tools.mjs";
 
-import { listComments, addComment, pruneComments } from "./prd-comments.mjs";
 import { serveStaticDelivery } from "./static-delivery.mjs";
 const clients = new Map(),
   limits = new Map();
@@ -120,14 +119,6 @@ function stream(req, res, key) {
   });
 }
 const workspace = () => workspaceRow().data || {};
-function commentTarget(data, id, version) {
-  return version === 0 ? filesOf(data).some(f => f.id === id) : !!findOutput(data.docs, id, version)?.prd;
-}
-const commentsKey = (doc, version) => "comments:" + doc + ":" + version;
-function notifyComments(doc, version) {
-  notify(commentsKey(doc, version));
-  for (const key of shareTokens(filesOf(workspace()), { doc, version, file: "prd" })) notify(key);
-}
 async function saveWorkspace(input) {
   const state = workspaceRow();
   if (input.revision !== state.revision) fault("工作区已更新，请刷新", 409, "workspace_revision");
@@ -150,11 +141,9 @@ async function saveWorkspace(input) {
       folder.type = "文件夹";
     }
     replaceWorkspace(previous + 1, w);
-    const find = (id, version) => commentTarget(w, id, version);
     pruneDirectoryExpansion(previousFiles, docs);
     updateFileShares(previousFiles, docs, changed);
     acknowledgeDeliveries(docs);
-    pruneComments(find);
     return previous + 1;
   });
   invalidateWorkspace();
@@ -188,6 +177,11 @@ const server = http.createServer(async (req, res) => {
     const owner = setting("username");
     const ownerPath = "/" + encodeURIComponent(owner);
     const renderPage = (kind, key) => send(res, filePage(cookiePath, kind, key), 200, "text/html");
+    function renderShare(data, key) {
+      // Give the HTML viewer and its sandboxed frame consistent viewport scaling on high-DPI Chromium.
+      if (data.kind === "html") res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-forms");
+      return renderPage(data.kind === "board" ? "board" : "review", key);
+    }
     if (p === "/" && method === "GET") {
       if (!auth) return renderPage("login");
       res.writeHead(302, { Location: cookiePath + ownerPath.slice(1) });
@@ -206,7 +200,8 @@ const server = http.createServer(async (req, res) => {
         const shared = fileShareState(docs, ref);
         if (shared) {
           const token = fileShareState(docs, ref, true);
-          return renderPage(lookupShare(token, docs)?.data.kind === "board" ? "board" : "review", token);
+          const data = lookupShare(token, docs);
+          if (data) return renderShare(data, token);
         }
       }
       return renderPage("login");
@@ -228,27 +223,20 @@ const server = http.createServer(async (req, res) => {
       return send(res, { ok: true });
     }
     const pub = p.match(
-      /^\/(s|api\/public)\/([\w-]{43})(?:\/(comments|events))?$/,
+      /^\/(s|api\/public)\/([\w-]{43})(?:\/(events))?$/,
     );
     if (pub) {
       const [, kind, key, action] = pub;
-      const shared = lookupShare(key, filesOf(workspace()));
-      if (!shared) fault("链接不存在", 404);
-      const { ref, data, canComment } = shared;
+      // Sandboxed viewers have an opaque origin. Only token-scoped, public GETs support it.
+      if (kind === "api/public" && method === "GET" && req.headers.origin === "null")
+        res.setHeader("Access-Control-Allow-Origin", "null");
+      const data = lookupShare(key, filesOf(workspace()));
+      if (!data) fault("链接不存在", 404);
       if (kind === "s" && method === "GET" && !action)
-        return renderPage(data.kind === "board" ? "board" : "review", key);
+        return renderShare(data, key);
       if (kind !== "api/public") fault("无此页面", 404);
       if (method === "GET" && action === "events") return stream(req, res, key);
-      if (method === "GET" && !action)
-        return send(res, { ...data, comments: canComment ? listComments(ref.doc, ref.version) : [] });
-      if (method === "POST" && action === "comments" && canComment) {
-        throttle("comment:" + req.socket.remoteAddress, 35, 60000);
-        const input = await body(req);
-        if (!lookupShare(key, filesOf(workspace()))?.canComment) fault("链接不存在", 404);
-        addComment(ref.doc, ref.version, input);
-        notifyComments(ref.doc, ref.version);
-        return send(res, { ok: true });
-      }
+      if (method === "GET" && !action) return send(res, data);
       fault("无此页面", 404);
     }
     if (!auth) fault("请登录后再继续", 401);
@@ -297,21 +285,6 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/workspace/directory") {
       if (method === "GET") return send(res, directoryExpansion());
       setDirectoryExpansion(await body(req), filesOf(workspace()));
-      return send(res, { ok: true });
-    }
-    if (p === "/api/prd-comments" || p === "/api/prd-comments/events") {
-      const id = url.searchParams.get("doc"),
-        version = Number(url.searchParams.get("version"));
-      const input = method === "POST" ? await body(req) : null;
-      if (!commentTarget(workspace(), id, version))
-        fault("PRD 不存在", 404);
-      if (p.endsWith("/events") && method === "GET")
-        return stream(req, res, commentsKey(id, version));
-      if (p.endsWith("/events")) fault("无此页面", 404);
-      if (method === "GET")
-        return send(res, { comments: listComments(id, version) });
-      addComment(id, version, input, "产品经理");
-      notifyComments(id, version);
       return send(res, { ok: true });
     }
     if (p === "/api/skills/import" && method === "POST")
@@ -364,8 +337,7 @@ const server = http.createServer(async (req, res) => {
         if (!b.lookup) for (const link of shareTokens(docs, ref)) notifyShare(link, docs);
       }
       const node = docs.find(f => f.id === ref.doc && !ref.version || f.origin?.doc === ref.doc && f.origin.version === ref.version && f.origin.file === ref.file);
-      return send(res, { enabled: !!key, token: key, url: key ? (node && !legacy ? origin + ownerPath + "/" + node.key : origin + "/s/" + key) : null,
-        ...(legacy && key && { comments: listComments(ref.doc, ref.version) }) });
+      return send(res, { enabled: !!key, token: key, url: key ? (node && !legacy ? origin + ownerPath + "/" + node.key : origin + "/s/" + key) : null });
     }
     if (p === "/api/pending-delivery" && method === "GET") {
       const id = url.searchParams.get("doc");

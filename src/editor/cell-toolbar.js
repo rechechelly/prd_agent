@@ -3,7 +3,7 @@ import { CellSelection, isInTable, selectedRect } from "@tiptap/pm/tables";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { icon } from "../shared";
 import { installAlignmentMenu } from "./cell-alignment";
-import { fillableRange, fillDocumentCells } from "./table-fill";
+import { fillableRange } from "./table-fill";
 import { installTableFillHandle } from "./table-fill-handle";
 import { downloadCellRange } from "./table-csv";
 import { cellMarkRanges } from "./selection-marks";
@@ -20,9 +20,7 @@ export function installCellToolbar(editor, button, quote, getFile) {
   document.getElementById("editorFooter").before(bar);
   const merge = button("合并单元格", "合并", () => editor.chain().focus().mergeCells().run());
   const split = button("取消合并单元格", "拆分", () => editor.chain().focus().splitCell().run());
-  const fillDown = button("向下填充（以选区首行为准）", "向下填充", () => fillDocumentCells(editor, {direction:"down"}));
-  const fillRight = button("向右填充（以选区首列为准）", "向右填充", () => fillDocumentCells(editor, {direction:"right"}));
-  bar.append(merge, split, fillDown, fillRight);
+  bar.append(merge, split);
   const refreshAlign = installAlignmentMenu(bar, editor, button);
   const refreshMarks = installMarkControls(bar, editor, button, () => cellMarkRanges(editor.state));
   const csv = button("下载所选单元格为 CSV", "", () => {
@@ -76,11 +74,8 @@ export function installCellToolbar(editor, button, quote, getFile) {
     // Leave the column selection rail above the table free for the next drag or Shift-click.
     const top = rect.top === 0 ? a.top - 26 : a.top;
     const regular = fillableRange(rect, offsets);
-    const canFill = selection instanceof CellSelection && regular;
     positionFill(editor.isEditable && regular && !isWholeTable(selection, rect) ? rect : null, b, clip, bounds);
     width.position(isWholeTable(selection, rect) ? first.closest("table") : null);
-    fillDown.hidden = !canFill || rect.bottom - rect.top < 2;
-    fillRight.hidden = !canFill || rect.right - rect.left < 2;
     merge.disabled = !editor.can().mergeCells();
     split.disabled = !editor.can().splitCell();
     if (left >= right || b.bottom <= bounds.top || a.top >= bounds.bottom) bar.hidden = true;

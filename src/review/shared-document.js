@@ -41,7 +41,7 @@ function cellText(cell) {
   return copy.textContent;
 }
 
-export function bindSharedDocument(frame, title, openImage, notice) {
+export function bindSharedDocument(frame, title, openImage, notice, openPrototype) {
   const doc = frame.contentDocument, win = doc.defaultView;
   const listeners = new AbortController(), opts = { signal: listeners.signal };
   const style = doc.createElement("style");
@@ -134,6 +134,12 @@ export function bindSharedDocument(frame, title, openImage, notice) {
   }, opts);
   doc.addEventListener("pointercancel", () => { drag = null; }, opts);
   doc.addEventListener("click", e => {
+    const href = e.target.closest("a[href]")?.getAttribute("href");
+    if (openPrototype && !e.defaultPrevented && /^(?:\.\/)?prototype\.html(?:[?#].*)?$/i.test(href)) {
+      e.preventDefault();
+      openPrototype();
+      return;
+    }
     const image = e.target.closest("img");
     if (!image?.naturalWidth || !/^data:image\//i.test(image.currentSrc) || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     e.preventDefault();

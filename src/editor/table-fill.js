@@ -29,15 +29,15 @@ function fillSeed(node) {
   return { node, formula: node.attrs.formula, value: para ? documentCellInput(para.textContent, node.attrs.cellType).value : undefined };
 }
 
-function fillTransaction(state, {direction, point}) {
+function fillTransaction(state, point) {
   const rect = selectedRect(state), source = fillSource(rect);
-  const bounds = point ? fillExtent(source, point) : {area: source, direction};
+  const bounds = fillExtent(source, point);
   const {area} = bounds;
   const targetRect = { ...rect, ...area, right: area.right + 1, bottom: area.bottom + 1 };
   if (!fillableRange(targetRect, rect.map.cellsInRect(targetRect))) return false;
 
   const pattern = fillPattern({
-    source, rows: rowsOf(source), visibleRows: rowsOf(area), direction: bounds.direction, extend: !!point,
+    source, rows: rowsOf(source), visibleRows: rowsOf(area), direction: bounds.direction, extend: true,
     cellAt: (r, c) => fillSeed(cellAt(rect, r, c)),
   });
   const tr = closeHistory(state.tr);
@@ -60,10 +60,8 @@ function fillTransaction(state, {direction, point}) {
         tr.replaceWith(pos + 1, pos + target.nodeSize - 1, content);
     }
   }
-  if (point) {
-    const position = (r, c) => tr.mapping.map(rect.tableStart + offsetAt(rect, r, c));
-    tr.setSelection(CellSelection.create(tr.doc, position(area.top, area.left), position(area.bottom, area.right)));
-  }
+  const position = (r, c) => tr.mapping.map(rect.tableStart + offsetAt(rect, r, c));
+  tr.setSelection(CellSelection.create(tr.doc, position(area.top, area.left), position(area.bottom, area.right)));
   return tr;
 }
 
@@ -71,7 +69,7 @@ export function previewDocumentFill(state, point) {
   const draft = editedCellFormulaTransaction(state);
   if (draft) state = state.applyTransaction(draft).state;
   const source = fillSource(selectedRect(state));
-  const tr = fillTransaction(state, {point});
+  const tr = fillTransaction(state, point);
   if (!tr) return;
   const next = state.applyTransaction(tr).state;
   const end = fillEndpoint(source, point);
@@ -79,10 +77,9 @@ export function previewDocumentFill(state, point) {
   return { ...end, value: cell.textBetween(0, cell.content.size, "\n", "图片") };
 }
 
-export function fillDocumentCells(editor, options) {
-  if (!options.point && !(editor.state.selection instanceof CellSelection)) return false;
+export function fillDocumentCells(editor, point) {
   commitEditedCellFormula(editor.view);
-  const tr = fillTransaction(editor.state, options);
+  const tr = fillTransaction(editor.state, point);
   if (!tr) return false;
   if (tr.docChanged || tr.selectionSet) editor.view.dispatch(tr);
   editor.view.focus();

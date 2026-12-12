@@ -47,7 +47,11 @@ function documentTable(html) {
       if (el.querySelector("i,em") || attrs.fontStyle === "italic") style.italic = true;
       if (el.querySelector("u") || attrs.textDecoration.includes("underline")) style.underline = true;
       if (el.querySelector("s,strike,del")) style.strike = true;
-      if (["left", "center", "right"].includes(attrs.textAlign)) style.align = attrs.textAlign;
+      // Excel and WPS may put alignment on the cell or on its paragraph.
+      const block = el.querySelector("p, div");
+      const align = (block?.style.textAlign || block?.getAttribute("align") ||
+        attrs.textAlign || el.getAttribute("align") || "").toLowerCase();
+      if (["left", "center", "right", "justify"].includes(align)) style.align = align;
       const color = attrs.color || el.querySelector("[style*=color]")?.style.color;
       if (color) style.color = color;
       const background =

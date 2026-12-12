@@ -53,7 +53,6 @@ const paths = {
   check: "M4 12l5 5L20 6",
   trash: "M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
   code: "M8 7l-5 5 5 5 M16 7l5 5-5 5",
-  note: "M4 4h16v12l-4 4H4z M8 9h8 M8 13h6",
 };
 export function icon(name) {
   return (

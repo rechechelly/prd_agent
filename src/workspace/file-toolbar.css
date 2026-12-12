@@ -121,7 +121,7 @@
   .fileToolbar button { padding-inline: 6px; }
 }
 @media (max-width: 820px) {
-  #panelArea > :is(#agent, #reviewPanel) {
+  #panelArea > #agent {
     top: var(--file-bar-bottom, 46px);
     top: anchor(--file-bar bottom, var(--file-bar-bottom, 46px));
   }

@@ -5,10 +5,10 @@ import { icon } from "../shared";
 import { installToolbarPopover, placeToolbarPopover } from "./toolbar-popover";
 
 const axes = [
-  { attr: "cellAlign", css: "text-align", html: "align", label: "水平对齐", options: [
+  { attr: "align", label: "水平对齐", options: [
     ["left", "左对齐", "alignLeft"], ["center", "居中对齐", "alignCenter"], ["right", "右对齐", "alignRight"],
   ] },
-  { attr: "cellVerticalAlign", css: "vertical-align", html: "valign", label: "垂直对齐", options: [
+  { attr: "cellVerticalAlign", label: "垂直对齐", options: [
     ["top", "顶部对齐", "alignTop"], ["middle", "垂直居中", "alignMiddle"], ["bottom", "底部对齐", "alignBottom"],
   ] },
 ];
@@ -16,15 +16,17 @@ const axes = [
 export const CellAlignment = Extension.create({
   name: "cellAlignment",
   addGlobalAttributes() {
-    const attributes = Object.fromEntries(axes.map(({ attr, css, html, options }) => [attr, {
-      default: null,
-      parseHTML(el) {
-        const value = el.style.getPropertyValue(css) || el.getAttribute(html);
-        return options.some(([key]) => key === value) ? value : null;
+    // TableKit owns horizontal alignment, including the align attribute on Office clipboard cells.
+    return [{types: ["tableCell", "tableHeader"], attributes: {
+      cellVerticalAlign: {
+        default: null,
+        parseHTML(el) {
+          const value = el.style.verticalAlign || el.getAttribute("valign");
+          return axes[1].options.some(([key]) => key === value) ? value : null;
+        },
+        renderHTML: attrs => attrs.cellVerticalAlign ? {style: "vertical-align:" + attrs.cellVerticalAlign} : {},
       },
-      renderHTML: attrs => attrs[attr] ? {style:css + ":" + attrs[attr]} : {},
-    }]));
-    return [{ types:["tableCell", "tableHeader"], attributes }];
+    }}];
   },
 });
 
@@ -88,14 +90,14 @@ export function installAlignmentMenu(bar, editor, button) {
       const values = new Set();
       for (const offset of offsets) {
         const cell = rect.table.nodeAt(offset);
-        const initial = axis.attr === "cellAlign" && cell.type.spec.tableRole === "header_cell" ? "center" : axis.options[0][0];
+        const initial = axis.attr === "align" && cell.type.spec.tableRole === "header_cell" ? "center" : axis.options[0][0];
         values.add(cell.attrs[axis.attr] || initial);
         if (values.size > 1) break;
       }
       if (values.size === 1) active[axis.attr] = [...values][0];
     }
     for (const {item, attr, value} of items) item.setAttribute("aria-checked", String(active[attr] === value));
-    const glyph = axes[0].options.find(([value]) => value === active.cellAlign)?.[2] || "alignMixed";
+    const glyph = axes[0].options.find(([value]) => value === active.align)?.[2] || "alignMixed";
     if (trigger.dataset.glyph !== glyph) {
       trigger.innerHTML = icon(glyph);
       trigger.dataset.glyph = glyph;

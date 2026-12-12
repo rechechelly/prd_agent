@@ -15,13 +15,10 @@
       <button id="renderMode">渲染模式</button> <button id="sourceMode">Raw Text</button>
     </div>
   </header>
-  <main class="review">
-    <div class="artifact">
-      <div id="publicSheet" aria-label="只读工作簿" hidden></div>
-      <iframe id="view" title="公开交付物" sandbox="allow-scripts"></iframe>
-      <pre id="source" role="region" tabindex="0" aria-label="HTML 源码" hidden></pre>
-    </div>
-    <aside class="prd-discussion" id="publicDiscussion"></aside>
+  <main>
+    <div id="publicSheet" aria-label="只读工作簿" hidden></div>
+    <iframe id="view" title="公开交付物" sandbox="allow-scripts"></iframe>
+    <pre id="source" role="region" tabindex="0" aria-label="HTML 源码" hidden></pre>
   </main>
   <p id="err" role="status"></p>
   <script>/* APP_JS */</script>

@@ -110,17 +110,13 @@ export function lookupShare(key, docs) {
     const ref = canonicalRef(docs, row);
     if (rowsFor(docs, ref).some(r => !r.enabled)) return;
     const data = content(docs, ref);
-    if (data) {
-      const part = ref.file === "html" && docs.find(f => f.origin?.doc === ref.doc && f.origin.version === ref.version && f.origin.file === "html");
-      const commentRef = part ? { doc: part.id, version: 0 } : ref;
-      return { ref: commentRef, data: { ...data, revision: row.revision }, canComment: true };
-    }
+    if (data) return { ...data, revision: row.revision };
   } else {
     const pair = db.prepare("SELECT * FROM shares WHERE token=?").get(key);
     if (!legacyEnabled(docs, pair)) return;
-    const { doc, version, title, html, prd, revision } = pair;
+    const { title, html, prd, revision } = pair;
     const data = html && prd ? { html, prd } : { kind: html ? "html" : "prd", content: html || prd };
-    return { ref: { doc, version }, data: { ...data, title, revision }, canComment: !!prd };
+    return { ...data, title, revision };
   }
 }
 
@@ -150,7 +146,6 @@ export function updateFileShares(before, after, changed) {
   for (const s of db.prepare("SELECT token,doc,version FROM shares").all()) {
     const a = findDelivery(after, s.doc, s.version);
     if (!a?.html && !a?.prd) {
-      db.prepare("DELETE FROM comments WHERE token=?").run(s.token);
       db.prepare("DELETE FROM shares WHERE token=?").run(s.token);
       changed.push(s.token);
       continue;

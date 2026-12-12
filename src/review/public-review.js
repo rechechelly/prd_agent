@@ -1,38 +1,34 @@
-import { createPrdDiscussion } from "./prd-discussion.mjs";
 import { installImageViewer } from "../workspace/image-viewer";
 import { bindSharedDocument } from "./shared-document";
 import { mountSpreadsheet } from "../workspace/spreadsheet/index";
-import "./prd-discussion.css";
 import "./public-review.css";
 
 const $ = id => document.getElementById(id);
-const view = $("view"), source = $("source"), panel = $("publicDiscussion");
+const view = $("view"), source = $("source");
 const endpoint = "./api/public/" + document.querySelector("meta[name=public-token]").content;
 const openImage = installImageViewer();
 let item, part = "prd", version = 0, unbind, sheetGrid;
-const discussion = createPrdDiscussion(panel, {
-  guest: true,
-  async post(comment) {
-    const response = await fetch(endpoint + "/comments", {
-      method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(comment),
-    });
-    if (!response.ok) throw Error((await response.json()).error);
-    await refresh();
-  },
-});
 
 function releaseDocument() {
   sheetGrid?.dispose();
   sheetGrid = undefined;
   unbind?.();
   unbind = undefined;
-  discussion.unbind();
   $("imageViewer").close();
   view.onload = null;
+  view.removeAttribute("srcdoc");
 }
 
 function documentPage(content, part) {
   const parsed = new DOMParser().parseFromString(content, "text/html");
+  if (part === "html") {
+    // Fragment links in srcdoc otherwise navigate to the workspace's <base> URL.
+    if (parsed.querySelector("base[href]")) return content;
+    const links = parsed.querySelectorAll('a[href^="#"]');
+    if (!links.length) return content;
+    for (const link of links) link.setAttribute("href", "about:srcdoc" + link.getAttribute("href"));
+    return (parsed.doctype ? "<!doctype html>" : "") + parsed.documentElement.outerHTML;
+  }
   const policy = parsed.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
   policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
@@ -53,8 +49,7 @@ function displayContent(raw) {
   $("renderMode").setAttribute("aria-pressed", String(!raw));
   $("sourceMode").setAttribute("aria-pressed", String(raw));
   if (raw || !item) return;
-  if (part !== "html") view.srcdoc = documentPage(content, part);
-  else if (view.getAttribute("srcdoc") !== content) view.srcdoc = content;
+  if (!view.hasAttribute("srcdoc")) view.srcdoc = documentPage(content, part);
 }
 
 function show(nextPart) {
@@ -63,8 +58,6 @@ function show(nextPart) {
   const single = Boolean(item.kind);
   $("parts").hidden = single;
   $("htmlModes").hidden = part !== "html";
-  panel.hidden = !single && part !== "prd";
-  document.querySelector(".review").classList.toggle("singleFile", panel.hidden);
   const documentView = part === "prd" || part === "document";
   const sheetView = part === "spreadsheet";
   view.hidden = sheetView;
@@ -80,8 +73,8 @@ function show(nextPart) {
       const doc = view.contentDocument;
       if (doc?.URL !== "about:srcdoc" || !doc.body) return;
       unbind?.();
-      unbind = bindSharedDocument(view, item.title, openImage, message => { $("err").textContent = message; });
-      discussion.bind(doc, single ? null : () => show("html"));
+      unbind = bindSharedDocument(view, item.title, openImage, message => { $("err").textContent = message; },
+        single ? null : () => show("html"));
     };
   }
   displayContent(part === "html" && !source.hidden);
@@ -96,16 +89,13 @@ async function refresh() {
     if (!response.ok) {
       releaseDocument();
       $("err").textContent = "分享链接不可用";
-      view.removeAttribute("srcdoc");
       item = null;
       displayContent(false);
       $("htmlModes").hidden = true;
-      discussion.disable();
-      discussion.draw([]);
       if (response.status === 404) {
         stream.close();
         document.title = $("title").textContent = "分享链接不可用";
-        document.querySelector(".review").hidden = true;
+        document.querySelector("main").hidden = true;
         $("parts").hidden = true;
       }
       return;
@@ -116,7 +106,6 @@ async function refresh() {
     item = next;
     document.title = $("title").textContent = item.title;
     $("err").textContent = "";
-    discussion.draw(item.comments);
     if (changed) {
       if (sheetGrid && item.kind === "spreadsheet") sheetGrid.update(item.workbook);
       else show(part);

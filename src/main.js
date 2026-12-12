@@ -60,7 +60,6 @@ import {
   refreshSavedWorkspace,
   streamChat,
 } from "./service";
-import { openDiscussion, setDiscussionExpanded, stopReview } from "./review/review";
 import "./style.css";
 import "./editor/block-tools.css";
 import "./editor/inline-review.css";
@@ -291,7 +290,6 @@ function reviewDraft(focusIndex) {
   if (!isHtml) {
     preview.hidden = !inline;
     $("editor").hidden = inline;
-    $("work").classList.toggle("reviewing-inline", inline);
     editor?.storage.transcription.review($("speechReviewDraft"), inline);
   }
 
@@ -494,7 +492,6 @@ function confirmDeletion(entry) {
     for (const child of index.groups.get(key) || []) removed.add(child.key);
   }
   const removing = Array.from(removed, (key) => index.entries.get(key));
-  const removesPrd = removing.some((e) => e.item.type === "文档");
   const detail =
     removing.length > 1
       ? "<p>将同时删除 " +
@@ -513,8 +510,7 @@ function confirmDeletion(entry) {
       esc(title) +
       "」？</p>" +
       detail +
-      "<p>对应的工作区分享链接会失效。</p>" +
-      (removesPrd ? "<p>被删除的 PRD 评论也会一起删除。</p>" : ""),
+      "<p>对应的工作区分享链接会失效。</p>",
     () => {
       for (const { item, type } of removing) {
         const list = type === "folder" ? folders : docs;
@@ -529,14 +525,6 @@ function confirmDeletion(entry) {
     },
     "删除",
   );
-}
-function fitSidePanels(preferComments = false) {
-  if ($("agent").hidden || $("reviewPanel").hidden) return;
-  if (!compactLayout.matches && $("centerArea").clientWidth >= 320) return;
-  if (preferComments) {
-    openAgent = false;
-    header();
-  } else setDiscussionExpanded(false);
 }
 function header() {
   const isDoc = page === "work";
@@ -564,7 +552,6 @@ function header() {
   const agentVisible = openAgent && !$("assistantToggle").hidden;
   $("agent").hidden = !agentVisible;
   $("assistantToggle").setAttribute("aria-expanded", String(agentVisible));
-  fitSidePanels();
   $("wordCount").textContent =
     (editor?.getText().replace(/\s/g, "").length || 0) + " 字";
 }
@@ -573,7 +560,6 @@ function show(p) {
   htmlSearch?.close();
   canvasSearch?.close();
   hideSuggestion();
-  stopReview();
   if (page === "boardPage" && p !== page) {
     unmountBoard();
     mountedBoard = mountedPatch = null;
@@ -674,7 +660,6 @@ async function openDoc(d, replace = false) {
   reveal(d.parent);
   if (d.type === "交互 HTML" || folders.includes(d)) {
     show("result");
-    openDiscussion(d);
     $("resultName").textContent = d.title;
     $("resultFrame").hidden = folders.includes(d);
     $("folderItems").hidden = !folders.includes(d);
@@ -702,7 +687,6 @@ async function openDoc(d, replace = false) {
   }
   if (boardType(d.type)) {
     show("boardPage");
-    openDiscussion(d);
     chat();
     return;
   }
@@ -722,10 +706,6 @@ async function openDoc(d, replace = false) {
   $("date").textContent = date;
   show("work");
   editor.storage.transcription.activate(d);
-  openDiscussion(d, editor.view.dom, () => {
-    previewOriginal = true;
-    reviewDraft();
-  });
   chat();
   if ($("draftPreview").hidden) $("paperScroll").scrollTop = 0;
 }
@@ -1768,7 +1748,7 @@ async function setup() {
   window.addEventListener("keydown", e => {
     const mode = searchShortcut(e);
     if (!mode || e.defaultPrevented ||
-        e.target.closest?.("#agent, #sidebar, dialog, .prd-discussion, .sheet-editor, [aria-modal=true]") ||
+        e.target.closest?.("#agent, #sidebar, dialog, .sheet-editor, [aria-modal=true]") ||
         !openSearch(mode)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1780,7 +1760,6 @@ async function setup() {
   $("renderMode").onclick = () => setHtmlMode(false);
   $("sourceMode").onclick = () => setHtmlMode(true);
   closeDirectoryDrawer = installLayout();
-  new ResizeObserver(() => requestAnimationFrame(() => fitSidePanels())).observe($("centerArea"));
   workbookPage = spreadsheetPage({
     changed, refresh: chat,
     completion: online && {
@@ -1836,9 +1815,6 @@ async function setup() {
   });
 
   installWorkspaceSettings();
-  $("collaborationTools").addEventListener("click", event => {
-    if (event.target.closest("#commentsToggle")) fitSidePanels(true);
-  });
   $("assistantToggle").onclick = () => {
     openAgent = !openAgent;
     if (openAgent && doc) { latestSession(doc); switchComposer(selectedSession(doc)); chat(); }
