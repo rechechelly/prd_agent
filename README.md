@@ -40,16 +40,29 @@ Describe the next action in a code comment. Preview the suggested change in Raw 
 
 </details>
 
-*These demos use the running editor with sample data and scripted model replies.*
+## Transcribe a meeting while you write
 
-## From a meeting to a product review
+Choose **+ → Transcribe** on the line where you want the meeting notes. Watch the draft grow as you speak, or keep editing elsewhere in the document. Pause to correct the wording, then select **Complete** to insert the text. Until then, the draft stays out of shared links, Agent conversations and autocomplete.
 
-1. **Capture the decision.** Choose **+ → Transcribe** in a document and keep writing while you speak. Pause to edit the transcript. Only **Complete** adds it to the document. Drafts stay out of sharing, Agent and completion context.
-2. **Write a product requirements document (PRD).** Reference an earlier spec, screenshots or a range of cells in one Agent conversation. Review changes beside the content with **Keep** or **Undo**, or decide on the whole file in chat.
-3. **Walk through the flow.** Ask Agent to draw editable branches on an Excalidraw canvas and build an interactive HTML prototype. Share any of the four file types by link. Visitors can try the prototype or filter a spreadsheet without changing the original. Revoke the link anytime.
-4. **Check the outcome.** Join sheets, calculate revenue and compare conversion by channel. Keep the workbook beside your interview notes, decisions and weekly reports so the next iteration starts with the evidence.
+![Live transcription of a team decision, followed by a wording correction and insertion into the meeting notes](public/readme/transcription.gif)
 
-Try this in a new document:
+## Ask Agent to update the PRD
+
+Who gets a reminder? What if the customer pays while the message is queued? Agent reads the meeting notes and proposes two changes to the product requirements document (PRD). Review each change with **Keep** or **Undo** beside the text, or accept both with **Keep all** in chat.
+
+![Agent reads the meeting notes, edits two rules in the PRD and shows the changes for review](public/readme/agent.gif)
+
+PaperSail uses [Pi Durable](https://github.com/earendil-works/pi/blob/main/packages/durable/README.md) as its Agent framework. Each conversation has its own SQLite database for messages, tool calls and task state. You can inspect the tools Agent used, pause and resume a task, or branch from an earlier message.
+
+*We recorded these demos in PaperSail with sample data. The speech transcripts and model replies are scripted.*
+
+## Share a working prototype
+
+Reference an earlier spec, screenshots or a range of cells in one conversation. Ask Agent to draw the flow on an editable Excalidraw canvas and build an interactive HTML prototype. Share any of the four file types by link. Visitors can try the prototype or filter a spreadsheet without changing the original. Revoke the link anytime.
+
+After launch, join sheets to compare conversion and revenue by channel. Keep the workbook alongside your interview notes, decisions and weekly reports.
+
+Try this prompt in a new document.
 
 > Write a PRD for a SaaS trial reminder. Notify team admins three days before expiry. Recheck payment status at delivery. Include a test for a customer who pays after the message is queued. Build an HTML prototype showing what that customer sees when opening an old reminder.
 
