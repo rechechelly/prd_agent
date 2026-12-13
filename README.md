@@ -8,7 +8,16 @@
 
 # PaperSail
 
-**Write the requirements, click through the prototype, and check the numbers in one self-hosted workspace.** Bring your own models. Keep your product notes, diagrams, spreadsheets and HTML files together.
+**Write the requirements, click through the prototype, and check the numbers in one self-hosted workspace.** Bring your own models and work with four file types in one project — **documents, spreadsheets, prototype canvases and HTML files**.
+
+![PaperSail workspace with sample project files on the left, a trial reminder PRD and its UI mockup in the center, and Agent reviewing changes on the right](public/readme/workspace.png)
+
+| File type | Example from the trial reminder project |
+| --- | --- |
+| **Document** | Transcribe the review meeting and turn decisions into acceptance criteria in the PRD. |
+| **Spreadsheet** | Calculate trial-to-paid conversion by channel with formulas that update as the data changes. |
+| **Prototype canvas** | Draw the reminder flow and map what happens if a team pays before delivery. |
+| **HTML** | Build a clickable upgrade page, edit its source and try it in the live preview. |
 
 I built PaperSail as a product manager. A request like “remind teams before their trial expires” sounds simple until someone asks what happens if the team pays while the reminder is in the queue. I want to write down that edge case and show the team a working flow before spending an afternoon in Figma.
 
