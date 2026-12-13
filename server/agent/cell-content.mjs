@@ -91,16 +91,41 @@ function setCellText(cell, value) {
   dom.appendChild(cell, paragraph);
 }
 
-export function recalculateCells(entries, changed, structuralEdit) {
+// Recalculate after each step for dependent edits, but judge only the final
+// state: a later operation in the same batch may supply a missing input.
+export function formulaAudit(table) {
+  const written = new WeakSet();
+  let errors = [], count = 0;
+  return {
+    written,
+    reset() { errors = []; count = 0; },
+    record(node, address, error) {
+      if (!written.has(node)) return;
+      count++;
+      if (error && errors.length < 8) errors.push(table + "!" + address + " " + error);
+    },
+    verify() {
+      if (errors.length) throw Error("本批已回滚，公式错误：" + errors.join("、") + "。可沿用原版本重试。");
+      return count;
+    },
+  };
+}
+
+export function recalculateCells(entries, changed, structuralEdit, audit) {
+  audit.reset();
   const formulas = entries.filter(({node}) => attr(node,"data-formula"));
   if (!formulas.length) return;
   if (structuralEdit) for (const {node} of formulas) {
     const formula = restructureFormula(attr(node,"data-formula"), "table", "table", structuralEdit);
-    if (setAttr(node,"data-formula",formula)) changed.add(node);
+    if (setAttr(node,"data-formula",formula)) {
+      changed.add(node);
+      audit.written.add(node);
+    }
   }
   const describe = tableValues(entries);
   for (const {address,node} of formulas) {
-    const {display} = describe(address);
+    const {display,error} = describe(address);
+    audit.record(node,address,error);
     if (display === cellText(node)) continue;
     setCellText(node,display);
     changed.add(node);
@@ -172,7 +197,7 @@ function calculateColumn(entries, op, grid, report) {
   return changed;
 }
 
-export function updateCells(entries, op, report = {}, referenceEntries = entries) {
+export function updateCells(entries, op, report = {}, referenceEntries = entries, audit) {
   if (op.op === "format_dates") return formatDates(entries, op, report);
   if (isCellImageEdit(op.op)) {
     const target = entries.find(entry => entry.address === op.cell);
@@ -205,7 +230,7 @@ export function updateCells(entries, op, report = {}, referenceEntries = entries
     const cell = fill ? change.address : change?.cell;
     if (covered.has(cell)) continue;
     const node = selected.get(cell);
-    if (!node || seen.has(node)) fault("目标单元格未选中、超出表格、重复或不是合并格的左上角");
+    if (!node || seen.has(node)) fault("目标单元格未选中、超出表格、重复或不是合并格的左上角：" + cell + "。请按当前表的实际行列核对坐标。");
     seen.add(node);
     if (fill && op.only_empty && (cellText(node).trim() || attr(node,"data-formula") || describeCellImages(node).length)) continue;
     const {align, calc, formula} = change;
@@ -218,6 +243,7 @@ export function updateCells(entries, op, report = {}, referenceEntries = entries
     if (sources.length) {
       const value = calc !== undefined ? calculateCell(calc, grid, cell, true) : change.value;
       const type = sources[0] === "value" && value != null ? (typeof value === "string" ? "text" : typeof value) : undefined;
+      if (formula) audit.written.add(node);
       if (setMetadata(node,formula,type)) changed.add(node);
       if (!formula && String(value ?? "") !== grid.cells[cell]) {
         setCellText(node,String(value ?? ""));

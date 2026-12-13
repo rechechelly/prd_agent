@@ -5,7 +5,7 @@ const defaultHint = "请传在线文件 id。可用 list_online_files({parent_id
 
 // Pi coerces inputs before execution. Check addressing on the original call so e.g.
 // a boolean parent cannot become null (the root), and stale selectors get a useful error.
-export function defineOnlineTool({ parameters, addressHint = defaultHint, strict = false, refineErrors, batch = false, batchContext, execute, ...definition }) {
+export function defineOnlineTool({ parameters, addressHint = defaultHint, strict = false, refineErrors, normalize, batch = false, batchContext, execute, ...definition }) {
   const itemValidator = compile(parameters);
   function checkItem(item, location) {
     if (itemValidator.check(item)) return;
@@ -38,9 +38,12 @@ export function defineOnlineTool({ parameters, addressHint = defaultHint, strict
           items = [first, ...list];
         }
       }
+      if (normalize) items = items.map(normalize);
       items.forEach((item, i) => checkItem(item, `list[${i}].`));
       return { list: items };
-    } else checkItem(args, "");
+    }
+    if (normalize) args = normalize(args);
+    checkItem(args, "");
     return args;
   }
   const { required, ...single } = parameters;

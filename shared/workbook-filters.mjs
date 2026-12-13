@@ -1,4 +1,4 @@
-export const filterModes = ["contains", "equals", "starts", "ends"];
+const filterModes = ["contains", "equals", "starts", "ends"];
 
 export function filterHeaderRow(sheet) {
   return sheet.filterHeaderRow ?? (Object.keys(sheet.filters || {}).length ? 1 : 0);

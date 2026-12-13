@@ -1,4 +1,4 @@
-export function transcript(text, final = false) {
+function transcript(text, final = false) {
   const clean = text.replace(/(^|\n)language [^\n<]+<asr_text>/g, "$1");
   return final ? clean : clean.replace(/(^|\n)language[^\n]*$/, "$1");
 }

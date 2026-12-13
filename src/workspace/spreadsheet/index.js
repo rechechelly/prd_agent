@@ -829,7 +829,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   }
   function clearCells() {
     attempt(() =>
-      set(selectedChanges(geo, areas(), (r, c, key) => (sheet.cells[key] ? { value: null } : null))),
+      set(selectedChanges(geo, areas(), (_row, _column, key) => (sheet.cells[key] ? { value: null } : null))),
     );
   }
   for (const kind of ["copy", "cut", "paste"])

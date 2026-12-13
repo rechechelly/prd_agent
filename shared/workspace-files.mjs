@@ -45,7 +45,7 @@ export function generatedFiles(owner, output) {
     });
 }
 
-// Versions are still used by historical public URLs, comments and Pi conversations.
+// Versions are still used by historical public URLs and Pi conversations.
 export function findDelivery(docs = [], id, version) {
   const owner = docs.find((d) => d.id === id);
   if (version === 0)

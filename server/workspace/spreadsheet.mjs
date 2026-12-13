@@ -1,4 +1,4 @@
-import { arr, bool, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import XLSX from "xlsx";
 import { workbookCellDetails } from "../../shared/workbook-formulas.mjs";
 import { formatCellValue } from "../../shared/workbook-format.mjs";
@@ -88,6 +88,12 @@ const entry = {
   style: opt(nullable(workbookCellStyle)),
 };
 export const workbookOperations = [
+  obj({ op: oneOf(["copy_values"]), sheet, cell,
+    source: obj({ id: opt(str({minLength:1})), sheet, range: str({minLength:1}) }),
+  }, {description:"从另一工作簿（source.id）或本簿一次复制矩形值到目标 sheet 的左上格 cell，包含空格。保留目标格式。"}),
+  obj({ op: oneOf(["sort_range"]), sheet, range: str({minLength:1}),
+    by: arr(obj({ column: str({pattern:"^[A-Z]{1,3}$"}), direction: oneOf(["asc", "desc"]) }), {minItems:1,maxItems:16}),
+  }, {description:"按多个键依次排序整个数据区域，不含表头和合计。保留位置格式，区域内同行相对引用随行平移，外部来源保持原引用。请放在最后一步。"}),
   obj({ op: oneOf(["merge_cells"]), sheet,
     range: str({description:"合并矩形区域，如 A1:D1，保留左上角内容。"}),
     discard_covered: opt(bool({description:"明确同意丢弃其他格的已有内容时传 true；默认遇到已有值或公式会报告其坐标。"})),
@@ -126,6 +132,55 @@ export const workbookOperations = [
   obj({ op: oneOf(["delete_sheet"]), sheet }),
 ];
 
+// New workbooks use the same validators without repeating the complete edit
+// schema twice in the single-file and batch forms of write_online_file.
+export const initialOperations = opt(arr(obj({
+  op: oneOf(workbookOperations.flatMap(schema => schema.properties.op.enum)),
+}, { additionalProperties: true }), {
+  minItems: 1, maxItems: 100, description: "仅 spreadsheet，初始表 Sheet1。各项字段同 edit_online_table 的工作簿操作。"
+}));
+const worksheetValidators = new Map(workbookOperations.flatMap(schema => {
+  const validator = compile(schema);
+  return schema.properties.op.enum.map(op => [op, validator]);
+}));
+
+// Only normalize unambiguous shorthand, then validate against the canonical
+// schema. Conflicting fields still reach the validator and fail atomically.
+export function normalizeTableRequest(args) {
+  if (!Array.isArray(args?.operations)) return args;
+  const operations = args.operations.map(item => {
+    if (item?.op === "set_cells" && item.cell !== undefined && !Object.hasOwn(item, "cells")) {
+      const { op, sheet, table, ...entry } = item;
+      return { op, ...(sheet !== undefined && {sheet}), ...(table !== undefined && {table}), cells: [entry] };
+    }
+    if (item?.op === "delete_sheet" && item.name === item.sheet && typeof item.sheet === "string") {
+      const { name, ...operation } = item;
+      return operation;
+    }
+    return item;
+  });
+  return { ...args, operations };
+}
+
+export function worksheetErrors(args, errors) {
+  const match = /^\/operations\/(\d+)(?:\/|$)/.exec(errors[0]?.path ?? "");
+  const op = match && args?.operations?.[match[1]];
+  if (op?.table !== undefined) return;
+  const validator = worksheetValidators.get(op?.op);
+  if (!validator || validator.check(op)) return;
+  return validator.errors(op).map(error => ({ ...error, path: "/operations/" + match[1] + error.path }));
+}
+
+export function validateInitialOperations(operations) {
+  for (const [i, op] of operations.entries()) {
+    const validator = worksheetValidators.get(op.op);
+    if (!validator?.check(op)) {
+      const error = validator?.errors(op)[0];
+      throw Error(`第 ${i+1} 项 ${op.op} 参数无效 ${error?.path ?? ""}。请按 edit_online_table 工作簿格式填写。`);
+    }
+  }
+}
+
 export function querySheetCells(node, op, reports, resolve) {
   if (op.query?.top !== undefined)
     throw Error("前 N 名排名和占比请用 read_online_file 的 query.top。query_to_sheet 保存完整分组或交叉汇总。");
@@ -134,18 +189,19 @@ export function querySheetCells(node, op, reports, resolve) {
   const total = result.footer ?? result.columns.map((label, index) =>
     index < groups ? (index === 0 ? "合计" : null) : result.totals[label]);
   const values = [result.columns, ...(groups ? result.rows : []), total];
-  reports.push({name:op.name, matched_rows:result.matched_rows, totals:result.totals});
+  reports.push({ name: op.name, matched_rows: result.matched_rows, totals: result.totals, ...(result.warnings && {warnings:result.warnings}),
+    range: "A1:" + cellAddress(values.length, result.columns.length), total_row: values.length });
   return values.flatMap((row, r) => row.flatMap((value, c) =>
     value == null ? [] : [{address:cellAddress(r + 1, c + 1), value,
       ...((r === 0 || (groups && r === values.length - 1)) && {style:{bold:true}})}]));
 }
 
-export function describeWorkbookCells(book) {
+export function describeWorkbookCells(book, projectFormula) {
   return workbookCellDetails(book, (value, style, date1904) =>
-    formatCellValue(XLSX.SSF.format, value, style, date1904));
+    formatCellValue(XLSX.SSF.format, value, style, date1904), projectFormula);
 }
 
-export function readWorkbook(node, sheet, range, version, maxChars) {
+export function readWorkbook(node, sheet, range, version, maxChars, reader) {
   const book = node.workbook ?? createWorkbook();
   const meta = { id: node.id, title: node.title, type: node.type, content_version: version };
   if (!sheet) {
@@ -156,7 +212,7 @@ export function readWorkbook(node, sheet, range, version, maxChars) {
   const box = workbookRange(range ?? "A1:J15");
   if ((box.bottom - box.top + 1) * (box.right - box.left + 1) > 2000)
     throw Error("一次最多读取 2000 个格，请缩小 range");
-  const describe = describeWorkbookCells(book), cells = [];
+  const describe = reader ?? describeWorkbookCells(book), cells = [];
   const merges = intersectingMerges(tab, box);
   const anchors = new Set(merges.map(range => range.split(":")[0]));
   let size = JSON.stringify(merges).length;

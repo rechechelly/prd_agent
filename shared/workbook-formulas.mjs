@@ -28,6 +28,30 @@ function rewriteReferences(formula, owner, nextOwner, transform) {
   return "=" + rewriteFormula(source, owner, nextOwner, transform, names, tokens);
 }
 
+export function referencedSheets(formula) {
+  const tokens = formulaTokens(normalizeFormulaSeparators(formula.slice(1)), false) ?? [];
+  return new Set(tokens.map(token => token.sheet).filter(Boolean));
+}
+
+// Bind local references when evaluating a standalone expression outside the source sheet.
+export function qualifyFormula(formula, owner, destination) {
+  return rewriteReferences(formula, owner, destination, { ref: () => undefined });
+}
+
+// Sorting moves whole records. Only references into the moving record
+// follow it. References to a separate source sheet or lookup block stay put.
+export function sortedRowFormula(formula, owner, row, destination, left, right) {
+  const shift = copyTransform(destination - row, 0);
+  return rewriteReferences(formula, owner, owner, {
+    copy: true,
+    ref(site) {
+      const { r, c } = site.area;
+      if (sheetKey(site.sheet) === sheetKey(owner) && r.lo.i === row - 1 && r.hi.i === row - 1 &&
+          c.lo.i >= left - 1 && c.hi.i <= right - 1) return shift.ref(site);
+    },
+  });
+}
+
 export function translateFormula(formula, rows, columns) {
   if (!rows && !columns) return formula;
   return rewriteReferences(formula, "", "", copyTransform(rows, columns));
@@ -72,14 +96,15 @@ class FormulaError extends Error {}
 const calcLimits = { formulas: WORKBOOK_LIMITS.cells, cells: MAX_ROWS, spill: 100000 };
 const excelError = /^#(?:DIV\/0!|N\/A|NAME\?|VALUE!|REF!|NUM!|NULL!|SPILL!|CALC!)$/;
 
-function formulaResults(book) {
+function formulaResults(book, projectFormula) {
   let usesVisibility = false;
   const sheets = book.sheets.map(sheet => {
     const cells = Object.create(null);
     for (const key of Object.keys(sheet.cells)) {
       const cell = sheet.cells[key];
       if (cell.formula) {
-        cells[key] = { formula: engineFormula(cell.formula) };
+        const formula = engineFormula(cell.formula);
+        cells[key] = { formula: projectFormula ? projectFormula(formula) : formula };
         usesVisibility ||= /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(cells[key].formula);
       } else if (cell.excelError) cells[key] = { formula: excelError.test(cell.value) ? cell.value : "#VALUE!" };
       else if (cell.value != null) cells[key] = { value: cell.value };
@@ -123,7 +148,7 @@ function computeProjection(input, options) {
   return bySheet;
 }
 
-function workbookReader(workbook) {
+function workbookReader(workbook, projectFormula) {
   const names = new Map(workbook.sheets.map(s => [s.name.toLowerCase(), s]));
   const ids = new Map(workbook.sheets.map(s => [s.id, s]));
   const sheetById = id => ids.get(id) ?? names.get(String(id).toLowerCase());
@@ -132,7 +157,7 @@ function workbookReader(workbook) {
     const cell = sheet.cells[address];
     if (cell?.excelError) throw new FormulaError(String(cell.value));
     if (!cell?.formula) return cell?.value ?? null;
-    calculated ??= formulaResults(workbook);
+    calculated ??= formulaResults(workbook, projectFormula);
     const result = calculated.get(sheet.name)?.[address];
     if (!result) throw new FormulaError("#NUM!");
     if (result.value?.error) throw new FormulaError(errorText(result.value.error));
@@ -157,8 +182,8 @@ export function workbookValues(workbook) {
 
 // Retain the evaluator's error channel. A valid formula may return the text "#DIV/0!".
 export function workbookCellDetails(workbook, format = value => typeof value === "boolean"
-  ? String(value).toUpperCase() : String(value ?? "")) {
-  const { sheetById, read } = workbookReader(workbook);
+  ? String(value).toUpperCase() : String(value ?? ""), projectFormula) {
+  const { sheetById, read } = workbookReader(workbook, projectFormula);
   return (sheetId, address) => {
     const sheet = sheetById(sheetId);
     if (!sheet) throw Error("找不到工作表");

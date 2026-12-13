@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db, fault, seal, set, setting, transaction, unseal } from "../storage.mjs";
 
-export function normalizeBase(value) {
+function normalizeBase(value) {
   let url;
   try {
     url = new URL(String(value || "").trim());

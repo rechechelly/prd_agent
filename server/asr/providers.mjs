@@ -5,7 +5,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS asr_providers(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, endpoint TEXT NOT NULL, secret TEXT NOT NULL, models TEXT NOT NULL
 )`);
 
-export function speechEndpoint(value) {
+function speechEndpoint(value) {
   let url;
   try { url = new URL(String(value || "").trim()); } catch { fault("请输入有效的语音接口地址"); }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);

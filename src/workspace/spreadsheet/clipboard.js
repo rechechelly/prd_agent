@@ -153,7 +153,7 @@ export function readClipboard(data, mode = "all") {
         return {
           matrix,
           styled: mode === "all",
-          at(cell, r, c, row, column) {
+          at(cell, row, column, r, c) {
             return pasteCell(cell, row, column, mode, rows[r], columns[c]);
           },
         };
@@ -168,7 +168,7 @@ export function readClipboard(data, mode = "all") {
     return {
       matrix,
       styled: !!html && mode === "all",
-      at: (cell, r, c, row, column) => pasteCell(cell, row, column, mode, cell.row, cell.col),
+      at: (cell, row, column) => pasteCell(cell, row, column, mode, cell.row, cell.col),
     };
 }
 
@@ -184,7 +184,7 @@ export function pasteSelection(paste, sheet, geo, areas, set, select) {
     if (height !== 1 || width !== 1) throw Error("粘贴多行或多列时请选择一个连续区域");
     const changes = selectedChanges(geo, selected, (r, c) => ({
       value: null,
-      ...paste.at(matrix[0][0] || {}, 0, 0, r, c),
+      ...paste.at(matrix[0][0] || {}, r, c, 0, 0),
     }));
     set(
       changes.flatMap((cell) =>
@@ -218,7 +218,7 @@ export function pasteSelection(paste, sheet, geo, areas, set, select) {
     for (let c = 0; c < width; c++) {
       const col = columns[c],
         key = address(row, col),
-        raw = paste.at(line[c] || {}, r, c, row, col);
+        raw = paste.at(line[c] || {}, row, col, r, c);
       if (paste.styled && sheet.cells[key]?.style) cells.push({ address: key, style: null });
       cells.push({ address: key, value: null, ...raw });
     }

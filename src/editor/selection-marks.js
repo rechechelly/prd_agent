@@ -24,18 +24,18 @@ function visitText(state, ranges, visit) {
   for (const {from, to} of ranges) {
     if (from === to) {
       const point = state.doc.resolve(from);
-      visit(state.storedMarks || point.marks(), from, to, point.parent);
+      visit(state.storedMarks || point.marks(), point.parent, from, to);
       continue;
     }
     state.doc.nodesBetween(from, to, (node, pos, parent) => {
-      if (node.isText) visit(node.marks, Math.max(from, pos), Math.min(to, pos + node.nodeSize), parent);
+      if (node.isText) visit(node.marks, parent, Math.max(from, pos), Math.min(to, pos + node.nodeSize));
     });
   }
 }
 
 export function selectionMarkValues(state, ranges, names) {
   const values = Object.fromEntries(names.map(name => [name, new Set()]));
-  visitText(state, ranges, (marks, from, to, parent) => {
+  visitText(state, ranges, (marks, parent) => {
     for (const name of names) {
       const type = state.schema.marks[name];
       if (!parent.type.allowsMarkType(type)) continue;
@@ -52,7 +52,7 @@ export function applySelectionMarks(editor, ranges, styles) {
     const type = state.schema.marks[name];
     return [type, value ? type.create(value === true ? undefined : {color:value}) : null];
   });
-  visitText(state, ranges, (_active, from, to, parent) => {
+  visitText(state, ranges, (_active, parent, from, to) => {
     for (const [type, mark] of marks) {
       if (!parent.type.allowsMarkType(type)) continue;
       if (from === to) {

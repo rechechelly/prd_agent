@@ -2,7 +2,7 @@ import { serializeOuter } from "parse5";
 import { fault } from "../storage.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 import { selectionImageIds } from "./cell-images.mjs";
-import { cellText, describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
+import { cellText, describeCells, formulaAudit, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
 import { documentTableAt } from "./document-tables.mjs";
 
@@ -75,18 +75,19 @@ export function cellSelectionScope(ref, source) {
     if (state.gaps.some((s,i) => s !== gaps[i])) mismatch();
     return state;
   }
-  function applyCells(entries,op,report,references) {
-    const changed = updateCells(entries,op,report,references);
+  function applyCells(entries,op,report,references,audit) {
+    const changed = updateCells(entries,op,report,references,audit);
     report.changed ??= changed.size ?? changed.length;
     return changed;
   }
   async function replaceCells(html,operations,reports,save) {
     const {entries,references} = current(html);
-    const changed = new Set();
+    const changed = new Set(), audit = formulaAudit(tableId(ref.tableIndex));
     forEachTableOperation(operations, (op,i) => {
-      for (const node of applyCells(entries,op,reports[i],references)) changed.add(node);
-      recalculateCells(references,changed);
+      for (const node of applyCells(entries,op,reports[i],references,audit)) changed.add(node);
+      recalculateCells(references,changed,undefined,audit);
     });
+    audit.verify();
     if (!changed.size) return save(html);
     const patches = [...changed].sort((a,b) => a.sourceCodeLocation.startOffset - b.sourceCodeLocation.startOffset);
     let end = 0, output = "";
@@ -156,13 +157,14 @@ export function cellSelectionScope(ref, source) {
       function writable(grid) {
         return Array.from(grid.cells, ([address,cell]) => selected.has(cell.node) ? {address,...cell} : null).filter(Boolean);
       }
+      const audit = formulaAudit(tableId(ref.tableIndex));
       let applied = false;
       forEachTableOperation(operations, (op,i) => {
         let structuralEdit, references;
         if (isCellEdit(op)) {
           const grid = tableGrid(table);
           references = tableEntries(grid);
-          applyCells(writable(grid),op,reports[i],references);
+          applyCells(writable(grid),op,reports[i],references,audit);
         } else {
           structuralEdit = applyTableStructure(table,selected,op);
           if (structuralEdit === false) {
@@ -172,8 +174,9 @@ export function cellSelectionScope(ref, source) {
           references = tableEntries(tableGrid(table));
         }
         applied = true;
-        recalculateCells(references,new Set(),structuralEdit);
+        recalculateCells(references,new Set(),structuralEdit,audit);
       });
+      audit.verify();
       if (!applied) return "表格无变化";
       const coordinates = gridPlaces(tableGrid(table),selected);
       const next = coordinates.map(cell => cell.address);

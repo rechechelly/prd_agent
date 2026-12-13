@@ -1,239 +1,57 @@
 # 叙页 · PRD Agent
 
-叙页是给产品经理使用的单人在线工作台。把需求文档、独立表格、交互 HTML、原型画布放在同一棵文件树里，在任一文件中打开 Agent 对话，就可以围绕当前内容提问、跨文件修改，或创建一组新的交付物。Agent 基于 Pi Durable，文档使用 Tiptap，画布使用 Excalidraw。
+**一个可以自己部署的产品工作台。** 把需求文档、业务表格、流程图和交互原型放在一起。选中一段话或几行数据，让 Agent 直接修改相关文件，再逐处决定哪些改动留下。
 
-在「客户反馈池」这类需求文档中，可以选中一句指标口径，问 Agent 怎么写得更清楚。采纳修改后，同一工作区里的 HTML 原型仍可单独演示，分享开关控制外部读者能否打开链接。
+[试用交互原型](https://hongjuzi.site/prd/deliveries/token-sales-dashboard/v1/prototype.html) · [读配套 PRD](https://hongjuzi.site/prd/deliveries/token-sales-dashboard/v1/prd.html) · [本地启动](#本地启动) · [部署指南](部署说明.md) · [开发指南](GUIDE.md)
 
-![文档工作区，左侧为章节目录，右侧为带选区引用的写作对话](public/readme/document.webp)
+[![在叙页中打开 Token 销量看板，可按日期和模型筛选用量趋势](public/readme/prototype.webp)](https://hongjuzi.site/prd/deliveries/token-sales-dashboard/v1/prototype.html)
 
-![单文件 HTML 原型的渲染模式，包含日期筛选、指标和趋势图](public/readme/prototype.webp)
+## 从一个指标变更开始
+
+产品评审时，有人问“重试算几次销量？” 在叙页里，可以把需求、明细表和原型一起引用给 Agent。
+
+> 同一个请求 ID 只统计一次，排除失败请求。帮我核对本周销量，更新 PRD 的指标口径，再给看板加一个只看已结算请求的筛选项。
+
+改动会出现在原文件里。红色标出删除，绿色标出新增。你可以在每处修改旁点 **Keep / Undo**，也可以在对话里一次处理余下的修改。
+
+![需求文档审阅示例，正文展示指标口径的前后差异，右侧可批量采纳或撤销](public/readme/document.webp)
+
+| 在哪里工作 | 可以怎么用 |
+| --- | --- |
+| 需求文档 | 边开会边转录。点「完成」才写入正文，草稿不会传给写作助手。 |
+| 电子表格 | 导入 Excel，让工具跨工作表汇总、填公式并核对合计。校验失败时整批回滚。 |
+| HTML 原型 | 切换源码和渲染预览，分享可交互的页面，随时关闭访问。 |
+| 原型画布 | 把业务规则画成流程图，在 Excalidraw 里继续拖动节点、调整连线。 |
+
+小改动也可以直接在正文、单元格或 HTML 源码里连按两次 **Tab**，再按 **Tab** 采纳，按 **Esc** 取消。
 
 ## 本地启动
 
-使用 Node.js 24 和 npm。在仓库根目录执行：
+准备 Node.js 24、npm 和 Git。Agent 的文件工具还需要 Python 3.8 或更高版本。
 
 ```sh
+git clone https://github.com/rechechelly/prd_agent.git
+cd prd_agent
 npm ci
 npm ci --prefix server
 npm run build
 npm start
 ```
 
-浏览器打开 [本地工作台](http://127.0.0.1:4317/)。首次启动账号为 `admin`，随机密码在 `.private/首次登录密码.txt`。首次启动前可设置 `XUYE_USERNAME` 和 `XUYE_PASSWORD`。已有账号继续使用数据库中的凭据。
+1. 打开 [本地工作台](http://127.0.0.1:4317/)，使用 `admin` 和 `.private/首次登录密码.txt` 中的随机密码登录。
+2. 在「工作区设置 → 对话模型」添加兼容 OpenAI Chat Completions 的服务，选择支持流式工具调用的模型。语音转录可单独配置。
+3. 导入一份表格，选中几行数据，点击「问 Agent」。可以先试试“按月份汇总金额，生成新工作表，并核对合计”。
 
-`npm run build` 生成离线单文件 `叙页产品需求工作台.html` 和在线资源目录 `.web/`。在线页面按内容哈希缓存脚本和样式，支持 gzip。每次修改前端后重新运行 `npm run build`，修改服务端后重启 Node。完整的模型、存储与分享能力通过登录版使用。Linux 的 Bash 和原型截图分别需要 bubblewrap 和 Chromium，安装与托管方式见[部署说明](部署说明.md)。
+叙页面向单人自托管。工作区默认保存在 `.private/`。调用 AI 时，相关内容会发送给你配置的模型服务。公网部署、备份、原型截图和 Linux 任务环境见[部署指南](部署说明.md)。
 
-安装根目录和 `server/` 的依赖后，运行 `npm run test:completion` 可在 Chromium 中复测文档与 HTML 源码补全。测试使用独立工作区和本地模拟模型，检查实际键盘操作及保存结果，结束后自动清理。可以通过 `XUYE_CHROME` 指定 Chrome 或 Chromium 的可执行文件。
+## 参与开发
 
-## 连接模型
+- [开发指南](GUIDE.md) · [内置技能](skills/) · [工具定义](shared/agent-catalog.mjs)
+- `npm test` 运行工具和逻辑测试。`npm run test:browser` 构建前端并在 Chrome 或 Chromium 中运行交互测试。
+- [v3.4.0 验收记录](examples/v3.4.0-验收记录.md) 包括 36 万行年度汇总、跨工作簿对账和画布连线测试。
 
-1. 打开**工作区设置 → 对话模型**，列表会显示已保存的供应商、接口地址和模型数量。点击一条记录可重新编辑；点击「新增供应商」打开空白表单，填写名称、Base URL 和 API Key。Base URL 应包含供应商要求的版本前缀，例如 `https://api.example.com/v1`。远程地址使用 HTTPS，本机兼容服务也支持 loopback HTTP。
-2. 点击「获取模型列表」从该地址的 `GET /models` 发现模型，或每行手动填写一个模型 ID。可测试首个模型后保存。保存后会回到供应商列表。
-3. 在 Agent 输入框下方选择对话模型，在文档或 HTML 源码的 自动补全开关旁选择补全模型。列表按 Base URL 分组，可按名称、模型 ID 或地址搜索。同名模型通过供应商区分。两处选择独立保存，下一次请求使用新选择。
-4. 修改供应商时，密钥留空可沿用同一地址的凭据。更换地址时需要重新输入密钥。删除模型后，默认选择会移到仍可用的模型。
+## 开源致谢
 
-新工作区的供应商列表为空。供应商密钥用 AES-256-GCM 加密后写入工作区数据库，解密密钥在数据目录的 `master.key`。浏览器获取的是配置元数据与模型 ID。升级旧工作区时，服务按接口地址和原有凭据合并旧配置，并迁移原有模型选择。
+叙页基于 [Pi Durable](https://github.com/earendil-works/pi)、[Tiptap](https://github.com/ueberdosis/tiptap)、[Excalidraw](https://github.com/excalidraw/excalidraw) 和 [xlcalc](https://github.com/drakosha/xlcalc) 构建。感谢这些项目的维护者和贡献者。
 
-兼容接口使用 `POST /chat/completions`。Agent 需要流式响应及工具调用能力。在线补全需要模型支持必选工具调用。带图片的提问或补全需要模型支持图像输入。连接测试检查普通文本调用。自行设置模型输出上限时，请与实际供应商的窗口和输出限制匹配。
-
-## 文档语音转录
-
-在文档段落左侧的「+」或段落工具中选择「语音转录」。每篇文档最多有一个未完成草稿，默认开始收音，支持自动、中文、英语和日语。波形显示麦克风输入，噪音阈值可调整。暂停后可修改草稿，Tab 用于缩进；再次开始会接着已有文字转录。完成会把文字按段落插入原位置，丢弃则不改变正文。
-
-先在 **工作区设置 → 语音模型** 添加供应商、完整接口地址、API Key 和模型名，并选择当前使用的模型。可配置多个供应商及多个模型，选择会保存并在下次开始转录时生效，转录模块只提供语言和录音控制。支持 vLLM 的 `/v1/realtime` 和 `/v1/audio/transcriptions`。配置独立于对话模型，项目没有预置供应商或密钥。自动语言通过 realtime 持续输入音频。当模型对同一段语音返回多轮带标记的识别结果时，工作台会尝试用同一供应商的 audio/transcriptions 校正整段。指定语言使用同地址下的 audio/transcriptions 滚动识别，以适配尚不接收 language 参数的 realtime 服务版本。配置 audio/transcriptions 地址时，所有语言均使用滚动识别。接口协议见 [vLLM Qwen3-ASR 文档](https://recipes.vllm.ai/Qwen/Qwen3-ASR-1.7B)。
-
-转录草稿在当前浏览器会话中保留，未完成前不进入文档、自动保存、分享、补全或 Agent 上下文。Agent 修改预览和 Keep 不会中断录音；切换文件会暂停，返回原文档可继续。刷新或关闭页面前请完成或复制草稿，页面会提示尚有未完成内容。
-
-麦克风需要 HTTPS 或 localhost。音频在浏览器转成 16kHz 单声道 PCM16，超过能量阈值后每 100 ms 通过同源 WebSocket 发送，不等待说话停顿。语音停顿或连续 12 秒结束一个识别片段；服务端逐步返回文字，不保存音频。上游模型的分块和推理耗时仍会影响出字速度。接口失败或麦克风断开时自动暂停，保留已经显示的文字。暂停会立即停止当前识别；完成会停止收音，等待最后一段识别后写入正文，服务端收尾上限为 30 秒，失败后可编辑草稿并再次完成。反向代理须转发 WebSocket 的 Upgrade/Connection 请求头。
-
-## 在工作台中工作
-
-点击工作台左上角的 ☰ 可以展开或收起文件目录。首次打开时，目录只展开通往当前文件的分支。点击父节点旁的箭头可展开或收起子项，登录同一工作区后可跨设备恢复，离线版则保存在当前浏览器。目录中的 ＋ 可以新建文件夹、文档、表格、原型画布和 HTML。手动编辑会自动保存到当前在线文件，连续输入时默认在停顿 600 毫秒后保存。Agent 对已有文件提出的修改可以先预览，点击 Keep 后写入同一文件。
-
-- **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。无论开关状态，双按 Tab 都能在光标处生成建议或换一版，单按 Tab 采纳，Esc 取消。光标在正文时，前后的表格可以为续写提供依据，一次补全可同时预览光标后的正文和表格改动。光标定位和所有预览都绑定当前文件的同一份快照。点击正文、表格或对话附件中的图片，可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
-- **文档中的表格**支持沿左侧拖选连续行、沿顶部拖选连续列，也可先点起点，再按住 Shift 点击终点。点击表格删除图标右侧的全选按钮，再点悬浮工具栏的下载按钮，即可导出整表 CSV。选区工具栏可调整水平和垂直对齐、应用文字样式、合并或拆分单元格、下载所选范围为 CSV，或引用该选区向 Agent 提问。Agent 可以在选区所在的表格中增删行列、拆开合并格，或将一列的内容拆进两列。表格结构改动作为一组预览，点击 Keep 后保存。
-- **独立表格文件**可以空白新建或导入 XLSX、CSV、TSV。一个文件可包含多张工作表。拖动列标的右边界可调整列宽，拖动行号的下边界可调整行高。双击同一边界可按单元格显示的内容自动调整尺寸。选中范围后可以设置样式、筛选、向下或向右填充，或引用选区向 Agent 提问。按住 Ctrl（Mac 用 ⌘）拖选多块区域，也可在名称框输入 `A2:A10,C2:C10`，点击「询问 Agent」即可一起引用。Agent 会收到所选区域的坐标、值和公式。比如选中 `A1:D13` 后说「新增税后收入列」，Agent 会根据表头和数据自行选择放置新列的位置和需要填公式的行。你也可以指定目标范围，或明确要求「只修改选区」。工作表与文档内表格支持双向复制粘贴。点击顶部「下载」可选择 Excel 或 CSV。Excel 保留整个工作簿。CSV 导出各工作表的计算结果，单表直接下载，多表打包为 ZIP，每张工作表一个 CSV。访客可通过分享链接切换工作表和复制数据。
-- **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表的已用范围、两侧表头、光标行和附近的非空样例。当前行从 C5 向右可写，第 6 行起各列可写。有选区时只在选区内预览。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。关闭自动补全仍可双按 Tab。
-- **HTML** 是单文件原型。Raw Text 支持双击选中当前源码行，提供语法高亮、划词悬浮工具栏和行内代码补全，与文档共用补全开关、模型和快捷键。Agent 提议的源码修改可在渲染模式下预览。可以逐处保留或放弃修改。
-- **原型画布**支持编辑图形和连线。打开画布的「素材库」即可使用内置的 24 个图标，自己导入的素材按工作区保存在当前浏览器。Agent 通过文件 ID 定位画布，修改内容可在工作台预览。
-- **Agent 对话**默认携带当前文件上下文。“给这个页面加字段”“继续写这一节”等请求优先在当前文件上提出修改。需要独立交付时，可以明确要求创建新的 PRD、HTML 或画布。对话可以粘贴图片，或点击回形针一次上传多个图片、PDF、Word、Excel 附件。在文件目录点击文件旁的引用按钮或将文件拖入对话，可将其作为当前会话的引用。外部 API 的请求地址和要求可直接写在消息中。工具执行详情可展开查看。正在处理时仍可发送消息，待发送队列显示在输入框上方。默认按发送顺序执行。点击任一条的「立即发送」会中断当前执行，保留工具记录并优先处理该条消息。其余消息保持原有顺序。若产生待采纳修改，处理后队列继续。
-- **划词提问**支持文档正文和 HTML 的 Raw Text。选中文字后点击选区旁的「问 Agent」，或将选区拖入助手，输入框会显示选区摘要。服务端核对源文件版本和字符区间，修改建议只应用到这段选区。
-- **会话**关联发起文件和每轮新建、编辑的文件。从产物打开助手会看到最近使用的关联会话。双击标签可重命名。在历史按钮下方可以选择会话或从所有关联文件中删除它。点击提问或回复旁的分支按钮，可继承截至该条消息的上下文和文件关联。每个分支拥有独立队列和后续执行记录。输入或粘贴 Markdown 后，标题、列表和代码块直接在输入框中排版，可以继续编辑。按 Shift+Enter 换行，按 Enter 发送。拖动输入框上边缘可调整高度。
-- **上下文窗口**按会话保存。将鼠标移到模型名称右侧的圆环，或用键盘聚焦它，可以查看已用标记数和总量。点击圆环可调整大小，下次发送消息时生效。切换模型沿用当前会话的设置，新分支继承创建时的窗口大小。
-- **文件地址**采用 `/{账号}/{文件 UUID}`。账号首页默认打开目录中的首份文档，目录切换、刷新、前进和后退都使用文件地址。启动时仅传目录与会话索引，正文、画布和对应会话在打开文件时读取。
-- **分享**使用相同的文件地址。所有者登录后编辑，访客在开启分享时可只读查看内容。私有文件引导访客登录。旧版已发出的分享链接继续使用原来的开关。分享通过「分享」中的开关控制。关闭立即撤销链接访问，重新开启可继续使用原链接。
-- **技能**在「工作区设置 → Agent 工具与技能」管理。仓库附带可替换的 `prd-writing` 技能，指导 Agent 交付可交互 HTML 和图文 PRD。用户可导入其他技能包。
-
-## 代码结构和二次开发
-
-前端从 `src/main.js` 启动。文档编辑与补全在 `src/editor/`，对话在 `src/chat/`，文件目录、画布和供应商界面在 `src/workspace/`，分享评审在 `src/review/`。工作区示例、旧数据迁移、交付文件归档分别放在 `src/workspace/example.js`、`shared/migrate-directory.mjs` 和 `deliveries.js`。前后端共用的范围编辑、文件类型、引用和画布模型在 `shared/`。
-
-服务端从 `server/index.mjs` 启动。Agent 循环、队列和历史在 `server/agent/`，分享与撤销在 `server/sharing/`，模型请求在 `server/models/`，文件生成和修改在 `server/workspace/`，附件解析在 `server/attachments/`，任务环境和网络代理在 `server/runtime/`。
-
-| 需要修改的行为 | 入口 |
-| --- | --- |
-| Agent 系统指令、文件上下文、用户消息、错误纠正和截断续写提示 | [server/agent/prompts.mjs](server/agent/prompts.mjs) 中的 `agentInstructions`、`agentInput`、`continuationInput` |
-| 文档补全提示 | [补全消息](server/models/completion.mjs) 提供当前文件 ID、光标、前后文和可编辑目标。[补全工具定义](server/models/document-completion-tools.mjs) 描述模型可返回的函数及参数。[编辑器](src/editor/inline-completion.js) 在原位预览一次调用中的文字、表格或代码改动。 |
-| 在线正文修改 | Tab 采纳和 `edit_online_file` 共用 [shared/online-file-edit.mjs](shared/online-file-edit.mjs)。两个编辑器将候选绑定到文件 ID、正文快照和光标位置。预览由编辑器装饰层绘制。采纳时以一次可撤销的事务写入 Markdown 或源码，后续未标记的内容保留。 |
-| 工具循环及重试、压缩策略 | [server/agent/policy.mjs](server/agent/policy.mjs) 的 `loopPolicy`，以及 [server/agent/run.mjs](server/agent/run.mjs) 的 `runAgent` |
-| 模型协议、上下文窗口、输出 token 和供应商适配 | [server/agent/model.mjs](server/agent/model.mjs)；普通补全和模型发现在 [server/models/client.mjs](server/models/client.mjs) |
-| 工具清单、参数与执行 | [shared/agent-catalog.mjs](shared/agent-catalog.mjs) 的描述和 [server/agent/tools.mjs](server/agent/tools.mjs) 的注册。在线文件的工具参数见 `server/workspace/file-tools.mjs`，目录解析和读写逻辑见 `server/workspace/online-files.mjs`，画布操作见 `server/workspace/canvas-tools.mjs` |
-| 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[skills/prd-writing/SKILL.md](skills/prd-writing/SKILL.md) |
-| 图片、附件和临时任务目录 | `server/agent/context.mjs`、`server/attachments/attachment-parser.mjs`、`server/runtime/task-environment.mjs` |
-| 会话续接、持久化记录和流式展示 | `server/agent/queue.mjs`、`src/chat/chat-queue.js`、`server/agent/conversation.mjs`、`server/agent/history.mjs`、`server/agent/stream.mjs`、`src/chat/chat-trace.js` |
-| 语音草稿、录音和识别 | `src/editor/transcription/` 管理临时装饰层、面板、音频采集和实时连接；`server/asr/` 管理加密配置及语音流代理；`src/workspace/speech-providers.js` 提供配置界面。 |
-| 供应商存储、选择与管理界面 | `server/models/providers.mjs`、`server/models/routes.mjs`、`src/workspace/providers.js` |
-| HTTP 入口、登录和工作区版本 | `server/index.mjs`、`server/storage.mjs`、`src/service.js` |
-| 会话与目标文件的对应关系 | [server/agent/routes.mjs](server/agent/routes.mjs) 解析请求所属文件，[server/agent/history.mjs](server/agent/history.mjs) 按文件与会话定位历史；目标文件的待审修改独立归档 |
-| 分享开关与旧链接 | [src/review/file-sharing.js](src/review/file-sharing.js)、[server/sharing/files.mjs](server/sharing/files.mjs) |
-| 划词定位和写入范围 | [src/editor/selection-reference.js](src/editor/selection-reference.js) 生成原文范围，[server/agent/selection.mjs](server/agent/selection.mjs) 校验并限定写入 |
-| 编辑器、HTML、画布和工作区布局 | `src/editor/document-editor.js`、`src/workspace/html-source.js`、`src/workspace/board.js`、`src/shell.html`、`src/style.css` |
-
-### 关键参数
-
-| 行为 | 默认值和含义 | 调整位置 |
-| --- | --- | --- |
-| Agent 工具循环 | 工具串行执行，普通轮数不限。连续 3 轮使用相同工具及参数且整轮均返回相同错误时停止，并显示失败原因。Pi 开启重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
-| 错误纠正和截断续写 | `maxCorrections: 2`。纯文本达到输出上限时最多额外续写 3 次。连续 2 次续写都没有推进文件修改时停止自动续写，工具记录保存在会话中 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
-| Agent 模型预算 | 会话上下文默认 200,000 token，最低 32,000。接近窗口上限时，Pi 会压缩可归纳的旧消息。`XUYE_MAX_OUTPUT_TOKENS` 是单次输出预算，默认 32,768，可设置为 1–127,999，实际请求还受剩余上下文约束 | `shared/chat-sessions.mjs`、`server/agent/model.mjs`、`server/agent/policy.mjs` |
-| 文档及源码补全 | 自动补全在输入停顿 350 ms 后触发，双按 Tab 的间隔为 280 ms。光标前后分别取最多 3,500 和 1,000 个 UTF-16 代码单元，后续最多 24 个行或段落片段共用 4,000 字符。附近最多三张表共用 1,800 格、18,000 字符的快照预算，文档还可随附三张图片。模型的单次输出预算为 8,192 token。正文和代码的建议最多 32 处。文档单元格的单批预览预算为 1,800 格，工作簿为 20 万格，连续公式用一个范围表达。 | `src/editor/inline-completion.js`、`server/models/completion.mjs` |
-| 划词问答 | 请求在 `refs` 中携带 `{kind:"range",id,start,end,text,digest}`。`[start,end)` 对应原始 HTML 源码的 UTF-16 偏移，`digest` 是原文 SHA-256。源文件已改变时需重新选择 | `src/editor/selection-reference.js`、`server/agent/selection.mjs` |
-| 对话输入框 | 可拖动上边缘，也可聚焦边缘后按上下键，每次调整 16 px。默认高度 70 px，下限 62 px，上限取 540 px 和窗口高度 52% 中的较小值。偏好保存在浏览器的 `xuye.composerHeight` | `src/chat/composer.js` |
-
-### 工具如何选择
-
-| 操作对象 | 工具 | 标识和用途 |
-| --- | --- | --- |
-| 在线工作区 | `list_online_files`、`read_online_file`、`write_online_file`、`edit_online_file` | 列目录和创建文件时显式传 `parent_id`，根节点用 `null`。读取和修改时必传目标 `id`。每次提问都会带上本轮当前文件 ID，也可以使用引用或目录中的其他 ID。 |
-| 读取单元格 | `read_online_file` | 文档传表号 `table:"T2"`，工作簿传 `sheet`。传 `range:"C2"` 读取单格，返回类型、显示文本、值，以及公式、计算状态或错误码。 |
-| 编辑表格 | `edit_online_table` | 传 `{id,base_version,operations}`。不同格的值或公式用 `set_cells`，同规律区域用 `fill_range`。可与增删行列等结构变更按顺序一并提交，同一文件的多张表使用同一个版本。 |
-| 工作簿统计 | `read_online_file` 的 `query` | 按范围筛选和分组，返回汇总、排名与占比。工作表和文档表格可用唯一键关联。 |
-| 在线画布和 PRD | `draw_online_canvas`、`embed_view_screenshots` | 绘图传画布 `id`。嵌入截图时同时传 PRD 的 `document_id` 和配套原型的 `html_id`。 |
-| 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
-| 工作台技能与会话 | `skill_load`、`compact_context` | 前者按名称加载技能入口。后者是工作台为模型提供的操作，调用 Pi 的 `Conversation.compact`。Pi 自带的阈值压缩和上下文溢出恢复也会自动运行。 |
-
-两类表格共用 [xlcalc](https://github.com/drakosha/xlcalc) 公式引擎。工作簿中的公式可以引用其他工作表；文档中的公式按当前表的坐标计算。`formula_status:"ok"` 表示算式可求值。业务上是否选对期间、范围或分母，需要对照源数据核算。显示小数位由单元格数字格式决定。
-
-跨表读取时，`query.lookup.key` 与 `foreign_key` 分别取主表和关联表的唯一表头（例如 `"@编号"`），也可传对应的实际列字母。返回值附两端文件 ID、范围以及解析出的匹配列。
-
-以下请求在同一文档的两张表中编辑数据。每项操作的 `table` 取自选区或 `read_online_file({id,view:"tables"})`。编辑工作簿时，每项操作用 `sheet` 指定工作表 ID 或名称，格地址同样写在 `cell` 字段。工具按顺序执行整批操作，全部成功后才登记修改。任意一项失败，文件内容和 `content_version` 均维持提交前的状态。
-
-```json
-{
-  "id": "文件ID",
-  "base_version": "读取时的content_version",
-  "operations": [
-    {"op":"set_cells","table":"T1","cells":[{"cell":"A2","value":"001"},{"cell":"D2","formula":"=B2*C2"}]},
-    {"op":"fill_range","table":"T2","range":"D2:D9","formula":"=B2*$H$1"}
-  ]
-}
-```
-
-工作区使用数据库保存文件树。用 `list_online_files({parent_id:null})` 查树，根据文件名及 `parent_id` 区分同名文件，再用目标 ID 调用 `read_online_file({id})`。在「需求」下另建文档时，用该目录的 ID 调用 `write_online_file({parent_id:folderId,title:"验收",type:"document",content:"<p>正文</p>"})`。要先新建父目录时，创建后取其返回 ID 作为下一次调用的 `parent_id`。Pi 的 `read({path:"upload-….txt"})` 则按任务目录路径读取附件。
-
-同一文件有多处要改时，`edit_online_file` 可以一次提交以下参数。每个 `old_text` 都在调用开始时的同一份原文中定位。任一项找不到、匹配多次或与另一项重叠，整批都不会写入。
-
-匹配 0 处时，按原文核对空格、换行和标点。匹配多处时，工具返回命中总数和最多三个位置的上下文，可据此把相邻文字同时加入 `old_text` 和 `new_text`。文档与源码补全在纠错时只匹配光标后的可编辑文本，同样会区分「匹配 0 处」和「匹配多处」。改动前后正文相同时，工具返回「无变化」。
-
-```json
-{
-  "id": "目标文件ID",
-  "list": [
-    { "old_text": ".drawer { width: 400px; }", "new_text": ".drawer { width: 520px; }" },
-    { "old_text": "<h2>还款信息</h2>", "new_text": "<h2>订单确认</h2>" }
-  ]
-}
-```
-
-单处替换使用 `{id, old_text, new_text}`，追加到文档末尾使用 `{id, append:true, content}`。整篇重写现有文档或 HTML 时，先用 `read_online_file` 读取目标。每页返回同一份完整正文的 SHA-256 值 `content_version`。调用 `edit_online_file({id, replace_all:true, base_version:content_version, content})` 时，工具先核对当前正文版本。版本不匹配会中止修改，重读目标后可基于新版本再提交。划词编辑用 `edit_online_file({id,content})`。文档内表格选区通过 `edit_online_table({id,base_version,operations})` 操作，引用中已附表编号和版本。选区内容被截断时可用 `read_online_file({id,selection:true,offset})` 补读。工作簿引用带有工作表 ID 和单元格地址，可用 `read_online_file({id,sheet,range})` 补读。
-
-在线文档和代码补全每次向所选模型发送一次请求。请求携带当前文件 ID、光标、有限的前后文和可编辑目标。文档可附带附近表格的数据及当前模型支持的图片。接口要求返回一个原生工具调用（`tool_choice: "required"`、`parallel_tool_calls: false`）。每次只提供光标位置对应的一个工具。文档正文和 HTML 源码使用 `edit_online_file` 的 `list`；正文通过 Markdown 生成新表，源码按原语言编辑。文档单元格和独立工作簿的单元格使用 `edit_online_table` 的 `operations`，分别绑定当前表编号或当前 Sheet ID。一次调用可包含多处改动。编辑器校验调用参数并生成原位预览，按 Tab 采纳整批，Esc 取消。接口出错、响应截断或调用数量错误时会结束本次请求。
-
-例如，`edit_online_file` 的一项代码补全可写为 `{"id":"当前文件ID","list":[{"target":"L1","old_text":"greeen","new_text":"green"}]}`。在线文档的表格以全篇顺序编号，`T1.D2` 与 `T2.D2` 是两张表各自的 D2，`pAfter` 是本次快照中最后一张表后的正文位置。
-
-Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({path, edits:[{oldText,newText}]})`，其原生 `read`、`write` 每次接收一个路径。
-
-| 工具 | 一次调用可以完成的操作 |
-| --- | --- |
-| `read_online_file` | 文档正文和 HTML 源码可用 `search` 按关键词定位，返回原文片段、行号和字符偏移。多个关键词可用一次 `list` 查找，已知区段可用 `offset`、`limit` 读取。文档内表格用 `view:"tables"`。工作簿用 `sheet`、`range` 读格值和公式，加 `query` 读取汇总、排名与占比 |
-| `read_online_image` | 用所属文件的 `id` 和正文里的 `image_id` 读取内嵌原图 |
-| `write_online_file` | 用 `list` 创建多份文件，每项提供 `parent_id`、单个文件名 `title`、`type` 和可选正文 `content`。返回顺序与输入一致 |
-| `draw_online_canvas` | 用 `elements` 和 `remove` 一次提交同一画布的节点、连线和删除。涉及多个画布时使用 `list`，每项带画布 `id` |
-| `embed_view_screenshots` | 每对文档与原型一次处理全部截图标记。多组文件使用 `list:[{document_id,html_id},…]` |
-
-例如，工作簿 A 列是日期、B 列是供应商、D 列是成本，调用一次 `read_online_file` 可统计上半年各供应商的季度成本。查询范围首行为表头，日期筛选覆盖 1 月 1 日至 6 月 30 日。返回的 `columns` 与 `rows` 对应分组明细，`row_counts` 给出每组记录数，`totals` 给出整次查询的合计。
-
-```json
-{
-  "id": "工作簿ID", "sheet": "Sheet1", "range": "A1:D55",
-  "query": {
-    "where": [
-      {"column": "A", "op": "gte", "value": "2026-01-01"},
-      {"column": "A", "op": "lt", "value": "2026-07-01"}
-    ],
-    "group_by": [{"column": "B"}, {"column": "A", "period": "quarter"}],
-    "metrics": [{"name": "成本", "column": "D", "op": "sum"}]
-  }
-}
-```
-
-要将这份统计存入当前工作簿的一张新表，可在 `edit_online_table` 的单个 operation 中传 `op:"query_to_sheet"`、源 `sheet`、`range`、新表 `name`，以及包含上述 `where`、`group_by`、`metrics` 的 `query` 对象。在 operation 中加 `pivot_column:"A"`，便可按供应商分行、按季度分列。
-
-两张表有共同编码时，主表通过 `id` 和 `sheet` 或 `table` 定位。
-在 `query.lookup` 指定关联表的 `id`（同文件可省略）、`sheet` 或 `table`、`range`、`key` 和 `foreign_key`。两个范围的首行都是表头。主表可有多条相同编码，关联表编码须唯一。若数量在主表 B 列、单价在关联表 C 列，使用 `{"name":"金额","op":"sum","column":"B","multiply_by":"lookup.C"}` 逐行相乘后汇总。
-
-查询供应商排名时，只按供应商分组，在 `read_online_file` 的 `query` 中用 `top:{"metric":"成本","limit":3}` 选择按“成本”指标降序排列的前三名（指标名应与 `metrics` 一致）。`rows` 和 `top.row_share_percent` 按同一顺序列出，`top.subtotal` 是入选金额，`top.total` 是同口径全部组的金额。`top.cumulative` 给出截至每一名的累计金额和占全部的百分比，最后一项占比也是 `top.share_percent`。百分比按所选舍入口径对应的金额直接计算。
-
-文档内的表格和独立工作表都支持 `merge_cells` 与 `unmerge_cells`。操作用 `table` 或 `sheet` 指定目标，`range` 指定矩形。取消合并也可以传区域内任一单元格。读取表格时，`merges` 给出合并范围，读取被覆盖的单元格会返回左上格的地址和值。工作簿合并时，如其他格已有内容，工具会返回坐标；传 `discard_covered:true` 可明确选择仅保留左上格。文档表格合并时会将格内文字和图片移入左上格。
-
-工作簿区域填充用同一个 `fill_range`。传 `value:"待核"` 可整段重复文本，传 `series:{"start":100,"step":-2}` 可按步长递减，传 `series:{"values":["初审","复核","归档"]}` 可循环分配。公式只需传一次，例如将 `formula:"=D2*$M$1"` 填入 `L2:L55`，最后一格为 `=D55*$M$1`。序列默认沿单行向右或多行向下，矩形也可在 `series` 内用 `axis` 指定方向。`only_empty:true` 跳过已有内容并保留各格在序列中的位置。
-
-从 v1.0.x 升级到 v2.0.0 时，如果自定义技能使用旧工具名，请将 `read_file`、`write_file`、`edit_file`、`list_file`、`draw_canvas` 分别改为 `read_online_file`、`write_online_file`、`edit_online_file`、`list_online_files`、`draw_online_canvas`。已有会话的执行记录保留当时的工具名。
-
-在线文件统一使用 ID。文件名、类型和父节点 ID 可用于展示层级，重命名或移动文件后仍使用同一 ID。
-
-新增工作台工具时，在 `shared/agent-catalog.mjs` 声明分组，在 `server/agent/tools.mjs` 注册。在线文件工具由 `server/workspace/` 实现。四个系统工具的名称、参数和描述由锁定版本的 `@earendil-works/pi-durable/tools` 提供。
-
-### Pi Durable 如何管理会话
-
-工作台为每个会话分配独立的 Pi SQLite 存储。同一会话在不同文件中使用同一份执行记录。分支通过 Pi 的祖先可见条目查询读取选定节点及以前的记录，在独立会话库中提交这段记录，并映射上下文压缩边界。消息通过 `Conversation.submit` 提交，服务等待 `Submission.wait` 返回结果。工具的输入和返回值来自已提交的 Pi 记录，界面的实时执行提示订阅 Pi 的 `ToolTask` 钩子。工作台另外负责把用户点击 Keep 的修改应用到相应在线文件。暂停使用 `Conversation.abort`，继续使用 `type: "continue"`。
-
-输入框上方可调整顺序的待发送消息保存在应用定义的 Pi 会话文档中。排队的消息正式提交时，出队和创建 submission 使用同一笔 Pi 事务。服务还用 Pi 事务把工具结果与相应的文件修改快照关联。若进程在工具完成后退出，重新连接原请求会取回已提交的修改与执行记录。交付归档使用单独的工作区事务，同一个已完成答复可以安全重取。
-
-进程在工具执行中退出时，Pi 根据工具声明的 `replay` 策略恢复。`list_online_files` 和 `read_online_file` 只查询在线工作区，显式声明为 `safe`，SDK 可以重新执行。在线写入和画布修改沿用默认的 `unsafe`。锁定的 Pi 1.6.0 中，四个原生系统工具同样使用 `unsafe`。这类调用中断时，模型会收到中断结果，可以先读取实际状态，再决定下一步。已提交的工具结果保存在会话中。[Pi Durable 官方文档](https://github.com/earendil-works/pi/blob/main/packages/durable/README.md)
-
-### 添加技能
-
-每个技能以 `SKILL.md` 为入口，YAML frontmatter 至少包含与目录名一致的 `name` 和说明用途的 `description`。发现阶段只提供元数据。匹配后，`skill_load` 通过 `name` 加载单项技能，也可通过 `names` 一次加载最多 8 项。返回入口正文和基准路径，总长最多 32,000 字符。Agent 可按入口说明用 `read` 打开 `references/` 中的资料，用 `bash` 执行 `scripts/` 中的脚本。显式指定 `/skill:名称` 会随当前请求加载入口。也可直接在「工作区设置 → Agent 工具与技能」导入整个文件夹。额外技能搜索路径通过 `XUYE_SKILL_DIRS` 配置。
-
-要在对话中编写可复用技能，可以直接让 Agent 用 Pi 的 `write` 创建 `.agents/skills/review-prd/SKILL.md`，再写入同目录的 `references/checklist.md` 和 `scripts/check.py`。这个目录对应本工作区数据目录的 `skills/`，服务重启后仍可使用。每次向 Agent 发送新消息时，服务都会重新发现技能，把最新的名称和描述放入本次模型请求。创建、修改或删除技能后，继续在同一会话发送消息即可。已发出的请求使用发起时的技能目录。
-
-## HTTP 接口
-
-以下均相对工作台的部署前缀。写请求使用 JSON，附件上传使用文件字节。所有者接口使用登录后获得的 HttpOnly Cookie。
-
-| 方法与路径 | 输入与返回 |
-| --- | --- |
-| POST `api/login`、`api/logout` | 登录字段为 `username`、`password`、可选 `remember` |
-| GET / POST `api/workspace` | 获取目录索引与版本，保存时发送 `{revision,data}`。其他窗口已更新时返回 409 |
-| GET `api/workspace/file?id=…` | 获取单个文件和它关联的会话。目录摘要不会覆盖未加载文件的正文 |
-| GET / POST `api/workspace/directory` | 读取目录展开偏好，或用 `{id, expanded}` 更新一个节点 |
-| POST `api/agent/fork` | 提交 `{revision,doc,chatId,index,role}`，role 取 user 或 assistant。返回独立分支及新版号 |
-| GET `api/models` | 返回 `providers` 和 `selections.agent/completion`；兼容字段 `profiles/active` 仍可读取 |
-| POST `api/providers/save` | `{id?,name,base,apiKey?,models:[模型名]}`。返回更新后的目录和 `savedProviderId` |
-| POST `api/providers/discover`、`api/providers/test` | `{id?,base,apiKey?}`，测试另传 `model`。分别返回模型名称列表或连通结果 |
-| POST `api/providers/delete`、`api/models/switch` | 删除使用供应商 `id`；选择使用模型记录 `id` 和 `scope: "agent" / "completion"` |
-| GET `api/asr/providers` | 独立语音供应商清单及 `selection:{providerId,model}`，不返回密钥 |
-| POST `api/asr/providers/save`、`api/asr/providers/delete` | 保存 `{id?,name,endpoint,apiKey?,models:[模型名]}`，删除传 `id`；更换地址必须重新提供密钥 |
-| POST `api/asr/select` | `{providerId,model}`，保存工作区当前语音模型 |
-| WS `api/asr/realtime` | 同源登录鉴权。先发 `{type:"start",providerId,model,language}`，收到 `ready` 后持续发送 16kHz 单声道 PCM16 二进制帧；`end` 结束一段，`finish` 完成全部识别。返回 `text`、分段 `done`、最终 `done{final:true}` 或 `error`；断开连接会终止上游识别 |
-| POST `api/agent` | `{mode:"chat",doc,chatId?,question,modelId?}` 或 `{mode:"complete",doc,before,after,blockPath?,atBlockEnd?,modelId?}`。聊天可通过 Accept `application/x-ndjson` 接收 progress、result、error |
-| POST `api/agent/queue` | 按 `doc`、`chatId` 获取队列（`list`）、追加消息（`add`）或将指定 `requestId` 移至队首（`prioritize`）。队列保存在 Pi Durable 会话文档中，出队与提交用户输入共用一次事务。 |
-| POST `api/agent/pause`、GET `api/agent/history` | 以 `doc` 和 `chatId` 定位会话，暂停携带对应 `attemptId`，历史支持通过 `tool` 查询工具明细 |
-| GET `api/agent-catalog`、POST `api/skills/import`、POST `api/skills/delete`、GET `api/skills/export` | 工具与技能目录、技能包导入导出 |
-| POST `api/attachments?name=…` | 上传图片、PDF、Word 或 Excel 原件，每个文件最多 50 MB。每次提问所附图片合计最多 50 MB |
-| POST `api/share`、GET `s/{token}` | 发送 `{doc,lookup:true}` 查询状态，`{doc,enabled:true/false}` 开关链接。可指定 `file` 和 `version`。公开评审数据位于 `api/public/{token}` |
-
-## 版本与许可证
-
-开发使用 `chelen`，确认通过验收后将同一提交合入 `main`，在 `main` 打版本标签。当前版本为 `v3.3.1`。源码按 [Apache License 2.0](LICENSE) 发布，构建的单文件前端附带依赖的许可声明。
+[Apache License 2.0](LICENSE) · [第三方项目、素材与许可](THIRD_PARTY_NOTICES.md)

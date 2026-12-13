@@ -47,32 +47,39 @@ const css =
     ) +
   "\n" +
   bundle.outputFiles.find((f) => f.path.endsWith(".css")).text;
-const licenses = new Map();
-for (const name of Object.keys(bundle.metafile.inputs)) {
-  let dir = path.dirname(path.resolve(name));
-  while (
-    dir.includes("node_modules") &&
-    !fs.existsSync(path.join(dir, "package.json"))
-  )
-    dir = path.dirname(dir);
-  if (!dir.includes("node_modules") || licenses.has(dir)) continue;
-  const files = fs
-    .readdirSync(dir)
-    .filter(
-      (f) =>
-        /^(license|licence|copying|third[_-]party)([.-].*)?$/i.test(f) &&
-        fs.statSync(path.join(dir, f)).isFile(),
-    );
-  if (files.length)
-    licenses.set(
-      dir,
-      files.map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n"),
-    );
+
+function bundleNotices(bundle) {
+  const licenses = new Map();
+  if (Object.hasOwn(bundle.metafile.inputs, "src/workspace/assets/awesome-icons.excalidrawlib"))
+    licenses.set("Awesome Icons by ferminrp", fs.readFileSync("src/workspace/assets/awesome-icons.LICENSE", "utf8"));
+  for (const name of Object.keys(bundle.metafile.inputs)) {
+    let dir = path.dirname(path.resolve(name));
+    while (
+      dir.includes("node_modules") &&
+      !fs.existsSync(path.join(dir, "package.json"))
+    )
+      dir = path.dirname(dir);
+    if (!dir.includes("node_modules") || licenses.has(dir)) continue;
+    const files = fs
+      .readdirSync(dir)
+      .filter(
+        (f) =>
+          /^(license|licence|copying|third[_-]party)([.-].*)?$/i.test(f) &&
+          fs.statSync(path.join(dir, f)).isFile(),
+      );
+    if (files.length)
+      licenses.set(
+        dir,
+        files.map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n"),
+      );
+  }
+  return Array.from(
+    licenses,
+    ([dir, license]) => path.basename(dir) + "\n" + license,
+  ).join("\n\n");
 }
-const notices = Array.from(
-  licenses,
-  ([dir, license]) => path.basename(dir) + "\n" + license,
-).join("\n\n");
+
+const notices = bundleNotices(bundle);
 const html = fs
   .readFileSync("src/shell.html", "utf8")
   .replace("/* APP_CSS */", () => css)
@@ -96,20 +103,22 @@ function asset(ext, value) {
   fs.writeFileSync(path.join(out, name + ".gz"), gzipSync(value));
   return "assets/" + name;
 }
-function onlinePage(template, js, css) {
+function onlinePage(template, js, css, credits) {
+  const script = js + "\n/*\n" + credits.replaceAll("*/", "* /") + "\n*/";
   return fs.readFileSync(template, "utf8")
     .replace(/<style>\s*\/\* APP_CSS \*\/\s*<\/style>/, '<link rel="stylesheet" href="' + asset("css", css) + '">')
-    .replace(/<script>\s*\/\* APP_JS \*\/\s*<\/script>/, '<script src="' + asset("js", js) + '"></script>');
+    .replace(/<script>\s*\/\* APP_JS \*\/\s*<\/script>/, '<script src="' + asset("js", script) + '"></script>');
 }
-const onlineShell = onlinePage("src/shell.html", js + "\n/*\n" + notices.replaceAll("*/", "* /") + "\n*/", css);
+const onlineShell = onlinePage("src/shell.html", js, css, notices);
 fs.writeFileSync(path.join(out, "index.html"), onlineShell);
 const review = await esbuild.build({
   entryPoints: ["src/review/public-review.js"], outfile: "review.js",
-  bundle: true, write: false, minify: true, target: "es2022", loader: { ".html": "text" },
+  bundle: true, write: false, minify: true, metafile: true, target: "es2022", loader: { ".html": "text" },
 });
 const reviewShell = onlinePage("src/review/public.html",
   review.outputFiles.find(f => f.path.endsWith(".js")).text,
-  review.outputFiles.find(f => f.path.endsWith(".css")).text);
+  review.outputFiles.find(f => f.path.endsWith(".css")).text,
+  bundleNotices(review));
 fs.writeFileSync(path.join(out, "review.html"), reviewShell);
 
 // This directory contains only versioned web build artifacts.

@@ -109,7 +109,7 @@ async function restoreMountedDraft(stage, state) {
   }
 }
 
-export function committedSnapshot(identity, run) {
+function committedSnapshot(identity, run) {
   if (!run.admission) return run.snapshot;
   const db = new DatabaseSync(identity, { readOnly: true });
   try {

@@ -282,12 +282,18 @@ export function queryWorkbook(book, selector, range, query, pivotColumn, lookup,
     ...dims.map(d => (at(d.col,box.top) || d.col) + (d.period ? "（" + periods[d.period] + "）" : "")),
     ...names,
   ];
-  const sourceRows = new Set();
+  const sourceRows = new Set(), statuses = new Map();
   for (const address in sheet.cells) {
     const cell = sheet.cells[address];
     if (!cell.formula && blank(cell.value)) continue;
     const { row, column } = coordinate(address);
-    if (row > box.top && row <= box.bottom && column >= box.left && column <= box.right) sourceRows.add(row);
+    if (column < box.left || column > box.right) continue;
+    if (row > box.top && row <= box.bottom) sourceRows.add(row);
+    if (row === box.top && statuses.size < 3 && typeof cell.value === "string" && /(?:状态|status)$/i.test(cell.value.trim())) {
+      const key = address.replace(/\d+$/, "");
+      if (!dims.some(d => d.col === key) && !query.where?.some(rule => rule.column.toUpperCase() === key))
+        statuses.set(key, new Set());
+    }
   }
   const states = () => metrics.map(() => ({ value: null, count: 0 }));
   const totals = states(), groups = new Map();
@@ -314,6 +320,11 @@ export function queryWorkbook(book, selector, range, query, pivotColumn, lookup,
     }
     group.count++;
     matched++;
+    for (const [key, samples] of statuses) {
+      if (samples.size >= 4) continue;
+      const value = sheet.cells[key + row]?.value;
+      if (!blank(value)) samples.add(String(value).slice(0, 40));
+    }
     metrics.forEach((m, i) => {
       const raw = read(m.col);
       if (blank(raw)) return;
@@ -325,6 +336,10 @@ export function queryWorkbook(book, selector, range, query, pivotColumn, lookup,
     });
   }
   const counts = { matched_rows: matched, ...(skippedGroups && { skipped_group_rows: skippedGroups }) };
+  for (const [key, samples] of statuses) {
+    if (samples.size > 1) (counts.warnings ??= []).push(
+      key + " 列未筛选，结果混合了多种状态（如 " + [...samples].join("、") + "）。有状态要求时请在每个查询的 where 明确指定。");
+  }
   if (pivotIndex !== undefined)
     return { ...pivotResult(groups.values(), columns, pivotIndex, metrics[0], decimals, rounding, maxResultCells), ...counts };
   const ranked = rankIndex === undefined ? null :

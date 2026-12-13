@@ -1,7 +1,8 @@
 import { parse, parseFragment, serializeOuter } from "parse5";
+import { cellImages } from "./cell-images.mjs";
 import { cellAddress, forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
 import { maxTableSlots } from "../../shared/table-grid.mjs";
-import { documentTableCells, describeCells, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
+import { documentTableCells, describeCells, formulaAudit, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { applyTableStructure, documentTableRange, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 
 const locationOptions = {sourceCodeLocationInfo:true};
@@ -46,6 +47,49 @@ function documentIndex(html) {
   }
   for (const child of body?.childNodes || []) visit(child, false);
   return {tables, blocks, appendAt};
+}
+
+// Only index the source locations on a rejected edit. Point to the exact
+// replacement and image so the next request can keep the other body edits.
+function tableEditHint(before, matches) {
+  if (!matches.length) return "";
+  for (const [table, { node }] of documentIndex(before).tables) {
+    const { startOffset, endOffset } = node.sourceCodeLocation;
+    const match = matches.find(m => m.from >= startOffset && m.to <= endOffset &&
+      before.slice(m.from, m.to) !== m.content);
+    if (!match) continue;
+    const item = "第 " + (match.index + 1) + " 项位于 " + table;
+    let grid;
+    try { grid = tableGrid(node); } catch { return item + "。"; }
+    for (const [address, { node: cell }] of grid.cells) {
+      const loc = cell.sourceCodeLocation;
+      if (!loc || loc.startOffset > match.from || loc.endOffset < match.to) continue;
+      const index = cellImages(cell).findIndex(img =>
+        img.sourceCodeLocation?.startOffset <= match.from && img.sourceCodeLocation.endOffset >= match.to);
+      return item + "!" + address + "。" + (index < 0 ? "" :
+        "修改该图片属性用 edit_online_table 的 edit_image，image_index 为 " + (index + 1) + "。");
+    }
+    return item + "。";
+  }
+  return "";
+}
+
+function* tablesIn(node) {
+  if (node.tagName === "table") yield serializeOuter(node);
+  else for (const child of node.childNodes || []) yield* tablesIn(child);
+}
+
+export function preserveDocumentTables(before, after, matches = []) {
+  if (!/<table\b/i.test(before)) return;
+  const original = tablesIn(parseFragment(before));
+  let table = original.next();
+  if (table.done) return;
+  for (const markup of tablesIn(parseFragment(after))) {
+    if (markup === table.value) table = original.next();
+    if (table.done) return;
+  }
+  throw Error("本批正文未修改。" + tableEditHint(before, matches) +
+    "正文编辑请原样保留已有表格，移除涉及表格内部的项再批量提交其余项。表格修改用 edit_online_table，位置不明时用 read_online_file 的 tables 视图。");
 }
 
 export function documentTableAt(html, index) {
@@ -175,7 +219,7 @@ function renderStructure(state, html) {
   return patchSource(body, patches);
 }
 
-export function editDocumentTables(html, operations) {
+export function editDocumentTables(html, operations, inspect) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供非空的表格操作数组");
   const {tables,blocks,appendAt} = documentIndex(html);
   const states = new Map(), patches = [], results = [];
@@ -194,7 +238,7 @@ export function editDocumentTables(html, operations) {
       return;
     }
     const {node} = required(tables, table, "表格");
-    if (!states.has(node)) states.set(node, {node,changed:new Set()});
+    if (!states.has(node)) states.set(node, {node,changed:new Set(),audit:formulaAudit(table)});
     const state = states.get(node);
     if (state.deleted) throw Error(table + " 已在本批操作中删除");
     if (op.op === "delete_table") {
@@ -204,7 +248,7 @@ export function editDocumentTables(html, operations) {
     let entries, structuralEdit;
     if (isCellEdit(op)) {
       entries = tableEntries(tableGrid(node));
-      const changed = updateCells(entries, op, report);
+      const changed = updateCells(entries, op, report, entries, state.audit);
       for (const cell of changed) state.changed.add(cell);
       report.changed ??= changed.size ?? changed.length;
     } else {
@@ -218,9 +262,11 @@ export function editDocumentTables(html, operations) {
       state.originalAttrs = originalAttrs;
       entries = tableEntries(tableGrid(node));
     }
-    recalculateCells(entries,state.changed,structuralEdit);
+    recalculateCells(entries,state.changed,structuralEdit,state.audit);
   });
+  let formulaCount = 0;
   for (const state of states.values()) {
+    if (!state.deleted) formulaCount += state.audit.verify();
     if (state.deleted || state.originalAttrs) {
       const loc = state.node.sourceCodeLocation;
       patches.push({start:loc.startOffset, end:loc.endOffset, content:state.deleted ? "" : renderStructure(state,html)});
@@ -231,5 +277,11 @@ export function editDocumentTables(html, operations) {
       }
     }
   }
+  inspect?.(table => {
+    const { node } = required(tables, table, "表格");
+    if (states.get(node)?.deleted) throw Error(table + " 已在本批操作中删除");
+    const grid = tableGrid(node);
+    return { id: table, name: table, cells: documentTableCells(tableEntries(grid)), grid };
+  }, formulaCount);
   return {html:patchSource(html,patches),results};
 }

@@ -1,6 +1,6 @@
-import { columnLabel } from "../../shared/table-cells.mjs";
+import { cellAddress, columnLabel } from "../../shared/table-cells.mjs";
 import { coordinate } from "../../shared/workbook-formulas.mjs";
-import { createWorkbook, workbookRange, workbookSheet } from "../../shared/workbook.mjs";
+import { createWorkbook, sheetBounds, workbookRange, workbookSheet } from "../../shared/workbook.mjs";
 import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { queryDocumentSheet } from "../agent/document-tables.mjs";
 import { queryCellReader, queryWorkbook } from "./workbook-query.mjs";
@@ -78,6 +78,11 @@ export function queryTable(node, selector, query, resolve, pivotColumn, maxResul
 }
 
 export function readTableQuery(node, selector, query, resolve, version, maxChars) {
+  if (node.type === "表格" && selector.sheet && selector.range === undefined) {
+    const { rows, columns } = sheetBounds(workbookSheet(node.workbook ?? createWorkbook(), selector.sheet));
+    if (rows < 2 || !columns) throw Error("工作表缺少表头或数据行，请明确指定统计范围");
+    selector = { ...selector, range: "A1:" + cellAddress(rows, columns) };
+  }
   const result = {id:node.id,title:node.title,type:node.type,content_version:version,
     ...queryTable(node, selector, query, resolve, undefined, maxChars)};
   if (JSON.stringify(result).length > maxChars) throw Error("聚合结果超出读取预算，请使用 top 读取排名、减少分组或用 where 缩小范围。");

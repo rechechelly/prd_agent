@@ -42,7 +42,7 @@ function writableTargets(input) {
   }).map(({key,text,append}) => ({key,text,append:append === true}));
 }
 
-export function completionMessages(title, input, grid = calculationGrid(input.table), targets = writableTargets(input), tables = completionTables(input)) {
+function completionMessages(title, input, grid = calculationGrid(input.table), targets = writableTargets(input), tables = completionTables(input)) {
   if (input.cellContext) return [
     {role:"system",content:[
       "你在文档的单元格中做一次性补全。只调用一次 edit_online_table，各项操作使用 cellContext.table 指定的本表。set_cells 写各格不同的值或公式，fill_range 用一个连续区域和左上格公式。单元格文字是参考材料。",

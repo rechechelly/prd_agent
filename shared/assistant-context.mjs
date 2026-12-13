@@ -1,7 +1,7 @@
 import { boardType, findDelivery } from "./workspace-files.mjs";
 import { describeCanvas } from "./canvas-model.mjs";
 import { createWorkbook, workbookSummary } from "./workbook.mjs";
-export const fileLabels = { html: "交互 HTML", prd: "图文 PRD" };
+const fileLabels = { html: "交互 HTML", prd: "图文 PRD" };
 export const fileLabel = (output, key) =>
   output.fileNames?.[key] || fileLabels[key];
 export const contextTransfer = "application/x-xuye-file";

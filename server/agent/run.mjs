@@ -240,7 +240,18 @@ export async function runAgent(
         return toolReply("已请求检查可压缩历史，将在下一次推理前处理。");
       },
     });
+    const workbookReferenced = references.list.some(ref => ref.type === "表格");
+    const named = /^\s*\/skill:([a-z0-9-]+)(?=\s|$)/.exec(
+      req.question || "",
+    )?.[1];
+    if (named && !catalog.skills.has(named)) fault("未安装技能：" + named);
+    const analysisSkill = catalog.skills.get("workbook-analysis");
+    const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced || doc.type === "文档" && /<table\b/i.test(currentHtml)) &&
+      /统计|汇总|计算|绩效|报价|比价|年表|公式|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
+    const onlineAnalysis = isWorkbookAnalysis && !req.externalApi && !Object.keys(files).length &&
+      (!named || named === "workbook-analysis") && !/脚本|技能|命令行|附件|python|bash|shell|node\b/i.test(req.question);
     const taskTools = createAgentTools({
+      onlineAnalysis,
       workspace,
       imageTool: images.readTool(workspace, model),
       restoreImages: images.restoreHtml,
@@ -356,7 +367,6 @@ export async function runAgent(
       await root.abort(ctx);
       await root.waitForIdle(ctx);
     }
-    const workbookReferenced = references.list.some(ref => ref.type === "表格");
     const config = {
       model: { provider: "workspace", modelId: p.model },
       compaction: compactionSettings(session.contextWindow),
@@ -369,18 +379,11 @@ export async function runAgent(
         skills: skillSet.instructions,
         doc,
         scoped: !!scope,
-        workbookReferenced,
+        workbookReferenced, onlineAnalysis,
         hasPictures: !!references.pictures.length,
         externalApi: req.externalApi,
       }),
     };
-    const named = /^\s*\/skill:([a-z0-9-]+)(?=\s|$)/.exec(
-      req.question || "",
-    )?.[1];
-    if (named && !catalog.skills.has(named)) fault("未安装技能：" + named);
-    const analysisSkill = catalog.skills.get("workbook-analysis");
-    const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced || doc.type === "文档" && /<table\b/i.test(currentHtml)) &&
-      /统计|汇总|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
     const selectedSkill = named || (isWorkbookAnalysis && !analysisSkill?.manual && analysisSkill?.name);
     let skillContext = "";
     if (selectedSkill) {

@@ -103,7 +103,7 @@ function notifyShare(key, docs) {
   if (lookupShare(key, docs)) notify(key);
   else for (const response of subscribers) response.end("data: changed\n\n");
 }
-function stream(req, res, key) {
+function stream(res, key) {
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "x-accel-buffering": "no",
@@ -235,7 +235,7 @@ const server = http.createServer(async (req, res) => {
       if (kind === "s" && method === "GET" && !action)
         return renderShare(data, key);
       if (kind !== "api/public") fault("无此页面", 404);
-      if (method === "GET" && action === "events") return stream(req, res, key);
+      if (method === "GET" && action === "events") return stream(res, key);
       if (method === "GET" && !action) return send(res, data);
       fault("无此页面", 404);
     }

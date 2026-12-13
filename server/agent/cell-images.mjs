@@ -6,7 +6,7 @@ const imageOps = new Set(["insert_image", "edit_image", "delete_image"]);
 export const isCellImageEdit = op => imageOps.has(op);
 const imageAttributes = {image_id:"src", alt:"alt", width:"width", height:"height"};
 
-function cellImages(node, includeNested) {
+export function cellImages(node, includeNested) {
   if (node.tagName === "img") return [node];
   if (!includeNested && node.tagName === "table") return [];
   return (node.childNodes || []).flatMap(child => cellImages(child, includeNested));

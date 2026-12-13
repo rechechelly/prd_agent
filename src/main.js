@@ -831,7 +831,7 @@ function renderTabs(file, active) {
     .querySelector(".current")
     ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
-function editQuestion(box, session, message) {
+function editQuestion(session, message) {
   edits.set(session, { message, text: message.q });
   chat();
   const input = $("conversation").querySelector(".turnEditor textarea");
@@ -1032,7 +1032,7 @@ function chat(focusIndex) {
       state.initialized = true;
       state.stopped = !!session.pausedQuestion;
       syncQueue(file, session, "list").then(() => {
-        refreshChat(file, session);
+        refreshChat(session);
         drainQueue(file, session);
       }).catch(error => toast(error.message));
     } else queueMicrotask(() => drainQueue(file, session));
@@ -1090,7 +1090,7 @@ function chat(focusIndex) {
       edit.type = "button";
       edit.title = edit.ariaLabel = "编辑并重新发送";
       edit.innerHTML = icon("pencil");
-      edit.onclick = () => editQuestion(question, session, m);
+      edit.onclick = () => editQuestion(session, m);
       question.append(edit);
     }
     if (m.refsUsed?.length) {
@@ -1265,7 +1265,7 @@ function chat(focusIndex) {
   } else reviewDraft(focusIndex);
   if (messages.length) area.scrollTop = area.scrollHeight;
 }
-function refreshChat(file, session) {
+function refreshChat(session) {
   if (doc && selectedSession(doc) === session) chat();
 }
 function hasProposal(file, session, messages = session.messages) {
@@ -1316,7 +1316,7 @@ async function prioritize(file, session, item) {
   state.changing = true;
   const current = sending.get(session);
   const remote = !current && state.running;
-  refreshChat(file, session);
+  refreshChat(session);
   try {
     await current?.admission;
     await syncQueue(file, session, "prioritize", { requestId: item.requestId });
@@ -1338,7 +1338,7 @@ async function prioritize(file, session, item) {
       } catch (error) { toast(error.message); }
     }
     state.changing = false;
-    refreshChat(file, session);
+    refreshChat(session);
     drainQueue(file, session);
   }
 }
@@ -1346,7 +1346,7 @@ async function recall(file, session, item) {
   const state = queueState(session);
   if (state.changing) return;
   state.changing = true;
-  refreshChat(file, session);
+  refreshChat(session);
   try {
     await syncQueue(file, session, "recall", { requestId: item.requestId });
     const active = composerSession === session;
@@ -1367,7 +1367,7 @@ async function recall(file, session, item) {
     try { await syncQueue(file, session, "list"); } catch { /* Keep the current queue until the next refresh. */ }
   } finally {
     state.changing = false;
-    refreshChat(file, session);
+    refreshChat(session);
     drainQueue(file, session);
   }
 }
@@ -1388,7 +1388,7 @@ function watchQueue(file, session) {
       }
       state.pollDelay = 0;
       if (state.running?.attemptId !== attempt || before.length !== state.items.length ||
-          before.some((item,i) => item.requestId !== state.items[i]?.requestId)) refreshChat(file, session);
+          before.some((item,i) => item.requestId !== state.items[i]?.requestId)) refreshChat(session);
     } catch {
       state.pollDelay = Math.min(30000, (state.pollDelay || 2000) * 2);
     } finally {
@@ -1443,7 +1443,7 @@ async function ask(q, editIndex, editRefs, resume) {
     changed();
     toast(error.message);
   }
-  refreshChat(file, session);
+  refreshChat(session);
   drainQueue(file, session);
 }
 async function runQuestion(owner, session, q, editIndex, editRefs, resume, queued) {
@@ -1509,7 +1509,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
     sending.set(session, pending);
     delete session.lastAgentFailure;
     const timer = setInterval(() => updateChatProgress(pending), 1000);
-    refreshChat(owner, session);
+    refreshChat(session);
     try {
       await transcripts.get(session)?.promise;
       const bookmark = transcripts.get(session)?.turns.findLast(t => t.control === "paused");
@@ -1613,7 +1613,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       catch (error) { queueState(session).stopped = true; toast(error.message); }
       if (!queueState(session).running) await loadTranscript(owner, session);
       sending.delete(session);
-      refreshChat(owner, session);
+      refreshChat(session);
       drainQueue(owner, session);
     }
     return;

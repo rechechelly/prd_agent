@@ -46,11 +46,12 @@ export function createAgentTools({
   network,
   compactTool,
   env,
+  onlineAnalysis = false,
 }) {
   const availableTools = [
     ...onlineFileTools(workspace, scope),
     imageTool,
-    ...taskFileTools(env.cwd, inputs),
+    ...taskFileTools(env.cwd, inputs).filter(tool => !onlineAnalysis || tool.name === "read"),
     onlineBatchTool(workspace, {
       name: "embed_view_screenshots",
       description: toolDescriptions.embed_view_screenshots,
@@ -89,7 +90,7 @@ export function createAgentTools({
         return instructions;
       },
     }),
-    taskBash(network.vars),
+    ...(!onlineAnalysis ? [taskBash(network.vars)] : []),
     drawCanvasTool(workspace),
     compactTool,
   ];

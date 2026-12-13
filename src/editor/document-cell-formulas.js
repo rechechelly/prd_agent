@@ -58,7 +58,7 @@ export function documentCellValue(table, cell, row, column) {
   let describe = formulaReaders.get(table);
   if (!describe) {
     const cells = {};
-    visitTableCells(table, (node, offset, address) => {
+    visitTableCells(table, (node, _offset, address) => {
       cells[address] = documentCellInput(cellText(node), node.attrs.cellType, node.attrs.formula);
     });
     describe = documentTableValues(cells);

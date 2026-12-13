@@ -187,7 +187,7 @@ export function workbookSummary(book, { includeFirstRow = true } = {}) {
     return { id, name, ...bounds, ...mergeSummary(sheet.merges ?? []), ...(Object.keys(firstRow).length && { first_row: firstRow }) };
   });
 }
-function setCells(sheet, changes) {
+function setCells(sheet, changes, formulas) {
   if (!Array.isArray(changes) || !changes.length) throw Error("set_cells 至少需要一个单元格");
   const cells = { ...sheet.cells };
   for (const { address, ...update } of changes) {
@@ -220,6 +220,7 @@ function setCells(sheet, changes) {
         cell.style = { ...cell.style, ...update.style };
       }
     }
+    if (formulas && cell.formula && (!onlyStyle || formulas.has(cells[key]))) formulas.add(cell);
     if (Object.keys(cell).length) cells[key] = cell;
     else delete cells[key];
   }
@@ -305,7 +306,7 @@ function resizeSheet(sheet, op, mapRange) {
   }
   return out;
 }
-function rewriteSheet(sheet, target, op, adjustSpan) {
+function rewriteSheet(sheet, target, op, adjustSpan, formulas) {
   let cells = sheet.cells;
   for (const [key, cell] of Object.entries(cells)) {
     if (!cell.formula) continue;
@@ -313,6 +314,7 @@ function rewriteSheet(sheet, target, op, adjustSpan) {
     if (formula !== cell.formula) {
       if (cells === sheet.cells) cells = { ...cells };
       cells[key] = { ...cell, formula };
+      formulas?.add(cells[key]);
     }
   }
   return cells === sheet.cells ? sheet : { ...sheet, cells };
@@ -389,7 +391,7 @@ export function* workbookRangeUpdates(operation, remaining = WORKBOOK_LIMITS.bat
     }
   }
 }
-export function applyWorkbookOperations(book, operations, querySheetCells) {
+export function applyWorkbookOperations(book, operations, querySheetCells, { writtenFormulas, resolveCells } = {}) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供工作簿操作");
   let sheets = [...book.sheets];
   let remainingCells = WORKBOOK_LIMITS.batchCells;
@@ -414,12 +416,17 @@ export function applyWorkbookOperations(book, operations, querySheetCells) {
       sheets[index] = changeWorkbookMerge(sheet, op, WORKBOOK_LIMITS.batchCells);
       return;
     }
+    if (resolveCells && (op.op === "copy_values" || op.op === "sort_range")) {
+      const cells = resolveCells({ ...book, sheets }, op, remainingCells);
+      if (!cells.length) return;
+      op = { op: "set_cells", sheet: op.sheet, cells };
+    }
     if (op.op === "set_cells" || op.op === "fill_range") {
       const updates = op.op === "fill_range" ? [...workbookRangeUpdates(op, remainingCells)] : op.cells;
       if (updates?.length > remainingCells) throw Error("单批操作最多修改 20 万个单元格");
       const writable = op.op === "fill_range" && op.only_empty ?
         updates.filter(edit => !coveredCellAnchor(sheet, edit.address) && cellText(sheet.cells[edit.address]) === "") : updates;
-      if (writable?.length || op.op === "set_cells") sheets[index] = setCells(sheet, writable);
+      if (writable?.length || op.op === "set_cells") sheets[index] = setCells(sheet, writable, writtenFormulas);
       remainingCells -= updates.length;
       return;
     }
@@ -429,7 +436,7 @@ export function applyWorkbookOperations(book, operations, querySheetCells) {
     } else if (["insert_rows", "insert_columns", "delete_rows", "delete_columns"].includes(op.op))
       sheets[index] = resizeSheet(sheet, op);
     else throw Error("未知的工作表操作 " + op.op);
-    sheets = sheets.map((s) => rewriteSheet(s, sheet.name, op));
+    sheets = sheets.map((s) => rewriteSheet(s, sheet.name, op, undefined, writtenFormulas));
     if (op.op === "rename_sheet") sheets[index] = { ...sheets[index], name: op.name };
     if (op.op === "delete_sheet") sheets.splice(index, 1);
   });

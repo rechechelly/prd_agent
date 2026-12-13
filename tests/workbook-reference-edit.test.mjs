@@ -188,11 +188,10 @@ test("last Excel cell, formula errors and out-of-bounds retries use the real Age
   assert.match(batch.output[0].text, /第 2 项.*范围/);
   assert.equal(workspace.read({ id:doc.id }).content_version, ref.version);
   const invalid = await edit([far]);
-  const result = JSON.parse(invalid.output[0].text);
-  assert.equal(result.sample[0].formula_status, "error");
-  assert.equal(result.sample[0].error, "#DIV/0!");
-  assert.equal(result.sample[0].value, null);
-  const fixed = await edit([{ op:"set_cells",sheet,cells:[{cell:"XFD1048576",formula:"=$C$3+1"}] }], result.content_version);
+  assert.equal(invalid.isError, true);
+  assert.match(invalid.output[0].text, /XFD1048576 #DIV\/0!/);
+  assert.equal(workspace.read({id:doc.id}).content_version, ref.version);
+  const fixed = await edit([{ op:"set_cells",sheet,cells:[{cell:"XFD1048576",formula:"=$C$3+1"}] }], ref.version);
   assert.equal(fixed.isError, false);
   assert.equal(workspace.read({id:doc.id,sheet,range:"$XFD$1048576"}).cells[0].value, 319);
 });
