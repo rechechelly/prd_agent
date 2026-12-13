@@ -3,81 +3,60 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="https://hongjuzi.site/prd/deliveries/token-sales-dashboard/v1/prd.html">Read a sample PRD</a> · <a href="https://hongjuzi.site/prd/deliveries/token-sales-dashboard/v1/prototype.html">Try its prototype</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="public/readme/workspace.png">Workspace screenshot</a> · <a href="#quick-start">Quick start</a> · <a href="https://hongjuzi.site/prd/deliveries/token-sales-dashboard/v1/prd.html">Sample dashboard PRD</a> · <a href="https://hongjuzi.site/prd/deliveries/token-sales-dashboard/v1/prototype.html">Try its prototype</a>
 </p>
 
 # PaperSail
 
-**Write the requirements, click through the prototype, and check the numbers in one self-hosted workspace.** Bring your own models and work with four file types in one project — **documents, spreadsheets, prototype canvases and HTML files**.
+**Write a spec your team can try.** PaperSail is a self-hosted AI workspace for product managers. Keep **documents, spreadsheets, prototype canvases and HTML files** in one project and connect your own models.
 
-![PaperSail workspace with sample project files on the left, a trial reminder PRD and its UI mockup in the center, and Agent reviewing changes on the right](public/readme/workspace.png)
+“What happens if I click that?” I used to answer that question in product reviews by scrolling through the spec. I built PaperSail so my teammates could try the interaction themselves.
 
-| File type | Example from the trial reminder project |
-| --- | --- |
-| **Document** | Transcribe the review meeting and turn decisions into acceptance criteria in the PRD. |
-| **Spreadsheet** | Calculate trial-to-paid conversion by channel with formulas that update as the data changes. |
-| **Prototype canvas** | Draw the reminder flow and map what happens if a team pays before delivery. |
-| **HTML** | Build a clickable upgrade page, edit its source and try it in the live preview. |
+## From a blank document to a working prototype
 
-I built PaperSail as a product manager. A request like “remind teams before their trial expires” sounds simple until someone asks what happens if the team pays while the reminder is in the queue. I want to write down that edge case and show the team a working flow before spending an afternoon in Figma.
+Start a new document and give Agent a request like this.
 
-Then the feature ships, someone asks which channels converted, and I have to remember that spreadsheet formula again.
+> Use prd-writing to build a campaign budget tool. Cap the total at ¥50,000. Let me adjust each channel, preview the remaining balance and block overspending. Deliver an illustrated PRD and an interactive HTML prototype.
 
-## Press Tab twice
+![Agent writes a PRD, captures two views of the HTML prototype and opens it to test an over-budget entry and a valid change](public/readme/agent.gif)
 
-Select the first empty conversion cell and press **Tab twice**. PaperSail suggests formulas for the column, including a check for zero trials. Inspect the changes, then press **Tab** to accept or **Esc** to dismiss.
+The bundled [prd-writing skill](skills/prd-writing/SKILL.md) guides Agent through writing the product requirements document (PRD), building the HTML prototype and embedding screenshots from the running page. Review edits in place with **Keep** or **Undo**, or use **Keep all** in chat.
 
-![Double Tab previews 11 conversion formulas and fills F3 through F13 after acceptance](public/readme/tab-sheet.gif)
+Try the edge case from the demo. Search has a ¥12,000 budget and only ¥5,000 remains in the pool. Enter ¥18,000 and the prototype blocks the change. Enter ¥15,000 and the balance drops to ¥2,000.
 
-The suggestion follows your cursor. Double Tab works even with automatic suggestions turned off.
+## Fill four columns without a starter formula
 
-<details>
-<summary><strong>In a document</strong> · Write the missing acceptance criterion</summary>
+I know which metrics I want in a campaign report. I still have to look up the formulas. For this demo, I entered the raw figures for 12 channels and left four columns empty except for their headers.
 
-If the team upgrades before delivery, cancel the reminder. Add the rule beside the existing requirements, or complete individual cells inside a document table.
+Select the first empty cell and press **Tab twice**. Review the proposed formulas, then press **Tab** to accept or **Esc** to dismiss. This also works with automatic suggestions off.
 
-![Completing the trial reminder acceptance criteria in the PRD](public/readme/tab-prose.gif)
+![Double Tab previews 48 cells for conversion, acquisition cost, return on ad spend and a budget recommendation. Editing one revenue figure changes Hold to Scale.](public/readme/tab-sheet.gif)
 
-</details>
+## Recalculate a report inside a document
 
-<details>
-<summary><strong>In HTML source</strong> · Turn a comment into a working interaction</summary>
+The same shortcut works in a document table. This subscription report starts with six plans, their prices, order counts and full refunds. Double Tab proposes 23 formulas for gross revenue, refunds, net revenue and totals. Correct one refund count and the whole report recalculates.
 
-Describe the next action in a code comment. Preview the suggested change in Raw Text, then switch to the rendered page and try it.
+![A document table fills in the missing amounts and totals. Changing Pro monthly refunds from 15 to 10 updates total net revenue to 174,140.](public/readme/tab-document-table.gif)
 
-![Completing the plan button in HTML and clicking it in the rendered prototype](public/readme/tab-code.gif)
+Double Tab also works in document prose and HTML source. Put the cursor where you want to continue and review the suggestion before it lands.
 
-</details>
+## Keep writing while the meeting runs
 
-## Transcribe a meeting while you write
+Choose **+ → Transcribe** on the line where the decision belongs. Keep editing elsewhere while the transcript grows. Pause to correct the draft, then select **Complete** to insert it. Until then, the draft stays out of shared links, Agent conversations and autocomplete.
 
-Choose **+ → Transcribe** on the line where you want the meeting notes. Watch the draft grow as you speak, or keep editing elsewhere in the document. Pause to correct the wording, then select **Complete** to insert the text. Until then, the draft stays out of shared links, Agent conversations and autocomplete.
+![A live transcript appears under Decisions in the meeting notes and becomes document text when the user selects Complete](public/readme/transcription.gif)
 
-![Live transcription of a team decision, followed by a wording correction and insertion into the meeting notes](public/readme/transcription.gif)
+*Recorded in PaperSail with sample data and scripted model and speech responses. The app ran the tools, captured the prototype and calculated the formulas.*
 
-## Ask Agent to update the PRD
+## Review and share
 
-Who gets a reminder? What if the customer pays while the message is queued? Agent reads the meeting notes and proposes two changes to the product requirements document (PRD). Review each change with **Keep** or **Undo** beside the text, or accept both with **Keep all** in chat.
-
-![Agent reads the meeting notes, edits two rules in the PRD and shows the changes for review](public/readme/agent.gif)
-
-PaperSail uses [Pi Durable](https://github.com/earendil-works/pi/blob/main/packages/durable/README.md) as its Agent framework. Each conversation has its own SQLite database for messages, tool calls and task state. You can inspect the tools Agent used, pause and resume a task, or branch from an earlier message.
-
-*We recorded these demos in PaperSail with sample data. The speech transcripts and model replies are scripted.*
-
-## Share a working prototype
-
-Reference an earlier spec, screenshots or a range of cells in one conversation. Ask Agent to draw the flow on an editable Excalidraw canvas and build an interactive HTML prototype. Share any of the four file types by link. Visitors can try the prototype or filter a spreadsheet without changing the original. Revoke the link anytime.
-
-After launch, join sheets to compare conversion and revenue by channel. Keep the workbook alongside your interview notes, decisions and weekly reports.
-
-Try this prompt in a new document.
-
-> Write a PRD for a SaaS trial reminder. Notify team admins three days before expiry. Recheck payment status at delivery. Include a test for a customer who pays after the message is queued. Build an HTML prototype showing what that customer sees when opening an old reminder.
+- **Bring context into chat.** Reference a document, an image or a cell range. Ask Agent to compare sheets or map a decision on an editable Excalidraw canvas.
+- **Pick up where you left off.** [Pi Durable](https://github.com/earendil-works/pi/blob/main/packages/durable/README.md) stores each conversation’s messages, tool calls and task state in SQLite. Inspect a run, pause and resume it, or branch from an earlier message.
+- **Send a link.** Share any of the four file types. Visitors can try the HTML prototype or filter a spreadsheet without changing your original. Revoke access whenever you like.
 
 ## Quick start
 
-Use Node.js 24, npm and Git. Agent file tools also require Python 3.8 or later.
+Use Node.js 24, npm and Git. Agent file tools also require Python 3.8 or later. To capture prototype screenshots, install Chrome or Chromium on the server. Set `XUYE_CHROME` to its executable path if needed.
 
 ```sh
 git clone https://github.com/rechechelly/prd_agent.git
