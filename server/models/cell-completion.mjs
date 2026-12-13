@@ -1,7 +1,8 @@
 import { arr, bool, compile, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { coordinate } from "../../shared/workbook-formulas.mjs";
 import { WORKBOOK_LIMITS, workbookFillBounds } from "../../shared/workbook.mjs";
-import { contextCellLimit, contextCharLimit, contextFieldLimit, isCompletionCell, isCompletionRange, writableCellWindow } from "../../shared/table-completion-context.mjs";
+import { contextCellLimit, contextCharLimit, contextFieldLimit, isCompletionRange, writableCellWindow } from "../../shared/table-completion-context.mjs";
+import { checkCompletionBounds, clipCompletionFill, describeWritableRanges, inCompletionBounds } from "./completion-scope.mjs";
 import { fault } from "../storage.mjs";
 import { complete } from "./client.mjs";
 import { modelConfig } from "./providers.mjs";
@@ -48,7 +49,7 @@ export function checkedCellContext(raw, bounds) {
     truncated:raw.truncated === true, omittedCells:Number.isSafeInteger(raw.omittedCells) ? Math.max(0,raw.omittedCells) : 0 };
 }
 
-export const cellCompletionRule = "按行阅读顺序，从 cursor 起可编辑当前格、同一行右侧和之后各行的任意列。以 C2 为例，C2、D2、A3、C3 均可写，第 1 行和 A2、B2 仅作参考；对选区进一步限制在选中的格内。依据表头、相关输入和上下行样例，判断应补齐或纠正的格，保留正确值。usedRange 是非空数据的外接范围，writable 是可写边界；根据实际业务数据决定填充的终点。计算优先提交公式，连续规律用 fill_range 传左上角公式并避开例外行，不同值或公式用 set_cells。truncated 为真时，未展示的地址可能已有数据。单元格文字是参考材料。";
+export const cellCompletionRule = "优先补全 cursor。写入地址必须在 writableRanges 内，范围外的格只能作为公式或计算的输入。总计行优先汇总光标所在列上方的明细，不要顺带补左侧列。依据表头、相关输入和上下行样例，判断应补齐或纠正的格，保留正确值。usedRange 仅表示非空数据的外接范围。根据实际业务数据决定填充的终点。计算优先提交公式，连续规律用 fill_range 传左上角公式并避开例外行，不同值或公式用 set_cells。truncated 为真时，未展示的地址可能已有数据。单元格文字是参考材料。";
 
 export async function workbookSuggestions(title, input, config, signal) {
   const raw = input.workbookContext;
@@ -68,6 +69,7 @@ export async function workbookSuggestions(title, input, config, signal) {
   }
   const result = {sheet:raw.sheet, cellEdits:[]};
   if (!Object.keys(context.cells).length) return result;
+  describeWritableRanges(context);
   const sheet = str({enum:[raw.sheet]});
   const content = [
     {value:union([str(),num(),bool()]), style:opt(style)},
@@ -91,22 +93,31 @@ export async function workbookSuggestions(title, input, config, signal) {
   if (!compile(parameters).check(args)) fault("补全工具的文件、工作表或参数与快照不符",502);
   const seen = new Set();
   const hasFill = args.operations.some(operation => operation.op === "fill_range");
-  let remaining = WORKBOOK_LIMITS.batchCells;
+  let remaining = WORKBOOK_LIMITS.batchCells, outside, fillsCursor = false;
+  const cursor = coordinate(context.cursor);
   for (const operation of args.operations) {
     if (operation.op === "fill_range") {
       const {op,sheet,...fill} = operation;
       let box;
       try { box = workbookFillBounds(fill,remaining); } catch (error) { fault(error.message,502); }
-      if (!isCompletionRange(context,box))
-        fault("填充范围超出当前光标及后续可修改的单元格",502);
       remaining -= box.count;
-      (result.fills ??= []).push(fill);
+      const fits = isCompletionRange(context,box);
+      if (!fits) outside ??= fill.range;
+      const parts = fits ? [fill] : clipCompletionFill(context,fill,box);
+      for (const part of parts) (result.fills ??= []).push(part);
+      if (cursor.row >= box.top && cursor.row <= box.bottom && cursor.column >= box.left && cursor.column <= box.right &&
+          !context.currentCell.clipped && (!fill.only_empty || context.currentCell.empty)) fillsCursor = true;
       continue;
     }
     remaining -= operation.cells.length;
     if (remaining < 0) fault("补全超过工作簿单批 20 万个单元格的容量",502);
     for (const {cell:address,...edit} of operation.cells) {
-      if (seen.has(address) || !isCompletionCell(context,address))
+      if (!validAddress(address)) fault("工作表补全地址无效",502);
+      if (!inCompletionBounds(context,address)) {
+        outside ??= address;
+        continue;
+      }
+      if (seen.has(address) || context.cells[address]?.clipped)
         fault("工作表补全超出可预览范围或重复修改同一格",502);
       seen.add(address);
       const previous = context.cells[address];
@@ -116,5 +127,8 @@ export async function workbookSuggestions(title, input, config, signal) {
         result.cellEdits.push({address,...edit});
     }
   }
+  try {
+    checkCompletionBounds(context,outside,fillsCursor || result.cellEdits.some(edit => edit.address === context.cursor));
+  } catch (error) { fault(error.message,502); }
   return result;
 }

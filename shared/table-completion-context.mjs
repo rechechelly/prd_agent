@@ -24,7 +24,7 @@ export function isCompletionCell(context, address, sourceCells) {
   let pos;
   try { pos = coordinate(address); } catch { return false; }
   const known = context.cells[address], source = sourceCells?.[address];
-  if (known?.clipped || !known && source && (source.formula || source.value != null && source.value !== "")) return false;
+  if (known?.clipped || !known && (source?.formula || hasValue(source?.value))) return false;
   return isCompletionRange(context,{top:pos.row,bottom:pos.row,left:pos.column,right:pos.column});
 }
 
@@ -103,7 +103,7 @@ export async function workbookCompletionEdits(context, sourceCells, reply, signa
     if (!isCompletionRange(context,workbookFillBounds(fill,remaining))) throw Error("填充范围超出本次可编辑的单元格");
     for (const edit of workbookRangeUpdates(fill,remaining)) {
       const cell = sourceCells[edit.address];
-      if (!fill.only_empty || !cell?.formula && (cell?.value == null || cell.value === "")) include(edit);
+      if (!fill.only_empty || !cell?.formula && !hasValue(cell?.value)) include(edit);
       if (--remaining % 2000 === 0) {
         await new Promise(resolve => setTimeout(resolve,0));
         signal?.throwIfAborted();

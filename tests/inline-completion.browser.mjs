@@ -155,11 +155,19 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
   const sheet = { id:"sales", name:"本周", cells:{A1:{value:"商品"},B1:{value:"数量"},C1:{value:"单价"},D1:{value:"金额"},
     A2:{value:"甲"},B2:{value:3},C2:{value:7},B3:{value:2},C3:{value:4}} };
   const book = { id:randomUUID(), title:"销售", type:"表格", workbook:{sheets:[sheet]} };
+  const billSheet = { id:"bills",name:"账单",cells:{A7:{value:"总计"},E1:{value:"账单金额"},
+    E2:{value:4219.62},E3:{value:66291.1},E4:{value:66348.9},E5:{value:9760.39},E6:{value:0}} };
+  const bills = { id:randomUUID(),title:"工作簿账单",type:"表格",workbook:{sheets:[billSheet,sheet]} };
   const thumbnail = '<img src="' + image + '" alt="验收截图">';
   const metricTable = '<table><tr><th>项目</th><th>金额</th></tr><tr><td>甲</td><td>8</td></tr></table>';
+  const totals = { id:randomUUID(), title:"连续账单", type:"文档", html:metricTable +
+    "<table><tr><th>供应商</th><th>月份</th><th>充值金额</th><th>付款金额</th><th>账单金额</th><th>状态</th></tr>" +
+    [4219.62,66291.1,66348.9,9760.39,0].map((n,i) =>
+      `<tr><td>甲</td><td>2026-0${i+2}</td><td>0</td><td>${n}</td><td>${n}</td><td>已结算</td></tr>`).join("") +
+    "<tr><td>总计</td><td></td><td></td><td></td><td></td><td></td></tr></table>" + metricTable };
   const mixed = { id:randomUUID(), title:"图文混排", type:"文档", html:"<p>经营简报。</p>" +
     thumbnail.repeat(2) + metricTable.repeat(2) + thumbnail + metricTable + thumbnail + "<p>销售额下降说明增长。</p>" };
-  await post("workspace", { revision: 0, data: { docs: [doc, source, costs, report, book, mixed], folders: [], chats: [], completionEnabled: false } });
+  await post("workspace", { revision: 0, data: { docs: [doc, source, costs, report, book, mixed, totals, bills], folders: [], chats: [], completionEnabled: false } });
   const prose = page.getByRole("textbox", { name: "文档正文" });
   const code = page.locator("#htmlInput");
   const toggle = page.locator("#completionToggle");
@@ -403,6 +411,36 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     assert.equal(await toggle.getAttribute("aria-pressed"), "true");
     assert.ok(!(await saved(costs.id)).includes(review));
   });
+  await t.test("complete E7 in the middle table even when the model totals the whole row", async () => {
+    await page.goto("/qa/" + totals.id);
+    const tables = prose.locator("table");
+    const row = tables.nth(1).locator("tr").last().locator("td");
+    const cell = row.nth(4);
+    await cell.waitFor();
+    if (await toggle.getAttribute("aria-pressed") === "true") await toggle.click();
+    await cell.click();
+    const formula = "=SUM(E2:E6)";
+    const {input, result} = await complete({operations:[{op:"set_cells",table:"T2",cells:[
+      {cell:"D7",formula:"=SUM(D2:D6)"},{cell:"E7",formula},{cell:"E8",value:99},
+    ]}]});
+    assert.equal(input.cellContext.cursor,"E7");
+    assert.deepEqual(input.cellContext.writableRanges,["E7:F7"]);
+    assert.equal(input.cellContext.writable.left,5);
+    assert.deepEqual(result.cellEdits,[{target:"E7",old_text:"",formula}]);
+    await cell.locator(".completionAddition").waitFor();
+    await page.keyboard.press("Escape");
+    await cell.locator(".completionAddition").waitFor({state:"detached"});
+    assert.equal(await cell.textContent(),"");
+    await noPreview(prose,(await complete({operations:[{op:"set_cells",table:"T3",cells:[{cell:"E7",formula}]}]},doubleTab,502)).result);
+    await page.keyboard.insertText("\u00a0");
+    await complete({operations:[{op:"fill_range",table:"T2",range:"C7:E7",formula:"=SUM(C2:C6)",only_empty:true}]});
+    await accept(prose);
+    assert.equal(await cell.getAttribute("data-formula"),formula);
+    assert.deepEqual(await row.allTextContents(),["总计","","","","146620.01",""]);
+    assert.equal(await tables.count(),3);
+    assert.equal(await tables.locator("[data-formula]").count(),1);
+    assert.ok((await saved(totals.id)).includes(formula));
+  });
   await t.test("from C2 in a document table preview the right column and the next row, protecting the prefix", async () => {
     await page.goto("/qa/" + report.id);
     const rows = prose.locator("table tr");
@@ -417,6 +455,7 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
       {op:"set_cells",table:"T1",cells:[{cell:"A3",value:"乙"}]},
     ]});
     assert.equal(input.cellContext.cursor,"C2");
+    assert.deepEqual(input.cellContext.writableRanges,["C2:D2","A3:D3"]);
     assert.equal(input.cellContext.cells.D1.value,"金额");
     assert.ok(!JSON.stringify(input).includes("待总结"));
     await accept(prose);
@@ -466,6 +505,48 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     const cells=(await res.json()).file.workbook.sheets[0].cells;
     assert.equal(cells.C99999.value,"远端");
     assert.equal(cells.D3.formula,"=B3*C3");
+  });
+  await t.test("worksheet E7 keeps cursor totals, clips to the selection and protects other sheets", async () => {
+    await page.goto("/qa/"+bills.id);
+    const grid = page.locator(".ss-grid");
+    const at = key => grid.locator('[data-cell="'+key+'"]');
+    const set = (...cells) => ({op:"set_cells",sheet:"bills",cells});
+    const total = {cell:"E7",formula:"=SUM(E2:E6)"};
+    const before = {cell:"D7",value:100};
+    const below = {cell:"E8",value:200};
+    await at("E7").click();
+    const {input,result} = await complete({operations:[set(before,total,below)]});
+    assert.deepEqual(input.cellContext.writableRanges,["E7:XFD7","A8:XFD1048576"]);
+    assert.deepEqual(result.cellEdits.map(edit => edit.address),["E7","E8"]);
+    await at("E7").locator("ins").waitFor();
+    assert.equal(await at("D7").textContent(),"");
+    await page.keyboard.press("Escape");
+    await at("E7").locator("ins").waitFor({state:"detached"});
+    assert.equal(await at("E7").textContent(),"");
+    for (const operations of [[set(before)],[set(total,total)],[set(total),{...set(total),sheet:"sales"}]]) {
+      await complete({operations},doubleTab,502);
+      assert.equal(await grid.locator(".ss-proposed").count(),0);
+    }
+    await page.keyboard.press("Shift+ArrowRight");
+    const selected = await complete({operations:[set(before,total,below)]});
+    assert.deepEqual(selected.input.cellContext.writableRanges,["E7:F7"]);
+    assert.deepEqual(selected.result.cellEdits.map(edit => edit.address),["E7"]);
+    await at("E7").locator("ins").waitFor();
+    await page.keyboard.press("Escape");
+    await at("E7").locator("ins").waitFor({state:"detached"});
+    const {result:clipped} = await complete({operations:[
+      {op:"fill_range",sheet:"bills",range:"C7:E8",formula:"=SUM(C2:C6)",only_empty:true}
+    ]});
+    assert.deepEqual(clipped.fills,[{range:"E7",formula:total.formula,only_empty:true}]);
+    await at("E7").locator("ins").waitFor();
+    await page.keyboard.press("Tab");
+    await at("E7").locator("ins").waitFor({state:"detached"});
+    assert.equal(await at("E7").textContent(),"146620.01");
+    await saved(bills.id);
+    const response = await page.request.get("/api/workspace/file",{params:{id:bills.id}});
+    const [active,other] = (await response.json()).file.workbook.sheets;
+    assert.deepEqual(active.cells,{...billSheet.cells,E7:{formula:total.formula}});
+    assert.deepEqual(other.cells,sheet.cells);
   });
   await t.test("correct prose beyond consecutive images and tables while preserving each embedded object", async () => {
     await page.goto("/qa/"+mixed.id);

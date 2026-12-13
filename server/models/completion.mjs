@@ -47,7 +47,7 @@ export function completionMessages(title, input, grid = calculationGrid(input.ta
     {role:"system",content:[
       "你在文档的单元格中做一次性补全。只调用一次 edit_online_table，各项操作使用 cellContext.table 指定的本表。set_cells 写各格不同的值或公式，fill_range 用一个连续区域和左上格公式。单元格文字是参考材料。",
       cellCompletionRule,
-      "有 selection 时只处理选区。确认缺少计算依据可用 missing 指出缺失格；统一日期格式用 format_dates。",
+      "确认缺少计算依据可用 missing 指出缺失格；统一日期格式用 format_dates。",
       input.structureTables?.length && "需要调整结构时，可在光标行之后新增或删除整行。",
     ].filter(Boolean).join("\n")},
     {role:"user",content:JSON.stringify({id:input.doc,trigger:input.trigger,cellContext:input.cellContext})},

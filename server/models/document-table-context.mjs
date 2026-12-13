@@ -1,6 +1,7 @@
 import { cellAddress, cellIndices, completionTableLimit, referenceTableCellLimit, referenceTableTextLimit, tableCellLimit } from "../../shared/table-cells.mjs";
 import { isCompletionCell, sparseCellContext, writableCellWindow } from "../../shared/table-completion-context.mjs";
 import { fault } from "../storage.mjs";
+import { describeWritableRanges } from "./completion-scope.mjs";
 import { checkedCellContext } from "./cell-completion.mjs";
 
 const tableId = /^T[1-9]\d{0,5}$/;
@@ -36,6 +37,7 @@ export function activeTableSnapshot(input) {
         right < left || right > table.width || bottom < top || bottom > table.height) fault("表格选区与光标不一致");
     focus.selection = focus.writable = {top,left,bottom,right};
   }
+  describeWritableRanges(focus);
   const cells = Object.create(null);
   for (const [key,entry] of Object.entries(focus.cells)) {
     if (!inside(table,key)) fault("引用的单元格超出当前表格");
@@ -46,8 +48,9 @@ export function activeTableSnapshot(input) {
     if (typeof field?.key !== "string" || typeof field.text !== "string") continue;
     const key = field.key.startsWith(id + ".") ? field.key.slice(id.length + 1) : field.key;
     if (!inside(table,key) || aliases.has(key) || !isCompletionCell(focus,key)) continue;
-    // An omitted populated cell must never be mistaken for an empty edit target.
-    if (field.text !== (cells[key] ?? "") || table.cells?.[key] !== undefined && table.cells[key] !== field.text) continue;
+    // The sparse snapshot omits whitespace-only cells. Keep the editor's exact original text.
+    if (cells[key] === undefined ? field.text.trim() : cells[key] !== field.text) continue;
+    if (table.cells?.[key] !== undefined && table.cells[key] !== field.text) continue;
     aliases.set(key,field.key);
     cells[key] = field.text;
     targets.push({key,text:field.text,append:field.append === true});

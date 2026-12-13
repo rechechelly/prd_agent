@@ -1,6 +1,7 @@
 import { arr, bool, compile, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { maxCompletionChanges } from "../../shared/completion-targets.mjs";
 import { cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
+import { checkCompletionBounds, inCompletionBounds } from "./completion-scope.mjs";
 import { workbookRangeUpdates } from "../../shared/workbook.mjs";
 import { calculateCell, missingAmountInputs, parseAmount } from "./table-calculation.mjs";
 import { axisOperations, calc, cell, columnOperations } from "../workspace/table-operation-schema.mjs";
@@ -105,7 +106,7 @@ export function documentToolChanges(calls, input, resolveCell) {
 function cellToolChanges(operations, input, fields, resolveCell) {
   const {table, cellContext} = input;
   const changes = [], tables = [], cellEdits = new Map(), calculated = new Map();
-  let remaining = tableCellLimit, height = table.height;
+  let remaining = tableCellLimit, height = table.height, outside;
   function editableCell(key) {
     if (fields.has(key)) return fields.get(key);
     const field = resolveCell?.(key);
@@ -119,8 +120,12 @@ function cellToolChanges(operations, input, fields, resolveCell) {
   function propose(key, edit, onlyEmpty) {
     if (--remaining < 0) invalid("超过单次可预览的单元格数量");
     const field = editableCell(key);
-    if (!field || table.cells[key] !== field.text) invalid("单元格超出本次可编辑范围");
-    if (onlyEmpty && (field.text || cellContext.cells[key]?.formula)) return;
+    if (!field && !inCompletionBounds(cellContext,key)) {
+      outside ??= key;
+      return;
+    }
+    if (!field || table.cells[key] !== field.text) invalid(`单元格 ${key} 无法在当前快照中安全编辑`);
+    if (onlyEmpty && (field.text.trim() || cellContext.cells[key]?.formula)) return;
     if (edit.calc || edit.missing) {
       changes.push(edit.calc ? {target:key,calc:edit.calc} : {target:key,missing:edit.missing});
     } else {
@@ -155,6 +160,11 @@ function cellToolChanges(operations, input, fields, resolveCell) {
       if (height * table.width > tableCellLimit) invalid("新增后超过可预览的表格大小");
       tables.push(op);
     }
+  }
+  if (outside) {
+    const cellsOnly = operations.every(op => op.op === "set_cells" || op.op === "fill_range");
+    const includesCursor = cellEdits.has(cellContext.cursor) || changes.some(edit => edit.target === cellContext.cursor);
+    checkCompletionBounds(cellContext,outside,cellsOnly && includesCursor);
   }
   for (const {target} of changes) {
     if (cellEdits.has(target)) invalid("同一单元格存在多项修改");
