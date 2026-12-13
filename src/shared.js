@@ -1,3 +1,4 @@
+import { ui } from "./i18n.js";
 export const $ = (id) => document.getElementById(id);
 export const esc = (value) =>
   String(value ?? "").replace(
@@ -15,15 +16,15 @@ export function toast(message) {
   clearTimeout(timer);
   timer = setTimeout(() => ($("toast").hidden = true), 2800);
 }
-export function dialog(title, fields, callback, action = "确定") {
+export function dialog(title, fields, callback, action = ui("确定")) {
   $("modalForm").oninput = null;
-  $("cancel").textContent = "取消";
+  $("cancel").textContent = ui("取消");
   $("modalTitle").textContent = title;
   $("fields").innerHTML = fields;
   $("submit").hidden = false;
   $("submit").disabled = false;
   $("submit").textContent = action;
-  $("submit").classList.toggle("danger", action === "删除");
+  $("submit").classList.toggle("danger", action === ui("删除"));
   $("modal").showModal();
   $("modalForm").onsubmit = (e) => {
     e.preventDefault();
@@ -34,7 +35,7 @@ export function dialog(title, fields, callback, action = "确定") {
 }
 $("cancel").onclick = () => $("modal").close();
 export function confirmDelete(message, onConfirm) {
-  dialog("确认删除", "<p>" + esc(message) + "</p>", onConfirm, "删除");
+  dialog(ui("确认删除"), "<p>" + esc(message) + "</p>", onConfirm, ui("删除"));
 }
 
 // Browsers with native light dismiss handle the topmost dialog and its backdrop.

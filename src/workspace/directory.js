@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { contextTransfer } from "../../shared/assistant-context.mjs";
 import { $, icon } from "../shared";
 
@@ -139,7 +140,7 @@ export function renderDirectory(options) {
       if (item.querySelector("input")) return;
       const input = document.createElement("input");
       input.className = "node-name";
-      input.setAttribute("aria-label", "重命名 " + entry.title);
+      input.setAttribute("aria-label", ui("重命名 ") + entry.title);
       input.value = entry.title;
       input.style.marginLeft = Math.min(8 + depth * 14, 50) + "px";
       item.append(input);
@@ -155,9 +156,9 @@ export function renderDirectory(options) {
         if (commit && name && name !== entry.title) {
           entry.item.title = name;
           entry.title = label.textContent = button.title = name;
-          del.title = del.ariaLabel = "删除 " + name;
-          plus.title = plus.ariaLabel = "在「" + name + "」下新建";
-          if (quote) quote.title = quote.ariaLabel = "引用到当前对话：" + name;
+          del.title = del.ariaLabel = ui("删除 ") + name;
+          plus.title = plus.ariaLabel = ui("在「") + name + ui("」下新建");
+          if (quote) quote.title = quote.ariaLabel = ui("引用到当前对话：") + name;
           renamed(entry);
         }
         if (focus) button.focus({ preventScroll: true });
@@ -233,13 +234,13 @@ export function renderDirectory(options) {
     const del = document.createElement("button");
     del.className = "node-delete";
     del.type = "button";
-    del.title = del.ariaLabel = "删除 " + entry.title;
+    del.title = del.ariaLabel = ui("删除 ") + entry.title;
     del.innerHTML = icon("trash");
     del.onclick = () => remove(entry);
     const plus = document.createElement("button");
     plus.type = "button";
     plus.className = "node-add";
-    plus.title = plus.ariaLabel = "在「" + entry.title + "」下新建";
+    plus.title = plus.ariaLabel = ui("在「") + entry.title + ui("」下新建");
     plus.innerHTML = icon("plus");
     plus.onclick = () => createChild(entry.key);
     item.append(button, plus, del);
@@ -248,7 +249,7 @@ export function renderDirectory(options) {
       quote = document.createElement("button");
       quote.type = "button";
       quote.className = "node-quote";
-      quote.title = quote.ariaLabel = "引用到当前对话：" + entry.title;
+      quote.title = quote.ariaLabel = ui("引用到当前对话：") + entry.title;
       quote.innerHTML = icon("quote");
       quote.onclick = () => quoteFile(ref);
       item.append(quote);

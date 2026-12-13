@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { $ } from "../shared";
 export function installLayout() {
   const layout = $("layout"),
@@ -27,7 +28,7 @@ export function installLayout() {
     layout.style.setProperty("--right-w", right + "px");
     layout.classList.toggle("closed-dir", !expanded);
     menu.setAttribute("aria-expanded", String(expanded));
-    menu.title = menu.ariaLabel = expanded ? "收起文件目录" : "展开文件目录";
+    menu.title = menu.ariaLabel = expanded ? ui("收起文件目录") : ui("展开文件目录");
   }
   function separator(which, parent) {
     const el = document.createElement("div");
@@ -36,7 +37,7 @@ export function installLayout() {
     el.setAttribute("aria-orientation", "vertical");
     el.setAttribute(
       "aria-label",
-      which === "left" ? "调整目录和正文宽度" : "调整正文和助手宽度",
+      which === "left" ? ui("调整目录和正文宽度") : ui("调整正文和助手宽度"),
     );
     el.tabIndex = 0;
     parent.append(el);

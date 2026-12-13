@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { optionPicker } from "./option-picker";
 import { keywordMatch, rowFilter } from "../../../shared/workbook-filters.mjs";
 import { columnName } from "./geometry";
@@ -38,33 +39,33 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     visible = [];
   const events = new AbortController();
   menu.classList.add("ss-filter-panel");
-  menu.setAttribute("aria-label", name + " 列筛选");
+  menu.setAttribute("aria-label", name + ui(" 列筛选"));
   if (actions.sort) {
     for (const [key, label] of [
-      ["asc", "升序"],
-      ["desc", "降序"],
+      ["asc", ui("升序")],
+      ["desc", ui("降序")],
     ])
       control(tools, label, () => {
         close();
         actions.sort(key);
       });
   }
-  const mode = optionPicker(tools, "文本匹配方式", [
-    ["contains", "包含"], ["equals", "等于"], ["starts", "开头是"], ["ends", "结尾是"],
+  const mode = optionPicker(tools, ui("文本匹配方式"), [
+    ["contains", ui("包含")], ["equals", ui("等于")], ["starts", ui("开头是")], ["ends", ui("结尾是")],
   ], searchChanged, { initial: rule.mode });
   if (rule.color != null) colors.add(rule.color);
-  const color = optionPicker(tools, "按填充颜色筛选",
-    [["*", "全部颜色"], ...Array.from(colors, c => [c, c || "无填充"])],
+  const color = optionPicker(tools, ui("按填充颜色筛选"),
+    [["*", ui("全部颜色")], ...Array.from(colors, c => [c, c || ui("无填充")])],
     searchChanged, { initial: rule.color });
   search.type = "search";
-  search.setAttribute("aria-label", name + " 列关键词");
-  search.placeholder = "搜索，多个关键词用 + 分隔";
+  search.setAttribute("aria-label", name + ui(" 列关键词"));
+  search.placeholder = ui("搜索，多个关键词用 + 分隔");
   search.value = rule.query || "";
   list.className = "ss-filter-values";
   list.setAttribute("role", "group");
-  list.setAttribute("aria-label", "筛选值");
+  list.setAttribute("aria-label", ui("筛选值"));
   all.type = "checkbox";
-  allRow.append(all, "全选");
+  allRow.append(all, ui("全选"));
   list.append(allRow, items);
   const checked = (t) => selected.has(t) !== exclude;
   const allMatchingChecked = () => visible.length > 0 && visible.every(checked);
@@ -102,20 +103,20 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
         check = document.createElement("input");
       check.type = "checkbox";
       check.checked = checked(t);
-      check.setAttribute("aria-label", t || "（空白）");
+      check.setAttribute("aria-label", t || ui("（空白）"));
       check.onchange = () => {
         setChecked(t, check.checked);
         syncAll();
       };
-      item.append(check, document.createTextNode((t || "（空白）") + " (" + counts.get(t) + ")"));
+      item.append(check, document.createTextNode((t || ui("（空白）")) + " (" + counts.get(t) + ")"));
       items.append(item);
     }
     if (visible.length > limit)
-      control(items, "显示更多", () => {
+      control(items, ui("显示更多"), () => {
         limit += 150;
         update();
       });
-    summary.textContent = visible.length + " 个匹配值";
+    summary.textContent = visible.length + ui(" 个匹配值");
     actions.position();
   }
   function close(save = false) {
@@ -128,11 +129,11 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     for (const t of visible) setChecked(t, all.checked);
     update();
   };
-  control(bulk, "反选", () => {
+  control(bulk, ui("反选"), () => {
     for (const t of visible) setChecked(t, !checked(t));
     update();
   });
-  control(bulk, "清除此列筛选", () => {
+  control(bulk, ui("清除此列筛选"), () => {
     changed = true;
     selected.clear();
     exclude = true;
@@ -142,8 +143,8 @@ export function filterMenu(menu, sheet, column, filters, geo, value, display, ac
     update();
   });
   bulk.append(summary);
-  control(footer, "取消", () => close());
-  control(footer, "确定", () => close(true));
+  control(footer, ui("取消"), () => close());
+  control(footer, ui("确定"), () => close(true));
   menu.replaceChildren(tools, search, bulk, list, footer);
   const onKey = (e) => {
     if (e.key === "Escape" || (e.key === "Enter" && e.target === search && !e.isComposing)) {

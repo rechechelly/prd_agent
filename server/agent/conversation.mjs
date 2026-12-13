@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { fault } from "../storage.mjs";
-import { lastSubmittedConversation, sessionStore } from "./history.mjs";
+import { lastSubmittedConversation, sessionStore, userInput } from "./history.mjs";
 
 export async function conversationFor(h, session, rewind) {
   if (!session) return h.root(ctx);
@@ -30,7 +30,7 @@ export async function conversationFor(h, session, rewind) {
             : model.content.find((x) => x.type === "text")?.text;
       if (
         model?.role !== "assistant" ||
-        !lastQuestion?.endsWith("\n用户：" + prefix[matched].q)
+        userInput(lastQuestion ?? "")?.q !== prefix[matched].q
       )
         continue;
       const answer = model.content
@@ -48,7 +48,7 @@ export async function conversationFor(h, session, rewind) {
       // Imported/offline conversations may have no corresponding durable transcript.
       const recovered = await h.createConversation(ownership, ctx);
       await recovered.reset(
-        "此前保留的对话记录：" +
+        "Earlier conversation: " +
           JSON.stringify(prefix.map(({ q, answer }) => ({ q, answer }))),
         ctx,
       );

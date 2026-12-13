@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { api, flush } from "../service";
 
 const states = new WeakMap();
@@ -35,11 +36,11 @@ export function renderQueue(session, pending, hold, prioritize, recall) {
   panel.replaceChildren();
   if (panel.hidden) return;
   const title = document.createElement("strong");
-  title.textContent = items.length ? "待发送 · " + items.length : "助手正在处理提问";
+  title.textContent = items.length ? ui("待发送 · ") + items.length : ui("助手正在处理提问");
   panel.append(title);
   if (hold || remote) {
     const hint = document.createElement("small");
-    hint.textContent = hold || (items.length ? "上一条提问正在处理，队列会等待它结束。" : "当前会话已有一条提问在服务器上运行。");
+    hint.textContent = hold || (items.length ? ui("上一条提问正在处理，队列会等待它结束。") : ui("当前会话已有一条提问在服务器上运行。"));
     panel.append(hint);
   }
   if (!items.length) return;
@@ -50,7 +51,7 @@ export function renderQueue(session, pending, hold, prioritize, recall) {
     text.textContent = text.title = item.question;
     const controls = document.createElement("div");
     controls.append(text);
-    for (const [label, action] of [["立即发送", prioritize], ["撤回", recall]]) {
+    for (const [label, action] of [[ui("立即发送"), prioritize], [ui("撤回"), recall]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;

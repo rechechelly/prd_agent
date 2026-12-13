@@ -2,7 +2,7 @@ import { Marked, Renderer } from "marked";
 import { parseFragment, serialize } from "parse5";
 import { opt, oneOf } from "@earendil-works/pi-schema";
 
-export const documentFormat = opt(oneOf(["markdown"], { description: "仅文档的 Markdown 正文传 markdown；写 HTML 源码或其他文件类型时省略 format。" }));
+export const documentFormat = opt(oneOf(["markdown"], { description: "Use markdown only for Markdown document content. Omit format for HTML source and other file types." }));
 
 class DocumentRenderer extends Renderer {
   list(token) {

@@ -8,7 +8,7 @@ node_modules/
 *.sqlite-wal
 *.key
 *.pem
-/叙页产品需求工作台.html
+/PaperSail.html
 /示例交付/
 /docs/
 /.web/

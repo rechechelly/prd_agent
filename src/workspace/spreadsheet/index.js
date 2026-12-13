@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { placeGridMenu } from "./grid-menu";
 import {
   applyWorkbookOperations,
@@ -45,12 +46,12 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   const root = document.createElement("div");
   root.className = "sheet-editor";
   root.innerHTML = `
-    <div class="ss-toolbar" role="toolbar" aria-label="工作表工具"></div>
-    <div class="ss-formula"><input class="ss-address" aria-label="名称框" spellcheck="false"><label><i>ƒx</i><input aria-label="公式编辑栏" spellcheck="false" autocomplete="off"></label></div>
+    <div class="ss-toolbar" role="toolbar" aria-label="${ui("工作表工具")}"></div>
+    <div class="ss-formula"><input class="ss-address" aria-label="${ui("名称框")}" spellcheck="false"><label><i>ƒx</i><input aria-label="${ui("公式编辑栏")}" spellcheck="false" autocomplete="off"></label></div>
     <div class="ss-grid"></div>
     <div class="ss-foot">
-      <div class="ss-sheet-nav"><div class="ss-tabs" role="tablist" aria-label="工作表"></div><div class="ss-sheet-actions"></div></div>
-      <div class="ss-status"><output class="ss-stats" aria-label="选区统计"></output><div class="ss-zoom" role="group" aria-label="表格缩放"></div></div>
+      <div class="ss-sheet-nav"><div class="ss-tabs" role="tablist" aria-label="${ui("工作表")}"></div><div class="ss-sheet-actions"></div></div>
+      <div class="ss-status"><output class="ss-stats" aria-label="${ui("选区统计")}"></output><div class="ss-zoom" role="group" aria-label="${ui("表格缩放")}"></div></div>
     </div>
     <div class="ss-pop" hidden></div><div class="ss-notice" role="status" hidden></div>`;
   container.replaceChildren(root);
@@ -86,7 +87,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   const filterSettings = () => localFilters.get(sheet.id) || sheet;
   const filters = () => filterSettings().filters || {};
   formula.readOnly = readOnly;
-  posBox.setAttribute("aria-description", "输入 A1:B4，多个区域用逗号分隔");
+  posBox.setAttribute("aria-description", ui("输入 A1:B4，多个区域用逗号分隔"));
   function warn(error) {
     note.textContent = error.message || String(error);
     note.hidden = false;
@@ -167,7 +168,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     );
     if (document.activeElement !== posBox)
       posBox.value = formulaOrigin ? address(formulaOrigin.cell.row, formulaOrigin.cell.column) : selection().ranges.join(", ");
-    posBox.title = posBox.value + " · Ctrl / ⌘ 可追加选区";
+    posBox.title = posBox.value + ui(" · Ctrl / ⌘ 可追加选区");
     posBox.style.setProperty("--ss-ref-width", Math.min(33, Math.max(12, posBox.value.length + 3)) + "ch");
     if (!formulaOrigin && document.activeElement !== formula) formula.value = proposals?.get(key)?.raw ?? cellText(current);
     formulaHighlight?.remove();
@@ -278,14 +279,14 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
   }
   function fill(direction, dest) {
     if (readOnly) return;
-    if (areas().length > 1) return warn("填充时请选择一个连续区域");
+    if (areas().length > 1) return warn(ui("填充时请选择一个连续区域"));
     const { area, cells } = fillCells(sheet, selectionBounds(a, b), geo, direction, dest);
     set(cells);
     if (dest) select({ row: area.top, column: area.left }, { row: area.bottom, column: area.right });
     gridEl.focus({ preventScroll: true });
   }
   function structure(op, side = "before", count) {
-    if (areas().length > 1) return warn("插入或删除行列时请选择一个连续区域");
+    if (areas().length > 1) return warn(ui("插入或删除行列时请选择一个连续区域"));
     const area = selectionBounds(a, b),
       rows = op.endsWith("rows");
     const start = rows ? area.top : area.left,
@@ -294,7 +295,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     const visible = deleting && rows && geo.visible
       ? geo.visible.filter(row => row >= start && row <= end) : null;
     const selected = visible?.length ?? end - start + 1;
-    if (deleting && (!selected || !window.confirm("删除选中的 " + selected + (rows ? " 行" : " 列") + "？"))) return;
+    if (deleting && (!selected || !window.confirm(ui("删除选中的 ") + selected + (rows ? ui(" 行") : ui(" 列")) + "？"))) return;
     floating.hide();
     if (visible && selected < end - start + 1) attempt(() => apply(deleteFilteredRows(book, sheet, visible)));
     else change({ op, at: side === "after" ? end + 2 : start + 1, count: count ?? selected });
@@ -367,7 +368,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     cancelFilter?.();
     if (geo.filterHeaderRow) return setFilters(0, {});
     const ranges = areas();
-    if (ranges.length !== 1) return warn("筛选时请选择一个连续区域");
+    if (ranges.length !== 1) return warn(ui("筛选时请选择一个连续区域"));
     const [area] = ranges;
     let range;
     if (!area.axis && (area.top !== area.bottom || area.left !== area.right)) {
@@ -470,7 +471,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     attempt(() => {
       const pairs = posBox.value.split(/[,，]/).map((part) => {
         const edges = part.trim().split(":");
-        if (edges.length > 2) throw Error("请输入 A1 或 A1:B4，多个区域用逗号分隔");
+        if (edges.length > 2) throw Error(ui("请输入 A1 或 A1:B4，多个区域用逗号分隔"));
         const start = readAddress(edges[0]),
           end = readAddress(edges[1] ?? edges[0]);
         if (
@@ -478,7 +479,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
             (p) => geo.rank(p.row) == null || geo.hiddenRows.has(p.row) || geo.hiddenCols.has(p.column),
           )
         )
-          throw Error("该单元格已隐藏");
+          throw Error(ui("该单元格已隐藏"));
         return { start, end };
       });
       const { start, end } = pairs.pop();
@@ -626,13 +627,13 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
       merge,
       format: openFormat,
       deduplicate() {
-        if (areas().length !== 1) return warn("请选择一个连续区域进行去重");
+        if (areas().length !== 1) return warn(ui("请选择一个连续区域进行去重"));
         cancelFilter?.();
         const target = sheet,
           baseline = book;
         deduplicate(root, sheet, geo, selectionBounds(a, b), value, (cells) =>
           attempt(() => {
-            if (sheet !== target || book !== baseline) throw Error("工作表已更新，请重新预览重复项");
+            if (sheet !== target || book !== baseline) throw Error(ui("工作表已更新，请重新预览重复项"));
             apply(replaceSheet(book, sheet, { cells }));
           }),
         );
@@ -706,8 +707,8 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     buttons.className = "ss-formula-actions";
     formula.closest("label").before(buttons);
     buttons.onpointerdown = (e) => e.preventDefault();
-    control(buttons, "取消编辑", () => finishFormula(false), null, "×");
-    control(buttons, "确认编辑", () => finishFormula(true), null, "✓");
+    control(buttons, ui("取消编辑"), () => finishFormula(false), null, "×");
+    control(buttons, ui("确认编辑"), () => finishFormula(true), null, "✓");
   }
   formula.onkeydown = (e) => {
     if (e.isComposing) return;
@@ -848,7 +849,7 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
         }
       });
     });
-  if (!readOnly) control($(".ss-sheet-actions"), "新增工作表", addSheet, "plus");
+  if (!readOnly) control($(".ss-sheet-actions"), ui("新增工作表"), addSheet, "plus");
   calculate();
   renderTabs();
   redraw(null, true);

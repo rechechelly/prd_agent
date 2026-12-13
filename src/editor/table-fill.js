@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment } from "@tiptap/pm/model";
 import { CellSelection, selectedRect } from "@tiptap/pm/tables";
@@ -74,7 +75,7 @@ export function previewDocumentFill(state, point) {
   const next = state.applyTransaction(tr).state;
   const end = fillEndpoint(source, point);
   const cell = cellAt(selectedRect(next), end.row, end.column);
-  return { ...end, value: cell.textBetween(0, cell.content.size, "\n", "图片") };
+  return { ...end, value: cell.textBetween(0, cell.content.size, "\n", ui("图片")) };
 }
 
 export function fillDocumentCells(editor, point) {

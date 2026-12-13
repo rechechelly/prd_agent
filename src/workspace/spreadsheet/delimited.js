@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 export function quoteField(text, delimiter) {
   return text.includes(delimiter) || /["\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
 }
@@ -17,6 +18,6 @@ export function parseDelimited(text, delimiter, onRow) {
       row = []; field = ""; ended = true;
     } else field += ch;
   }
-  if (quoted) throw Error("引号未闭合，请检查分隔文本的格式");
+  if (quoted) throw Error(ui("引号未闭合，请检查分隔文本的格式"));
   if (!ended) { row.push(field); onRow(row); }
 }

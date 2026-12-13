@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { closeHistory } from "@tiptap/pm/history";
 import { CellSelection, selectedRect } from "@tiptap/pm/tables";
 
@@ -23,7 +24,7 @@ export function installTableWidthHandle(editor) {
   const handle = document.createElement("button");
   handle.type = "button";
   handle.className = "tableWidthHandle";
-  handle.title = handle.ariaLabel = "拖动调整整表宽度";
+  handle.title = handle.ariaLabel = ui("拖动调整整表宽度");
   handle.textContent = "↔";
   handle.hidden = true;
   editor.view.dom.after(handle);

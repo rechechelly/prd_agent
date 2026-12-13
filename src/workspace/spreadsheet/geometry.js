@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { filterHeaderRow, rowFilter } from "../../../shared/workbook-filters.mjs";
 import { cellAddress, cellIndices, columnLabel } from "../../../shared/table-cells.mjs";
 
@@ -29,7 +30,7 @@ export function selectionBounds(a, b) {
 
 export function readAddress(text) {
   const pos = cellIndices(text.trim().toUpperCase());
-  if (pos.row >= ROWS || pos.column >= COLS) throw RangeError("超出工作表范围");
+  if (pos.row >= ROWS || pos.column >= COLS) throw RangeError(ui("超出工作表范围"));
   return pos;
 }
 

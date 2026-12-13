@@ -1,3 +1,4 @@
+import { english, ui } from "../i18n.js";
 import { decorate } from "../icons";
 import markup from "./image-viewer.html";
 import "./image-viewer.css";
@@ -11,14 +12,14 @@ function downloadName(image, mime) {
     const basename = url.pathname.split("/").pop();
     try { name = decodeURIComponent(basename); } catch { name = basename; }
   }
-  name = (name || "图片").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 180) || "图片";
+  name = (name || ui("图片")).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 180) || ui("图片");
   const extension = mime.split(/[;+]/)[0].split("/")[1];
   return /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|ico|tiff?)$/i.test(name) || !extension
     ? name : name + "." + (extension === "jpeg" ? "jpg" : extension);
 }
 
 export function installImageViewer() {
-  document.body.insertAdjacentHTML("beforeend", markup);
+  document.body.insertAdjacentHTML("beforeend", english ? markup.replace(/(title|aria-label)="([^"]+)"/g, (_, attr, text) => attr + '="' + ui(text) + '"') : markup);
   const dialog = $("imageViewer");
   decorate(dialog);
   const viewport = dialog.querySelector(".imageViewport");
@@ -83,8 +84,8 @@ export function installImageViewer() {
     larger.disabled = !ready || scale >= 8;
     rotate.disabled = size.disabled = !ready;
     const original = zoom === 1;
-    size.textContent = original ? "适应" : "1:1";
-    size.title = size.ariaLabel = original ? "适应窗口" : "原始尺寸";
+    size.textContent = original ? ui("适应") : "1:1";
+    size.title = size.ariaLabel = original ? ui("适应窗口") : ui("原始尺寸");
   }
 
   // Anchor the viewport on the same part of the image when its bounds change.
@@ -120,7 +121,7 @@ export function installImageViewer() {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     } catch {
       if (!request.signal.aborted) {
-        status.textContent = "下载失败，可在图片上点右键另存原图。";
+        status.textContent = ui("下载失败，可在图片上点右键另存原图。");
         status.hidden = false;
       }
     } finally {

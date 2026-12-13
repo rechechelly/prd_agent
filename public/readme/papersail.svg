@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="304" viewBox="0 0 1400 304" role="img" aria-labelledby="title desc">
+  <title id="title">PaperSail · 纸舟</title>
+  <desc id="desc">A folded paper sailboat on violet waves at sunrise. An AI workspace for product managers.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1400" height="304" rx="24"/></clipPath>
+    <linearGradient id="sky" x2="1" y2=".3">
+      <stop stop-color="#171739"/><stop offset=".57" stop-color="#383280"/><stop offset="1" stop-color="#8171ef"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffcbb8" stop-opacity=".86"/><stop offset="1" stop-color="#a18af9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff4c0"/><stop offset="1" stop-color="#ff967a"/>
+    </linearGradient>
+    <linearGradient id="wave" x2="1" y2="0">
+      <stop stop-color="#26214f"/><stop offset="1" stop-color="#5347c6"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".7" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#dee1ff"/>
+    </linearGradient>
+    <path id="star" d="M0 -11Q1 -1 10 0Q1 1 0 11Q-1 1 -10 0Q-1 -1 0 -11Z" fill="#fff7db"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0H1400V304H0Z"/>
+    <ellipse cx="1160" cy="187" rx="391" ry="268" fill="url(#glow)"/>
+    <circle cx="1175" cy="161" r="94" fill="url(#sun)"/>
+    <g stroke="#ffe3ca" stroke-width="1.5" opacity=".5">
+      <path d="M1238 127h93m-57 9h78m-224 20h-104m284 19h-86"/>
+    </g>
+    <g fill="none" stroke="#c9c2ff" stroke-width="1.6" opacity=".68">
+      <path d="M612 194C672 177 714 77 785 99S759 176 752 130S875 22 956 80" stroke-dasharray="6 9"/>
+      <path d="M850 206q-22 1-22-16q0-12 15-12c5-22 38-29 52-8q14-4 20 10q17-1 17 13q0 13-23 13Z" opacity=".55"/>
+    </g>
+    <use href="#star" transform="translate(675 91) scale(.75)"/>
+    <use href="#star" transform="translate(894 45)"/>
+    <use href="#star" transform="translate(809 139) scale(.6)"/>
+    <use href="#star" transform="translate(1293 69) scale(.84)"/>
+    <use href="#star" transform="translate(1106 44) scale(.52)"/>
+    <path d="M630 304C821 238 863 191 1074 202S1308 196 1400 152V304Z" fill="#aaa4ff"/>
+    <path d="M430 304Q676 204 944 229T1400 192V304Z" fill="#726ae6"/>
+    <path d="M769 304Q964 210 1107 227T1400 219V304Z" fill="#534ccc"/>
+    <g transform="translate(1055 171) rotate(-7)">
+      <path fill="#b3b3e9" d="M-166-4L-9-45L165-4L-22 38Z"/>
+      <path fill="#8383d3" d="M-166-4L-48-19L165-4L-22 38Z"/>
+      <path fill="url(#paper)" d="M-113 21L-12-131L93 22Z"/>
+      <path fill="#acaeeb" d="M-12-131L-24 25L93 22Z"/>
+      <path fill="#d1d3ff" d="M-166-4L75 72L-84 62Z"/>
+      <path fill="white" d="M-84 62L165-4L75 72Z"/>
+      <path fill="#7777c9" d="M-84 62L75 72L60 79Z"/>
+      <path d="M-12-131L-24 19" stroke="white" opacity=".74" stroke-width="2"/>
+    </g>
+    <path d="M0 267C178 230 299 291 477 265S698 217 870 244S1126 278 1400 234V304H0Z" fill="url(#wave)"/>
+    <path d="M666 304Q845 250 1006 278T1400 263V304Z" fill="#29246b" opacity=".76"/>
+    <g fill="none" stroke="#e1e3ff" stroke-linecap="round" stroke-width="3" opacity=".84">
+      <path d="M847 224l37 3m-97 1l21 1m350 15l70-7m-31 13l48-5m-315 16l42 5m-97-6l13 2"/>
+    </g>
+    <g font-family="Arial, 'Segoe UI', Arial, sans-serif">
+      <text x="84" y="154" font-weight="700" font-size="100" fill="white" letter-spacing="-3" textLength="424" lengthAdjust="spacingAndGlyphs">PaperSail</text>
+      <text x="548" y="148" fill="#e2ddff" font-size="53" font-weight="600" font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">纸舟</text>
+      <text x="90" y="211" fill="#d3d0ff" font-size="27" letter-spacing=".35">An AI workspace for product managers</text>
+    </g>
+  </g>
+</svg>

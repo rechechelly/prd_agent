@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { limit } from "./geometry";
 import { control } from "./toolbar";
 
@@ -18,9 +19,9 @@ export function installSheetZoom(gridEl, controls, grid) {
     const next = direction > 0 ? Math.floor(tenths) + 1 : Math.ceil(tenths) - 1;
     setZoom(next / 10);
   }
-  const smaller = control(controls, "缩小表格", () => step(-1), null, "−");
-  const reset = control(controls, "恢复到 100%", () => setZoom(1), null, "100%");
-  const larger = control(controls, "放大表格", () => step(1), null, "+");
+  const smaller = control(controls, ui("缩小表格"), () => step(-1), null, "−");
+  const reset = control(controls, ui("恢复到 100%"), () => setZoom(1), null, "100%");
+  const larger = control(controls, ui("放大表格"), () => step(1), null, "+");
   // Zooming from the footer keeps an in-progress cell edit focused.
   controls.onpointerdown = event => event.preventDefault();
   return installZoomGestures(gridEl, { getZoom: grid.getZoom, setZoom });

@@ -1,6 +1,7 @@
-import { relatedFiles, sessionName } from "../../shared/chat-sessions.mjs";
+import { ui } from "../i18n.js";
+import { relatedFiles, sessionName as nameForSession } from "../../shared/chat-sessions.mjs";
 import { changed } from "../service";
-export { sessionName };
+export const sessionName = s => nameForSession(s, ui("新会话"));
 export const chats = [];
 const selected = new WeakMap();
 export function newSession(file) {

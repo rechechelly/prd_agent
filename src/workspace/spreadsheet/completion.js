@@ -1,3 +1,4 @@
+import { ui, english } from "../../i18n.js";
 import { workbookCompletionContext, workbookCompletionEdits } from "../../../shared/table-completion-context.mjs";
 import { applyWorkbookOperations, cellText, workbookValues } from "../../../shared/workbook.mjs";
 import { formatValue } from "./cell-format";
@@ -56,17 +57,17 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
     try {
       const workbookContext = workbookCompletionContext(base.book, base.sheet.id, base.cursor, base.range.split(","), base.value);
       if (!Object.keys(workbookContext.cells).length) {
-        if (manual) tell("暂无可采纳的补全");
+        if (manual) tell(ui("暂无可采纳的补全"));
         return;
       }
-      tell("正在补全…");
+      tell(ui("正在补全…"));
       const reply = await request({ trigger: manual ? "manual" : "auto", workbookContext }, token.signal);
       if (token.signal.aborted || !current(base)) return;
       const edits = reply?.sheet === base.sheet.id ?
         await workbookCompletionEdits(workbookContext, base.sheet.cells, reply, token.signal) : undefined;
       if (token.signal.aborted || !current(base)) return;
       if (!edits?.length) {
-        tell(manual ? "暂无可采纳的补全" : "");
+        tell(manual ? ui("暂无可采纳的补全") : "");
         return;
       }
       const {next,value} = completionWorkbook(base,edits);
@@ -76,7 +77,7 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
         if (JSON.stringify(after.cells[address]) !== JSON.stringify(base.sheet.cells[address])) changed.add(address);
       }
       if (!changed.size) {
-        tell(manual ? "暂无可采纳的补全" : "");
+        tell(manual ? ui("暂无可采纳的补全") : "");
         return;
       }
       // The virtual grid requests displays for visible cells, even when a fill spans many rows.
@@ -89,9 +90,9 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
         },
       }};
       redraw();
-      tell(`${changed.size} 处补全 · Tab 采纳 · Esc 取消`);
+      tell((english ? `${changed.size} edits · Tab ✓ · Esc ×` : `${changed.size} 处补全 · Tab 采纳 · Esc 取消`));
     } catch (e) {
-      if (!token.signal.aborted && current(base)) tell("补全失败", e.message);
+      if (!token.signal.aborted && current(base)) tell(ui("补全失败"), e.message);
     } finally {
       if (pending === token) pending = undefined;
     }

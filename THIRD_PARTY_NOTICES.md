@@ -1,6 +1,6 @@
 # 第三方项目与素材
 
-叙页的源码按 [Apache-2.0](LICENSE) 发布。下表列出直接使用的主要项目及其上游许可。前端和服务端的具体版本分别见 [package-lock.json](package-lock.json) 与 [server/package-lock.json](server/package-lock.json)。
+PaperSail 的源码按 [Apache-2.0](LICENSE) 发布。下表列出直接使用的主要项目及其上游许可。前端和服务端的具体版本分别见 [package-lock.json](package-lock.json) 与 [server/package-lock.json](server/package-lock.json)。
 
 ## 编辑器与画布
 

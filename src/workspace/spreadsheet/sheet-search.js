@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { cellFromText, cellText } from "../../../shared/workbook.mjs";
 import { occurrences } from "../../editor/find-replace";
 import { readAddress } from "./geometry";
@@ -56,7 +57,7 @@ export function sheetReplacements(sheet, hits, replacement) {
   }
   return [...values].map(([key,raw]) => {
     const cell = sheet.cells[key];
-    if (cell.formula && !raw.startsWith("=")) throw Error("公式必须以 = 开头");
+    if (cell.formula && !raw.startsWith("=")) throw Error(ui("公式必须以 = 开头"));
     const change = cell.formula ? {formula:raw} : typeof cell.value === "string" ? {value:raw} : cellFromText(raw);
     return {address:key, ...change};
   });

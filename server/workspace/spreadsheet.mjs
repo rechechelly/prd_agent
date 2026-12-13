@@ -12,12 +12,12 @@ import {
   workbookSummary,
 } from "../../shared/workbook.mjs";
 
-const sheet = str({ minLength: 1, description: "工作表的 id 或名称。" });
+const sheet = str({ minLength: 1, description: "Worksheet ID or name." });
 const name = str({ minLength: 1, maxLength: 31 });
 const value = nullable(union([str(), num(), bool()]));
 const cell = str({ pattern: "^[A-Z]{1,3}[1-9]\\d*$" });
-const joinKey = str({pattern:"^(?:[A-Za-z]{1,3}|@.{1,128})$", description:"优先用 @加该侧唯一表头（如 @编号、@SKU）；也可用该侧实际列字母。"});
-const column = str({pattern:"^(?:lookup\\.)?[A-Za-z]{1,3}$", description:"主表用原列号（如 B），关联表用 lookup. 加原列号（如 lookup.C）。"});
+const joinKey = str({pattern:"^(?:[A-Za-z]{1,3}|@.{1,128})$", description:"Use @ followed by a unique header on this side, e.g. @SKU, or the actual column letter."});
+const column = str({pattern:"^(?:lookup\\.)?[A-Za-z]{1,3}$", description:"Use actual column letters. Main B, lookup table lookup.C."});
 const metricName = str({ minLength: 1, maxLength: 100 });
 const operand = union([metricName, num()]);
 const condition = obj({
@@ -26,23 +26,23 @@ const condition = obj({
   value,
 });
 const fillAxis = opt(oneOf(["row", "column"], {
-  description: "row 向下，column 向右。单行默认向右，其余范围默认向下。矩形的另一方向重复同一序列。",
+  description: "row fills down, column fills right. Single rows default right and others down. Repeat the sequence on the other axis.",
 }));
 export const workbookFillSeries = union([
   obj({ start: num(), step: num(), axis: fillAxis }),
   obj({ values: arr(value, { minItems: 1, maxItems: 2000 }), axis: fillAxis }),
-], { description: "等差数列用 start、step（可为负数或小数）；循环序列用 values，从范围左上角开始。" });
+], { description: "Use start and step for arithmetic series (including negative or fractional steps), values for cyclic lists. Start at the top left." });
 const tableLookup = obj({
-  id: opt(str({minLength:1, description:"关联表所属在线文件 ID，省略时使用当前文件。"})),
+  id: opt(str({minLength:1, description:"Online file ID of the lookup source. Defaults to this file."})),
   sheet: opt(sheet), table: opt(str({pattern:"^T[1-9]\\d*$"})),
-  range: str({description:"关联表范围，首行是表头。"}),
+  range: str({description:"Lookup range including its header row."}),
   key: joinKey, foreign_key: joinKey,
 });
 export const workbookQueryFields = {
   lookup: opt(tableLookup),
-  where: opt(arr(condition, { maxItems: 16, description: "所有条件同时满足才纳入统计；日期值传 YYYY-MM-DD。" })),
+  where: opt(arr(condition, { maxItems: 16, description: "All filters must match. Use YYYY-MM-DD for dates." })),
   group_by: opt(arr(obj({ column, period: opt(oneOf(["month", "quarter", "year"])) }), {
-    maxItems: 4, description: "每个维度组合输出一行，按用户要求的汇总粒度选列。例如按地区汇总时只传地区列，商品编码在 lookup 中作关联键。",
+    maxItems: 4, description: "One row per dimension combination. For regional totals group only by region and join on product ID in lookup.",
   })),
   metrics: arr(obj({
     name: metricName,
@@ -51,18 +51,18 @@ export const workbookQueryFields = {
     multiply_by: opt(column),
     adjustments: opt(arr(obj({
       where: arr(condition, { minItems: 1, maxItems: 16 }),
-      multiply: num({ description: "仅对该指标匹配的行乘此系数。" }),
-    }), { maxItems: 8, description: "同一实付指标可包含多个调整；连续期间适用同一折扣时，用一个起止日期条件覆盖整段。未匹配行按原值计入该指标。" })),
+      multiply: num({ description: "Multiply matching rows by this factor for this metric only." }),
+    }), { maxItems: 8, description: "A metric may have several adjustments. Cover consecutive periods with one date interval for a common discount. Unmatched rows keep their original value." })),
   }), { minItems: 1, maxItems: 12 }),
   calculated: opt(arr(obj({
     name: metricName,
     left: operand,
     right: operand,
     op: oneOf(["add", "subtract", "multiply", "divide"]),
-    percent: opt(bool({ description: "仅用于 divide。设为 true 将比值乘 100，得到百分数。" })),
-  }), { maxItems: 12, description: "在每组和合计上计算。操作数使用前面定义的指标名或数值；空值和零分母返回 null。" })),
-  decimals: opt(int({ minimum: 0, maximum: 12, description: "结果保留的小数位数，默认 2。" })),
-  rounding: opt(oneOf(["final", "group"], { description: "final 按原始精度聚合再舍入；group 的 sum 合计累加已舍入的分组金额。" })),
+    percent: opt(bool({ description: "Only for divide. Set true to multiply the ratio by 100." })),
+  }), { maxItems: 12, description: "Calculate for every group and the total. Operands are prior metric names or numeric constants. Missing values and zero denominators produce null." })),
+  decimals: opt(int({ minimum: 0, maximum: 12, description: "Decimal places in results. Default 2." })),
+  rounding: opt(oneOf(["final", "group"], { description: "final aggregates before rounding. For group, sum totals add rounded group values." })),
 };
 
 export const workbookCellStyle = obj({
@@ -90,15 +90,15 @@ const entry = {
 export const workbookOperations = [
   obj({ op: oneOf(["copy_values"]), sheet, cell,
     source: obj({ id: opt(str({minLength:1})), sheet, range: str({minLength:1}) }),
-  }, {description:"从另一工作簿（source.id）或本簿一次复制矩形值到目标 sheet 的左上格 cell，包含空格。保留目标格式。"}),
+  }, {description:"Copy a rectangle of values including blanks from source.id or this workbook to the top-left cell on sheet. Preserve destination formatting."}),
   obj({ op: oneOf(["sort_range"]), sheet, range: str({minLength:1}),
     by: arr(obj({ column: str({pattern:"^[A-Z]{1,3}$"}), direction: oneOf(["asc", "desc"]) }), {minItems:1,maxItems:16}),
-  }, {description:"按多个键依次排序整个数据区域，不含表头和合计。保留位置格式，区域内同行相对引用随行平移，外部来源保持原引用。请放在最后一步。"}),
+  }, {description:"Sort entire detail rows by the supplied keys in order. Exclude headers and totals. Keep formatting in place, shift relative row references inside the range and preserve external references. Sort last."}),
   obj({ op: oneOf(["merge_cells"]), sheet,
-    range: str({description:"合并矩形区域，如 A1:D1，保留左上角内容。"}),
-    discard_covered: opt(bool({description:"明确同意丢弃其他格的已有内容时传 true；默认遇到已有值或公式会报告其坐标。"})),
+    range: str({description:"Merge a rectangle such as A1:D1. Keep top-left content."}),
+    discard_covered: opt(bool({description:"Set true only with permission to discard other cells. Otherwise occupied cells are reported."})),
   }),
-  obj({ op: oneOf(["unmerge_cells"]), sheet, range: str({description:"传合并区内任一单格或包含完整合并区的矩形。"}) }),
+  obj({ op: oneOf(["unmerge_cells"]), sheet, range: str({description:"Any cell in the merged range, or a rectangle covering the entire merge."}) }),
   obj({
     op: oneOf(["set_cells"]),
     sheet,
@@ -110,8 +110,8 @@ export const workbookOperations = [
   obj({
     op: oneOf(["fill_range"]),
     sheet,
-    range: str({ description: "如 C2:C200。value、formula、series 选择一项；style 可独立使用。公式以左上角为基准平移，$ 锁定行或列。" }),
-    only_empty: opt(bool({description:"只填空格，保留区域内已有值和公式。"})),
+    range: str({ description: "Example C2:C200. Choose value, formula or series. style may be used alone. Formulas shift relative to the top left. Lock rows or columns with $." }),
+    only_empty: opt(bool({description:"Fill blanks only, preserving existing values and formulas."})),
     ...entry,
     series: opt(workbookFillSeries),
   }),
@@ -124,9 +124,9 @@ export const workbookOperations = [
   obj({ op: oneOf(["add_sheet"]), name }),
   obj({
     op: oneOf(["query_to_sheet"]), sheet,
-    range: str({description:"源工作表中包含表头的范围。"}), query: obj(workbookQueryFields),
-    name: str({minLength:1,maxLength:31,description:"当前工作簿尚未使用的表名。query_to_sheet 会在同一项操作中创建这张新工作表并写入汇总。"}),
-    pivot_column: opt({...column, description:"从 group_by 的两个维度中指定横向展开的列，例如 A 或 lookup.B。仅支持一个 sum 或 count 指标。缺少的组合留空；group 按各交叉格舍入后汇总，final 按源值汇总后舍入。"}),
+    range: str({description:"Source range including headers."}), query: obj(workbookQueryFields),
+    name: str({minLength:1,maxLength:31,description:"Unused worksheet name. query_to_sheet creates and populates the new sheet in one operation."}),
+    pivot_column: opt({...column, description:"Choose one of two group_by dimensions to expand horizontally, e.g. A or lookup.B. Requires one sum or count."}),
   }),
   obj({ op: oneOf(["rename_sheet"]), sheet, name }),
   obj({ op: oneOf(["delete_sheet"]), sheet }),
@@ -137,7 +137,7 @@ export const workbookOperations = [
 export const initialOperations = opt(arr(obj({
   op: oneOf(workbookOperations.flatMap(schema => schema.properties.op.enum)),
 }, { additionalProperties: true }), {
-  minItems: 1, maxItems: 100, description: "仅 spreadsheet，初始表 Sheet1。各项字段同 edit_online_table 的工作簿操作。"
+  minItems: 1, maxItems: 100, description: "Spreadsheet only. Initial sheet is Sheet1. Use the workbook operations of edit_online_table."
 }));
 const worksheetValidators = new Map(workbookOperations.flatMap(schema => {
   const validator = compile(schema);

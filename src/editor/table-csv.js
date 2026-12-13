@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { cellAddress } from "../../shared/table-cells.mjs";
 
 function csvField(text) {
@@ -16,7 +17,7 @@ export function downloadCellRange({top, bottom, left, right}, title, textAt) {
     rows.push(fields.join(","));
   }
   const start = cellAddress(top + 1, left + 1), end = cellAddress(bottom, right);
-  const name = (title || "").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 80) || "表格";
+  const name = (title || "").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 80) || ui("表格");
   const link = document.createElement("a");
   link.download = name + "-" + start + (start === end ? "" : "-" + end) + ".csv";
   link.href = URL.createObjectURL(new Blob(["\uFEFF", rows.join("\r\n")], {type:"text/csv;charset=utf-8"}));

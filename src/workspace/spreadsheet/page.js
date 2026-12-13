@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { createWorkbook } from "../../../shared/workbook.mjs";
 import { $, toast } from "../../shared";
 import { installToolbarPopover } from "../../editor/toolbar-popover";
@@ -49,7 +50,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
   menu.addEventListener("beforetoggle", event => {
     if (event.newState === "open" && !displayed) return event.preventDefault();
     if (event.newState === "open")
-      menu.querySelector('[value="csv"]').textContent = displayed.sheets.length > 1 ? "CSV 压缩包 (.zip)" : "CSV (.csv)";
+      menu.querySelector('[value="csv"]').textContent = displayed.sheets.length > 1 ? ui("CSV 压缩包 (.zip)") : "CSV (.csv)";
   });
   function close() {
     rendering++;
@@ -85,7 +86,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
       // Remove the previous editable grid while verifying a newly arrived proposal.
       if (file !== entry || editable) close();
       const attempt = ++rendering;
-      reviewCard({label: "正在核对工作簿版本…"});
+      reviewCard({label: ui("正在核对工作簿版本…")});
       try {
         book = await workbookPreview(base, proposal.workbookEdit);
         stale = !book;
@@ -162,8 +163,8 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
       refresh();
     }
     reviewCard({
-      label: failure || (stale ? "工作簿已变更，请放弃旧建议后重新提问" : file.title + " · 待审阅"),
-      compareLabel: showBase ? "查看修改后" : "查看修改前",
+      label: failure || (stale ? ui("工作簿已变更，请放弃旧建议后重新提问") : file.title + ui(" · 待审阅")),
+      compareLabel: showBase ? ui("查看修改后") : ui("查看修改前"),
       compare: !stale && (() => { original = !original; render(file); }),
       keep: !stale && (() => decide(true)), undo: () => decide(false),
     });

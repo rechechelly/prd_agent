@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { translateFormula } from "../../../shared/workbook-formulas.mjs";
 import { address, readAddress } from "./geometry";
 import { rangeLabel } from "./ranges";
@@ -87,12 +88,12 @@ export function deduplicate(root, sheet, geo, source, value, apply) {
   const entries = collect(sheet);
   const expanded = extend(entries, source, source.top === source.bottom);
   const columns = Array.from({ length: source.right - source.left + 1 }, (_, i) => source.left + i);
-  const choices = [["当前选定区域", source]];
-  if (rangeLabel(expanded) !== rangeLabel(source)) choices.unshift(["扩展选定区域", expanded]);
+  const choices = [[ui("当前选定区域"), source]];
+  if (rangeLabel(expanded) !== rangeLabel(source)) choices.unshift([ui("扩展选定区域"), expanded]);
   const dialog = document.createElement("dialog");
   dialog.className = "ss-dedup";
-  dialog.setAttribute("aria-label", "删除重复项");
-  dialog.innerHTML = "<h3>删除重复项</h3><fieldset aria-label='选择区域'></fieldset><output hidden></output><div></div>";
+  dialog.setAttribute("aria-label", ui("删除重复项"));
+  dialog.innerHTML = `<h3>${ui("删除重复项")}</h3><fieldset aria-label='${ui("选择区域")}'></fieldset><output hidden></output><div></div>`;
   const scope = dialog.querySelector("fieldset"), status = dialog.querySelector("output"), foot = dialog.lastElementChild;
   let area = choices[0][1];
   for (const [label, rect] of choices) {
@@ -105,10 +106,10 @@ export function deduplicate(root, sheet, geo, source, value, apply) {
     item.append(radio, label);
     scope.append(item);
   }
-  control(foot, "取消", () => dialog.close());
-  control(foot, "删除重复项", () => {
+  control(foot, ui("取消"), () => dialog.close());
+  control(foot, ui("删除重复项"), () => {
     if (geo.merges.some(m => m.left <= area.right && m.right >= area.left && m.top <= area.bottom && m.bottom >= area.top)) {
-      status.textContent = "请先拆分区域内的合并单元格";
+      status.textContent = ui("请先拆分区域内的合并单元格");
     } else {
       const header = area.top + 1 === geo.filterHeaderRow;
       const plan = duplicatePlan(entries, sheet, geo, area, columns, header, value);
@@ -117,7 +118,7 @@ export function deduplicate(root, sheet, geo, source, value, apply) {
         dialog.close();
         return;
       }
-      status.textContent = "所选区域没有重复项";
+      status.textContent = ui("所选区域没有重复项");
     }
     status.hidden = false;
   });

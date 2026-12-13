@@ -1,9 +1,10 @@
+import { ui } from "../../i18n.js";
 import { WORKBOOK_LIMITS } from "../../../shared/workbook.mjs";
 import { cellStatistics } from "../../editor/cell-statistics";
 import { address, readAddress } from "./geometry";
 
 export function checkSize(rows, columns) {
-  if (rows * columns > WORKBOOK_LIMITS.batchCells) throw RangeError("选区超过工作簿支持的 20 万个单元格");
+  if (rows * columns > WORKBOOK_LIMITS.batchCells) throw RangeError(ui("选区超过工作簿支持的 20 万个单元格"));
 }
 export function rowsBetween(geo, area) {
   if (geo.visible) return geo.visible.filter((row) => row >= area.top && row <= area.bottom);
@@ -55,7 +56,7 @@ export function clipboardAxes(geo, areas) {
   const [first] = areas;
   const sameRows = areas.every((r) => r.top === first.top && r.bottom === first.bottom);
   const sameCols = areas.every((r) => r.left === first.left && r.right === first.right);
-  if (!sameRows && !sameCols) throw Error("复制多个区域时，请选择相同行或相同列的区域");
+  if (!sameRows && !sameCols) throw Error(ui("复制多个区域时，请选择相同行或相同列的区域"));
   const rows = new Set(),
     columns = new Set();
   for (const area of areas) {

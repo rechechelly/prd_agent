@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { cellAddress, cellIndices } from "../../../shared/table-cells.mjs";
 import { maxAttachmentBytes } from "../../../shared/assistant-context.mjs";
 import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "../../../shared/workbook.mjs";
@@ -36,7 +37,7 @@ export function readCsv(bytes, filename) {
   const delimiter = hint?.[1] || (/\.tsv$/i.test(filename) ? "\t" : separator(text));
   let row = 0, count = 0;
   parseDelimited(text.slice(hint?.[0].length || 0), delimiter, fields => {
-    if (++row > WORKBOOK_LIMITS.rows || fields.length > WORKBOOK_LIMITS.columns) throw RangeError("CSV 行列数超出工作表范围");
+    if (++row > WORKBOOK_LIMITS.rows || fields.length > WORKBOOK_LIMITS.columns) throw RangeError(ui("CSV 行列数超出工作表范围"));
     fields.forEach((field, col) => {
       if (!field) return;
       if (++count > WORKBOOK_LIMITS.cells) throw RangeError(workbookCellLimitMessage);
@@ -62,7 +63,7 @@ export function csvText(sheet, get) {
     width = Math.max(width, column + 1);
     height = Math.max(height, row + 1);
   }
-  if (height * (width + 1) > maxAttachmentBytes) throw RangeError("CSV 展开后超过 50 MB，请导出 XLSX");
+  if (height * (width + 1) > maxAttachmentBytes) throw RangeError(ui("CSV 展开后超过 50 MB，请导出 XLSX"));
   const lines = [], empty = ",".repeat(Math.max(0, width - 1));
   for (let r = 0; r < height; r++) {
     const fields = rows.get(r);

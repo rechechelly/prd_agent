@@ -36,7 +36,7 @@ async function fixture(t) {
     const body = JSON.parse(raw);
     const content = body.messages.at(-1).content;
     const input = JSON.parse(Array.isArray(content) ? content[0].text : content);
-    calls.push({ input, images:Array.isArray(content) ? content.slice(1).map(part => part.image_url.url) : [],
+    calls.push({ input, system:body.messages.find(m => m.role === "system")?.content, images:Array.isArray(content) ? content.slice(1).map(part => part.image_url.url) : [],
       tools:body.tools, choice:body.tool_choice, parallel:body.parallel_tool_calls });
     const expected = reply;
     reply = undefined;
@@ -92,7 +92,7 @@ async function fixture(t) {
   const executablePath = process.env.XUYE_CHROME || [chromium.executablePath(),
     "/usr/bin/chromium", "/usr/bin/chromium-browser"].find(file => existsSync(file));
   chrome = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
-  const context = await chrome.newContext({ baseURL: origin });
+  const context = await chrome.newContext({locale: "zh-CN",  baseURL: origin });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   async function post(endpoint, input) {
@@ -182,6 +182,9 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     await trigger();
     const res = await response;
     assert.equal(calls.length, before + 1, "Each trigger sends exactly one provider request, including failures");
+    const {system, tools} = calls.at(-1);
+    assert.ok(system);
+    assert.doesNotMatch(system + JSON.stringify(tools), /\p{Script=Han}/u);
     assert.equal(res.status(), expectedStatus, await res.text());
     return { result: await res.json(), input: await modelInput, trigger: res.request().postDataJSON().trigger };
   }
@@ -250,7 +253,7 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     await caret(prose, last, last.length);
     const { input, trigger } = await complete(edit("建议在月底核对账单。"), () => page.keyboard.insertText("另："));
     assert.equal(trigger, "auto");
-    assert.ok(input.before.includes("［图片］"));
+    assert.ok(input.before.includes("[Image]"));
     assert.deepEqual(calls.at(-1).images, [image]);
     assert.ok(!JSON.stringify(input).includes(image));
     await accept(prose);

@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { closeHistory } from "@tiptap/pm/history";
@@ -8,8 +9,8 @@ import { transcriptionPanel } from "./panel";
 
 const combined = (d, partial = d.partial) => d.text + (d.text && partial && !/\s$/.test(d.text) && /^[a-z\d]/i.test(partial) ? " " : "") + partial;
 function microphoneError(error) {
-  return { NotAllowedError:"麦克风权限未开启，请允许此网站使用麦克风后点击开始", NotFoundError:"未找到麦克风，请连接麦克风后再试",
-    NotReadableError:"麦克风暂时不可用，请检查设备是否被占用" }[error?.name] || error?.message || "转录未能开始，请重试";
+  return { NotAllowedError:ui("麦克风权限未开启，请允许此网站使用麦克风后点击开始"), NotFoundError:ui("未找到麦克风，请连接麦克风后再试"),
+    NotReadableError:ui("麦克风暂时不可用，请检查设备是否被占用") }[error?.name] || error?.message || ui("转录未能开始，请重试");
 }
 export function createTranscription() {
   const key = new PluginKey("transcriptionDraft"), drafts = new Map();
@@ -32,7 +33,7 @@ export function createTranscription() {
     try {
       const { selection } = await speechModels(true);
       if (!live()) return;
-      if (!selection) throw Error("请先在「工作区设置 → 语音模型」中添加语音供应商");
+      if (!selection) throw Error(ui("请先在「工作区设置 → 语音模型」中添加语音供应商"));
       const recording = await startRecognition({
         config: { ...selection, language:d.language }, signal:controller.signal,
         threshold: () => d.threshold, level: value => { if (live()) d.panel.meter(value); },
@@ -110,6 +111,7 @@ export function createTranscription() {
         window.removeEventListener("beforeunload", unloading);
       });
     },
+    hasDraft: () => drafts.size > 0,
     pauseForNavigation() { pause(drafts.get(current)); },
     activate(file) {
       if (current === file?.id) return;
@@ -128,7 +130,7 @@ export function createTranscription() {
     insert() {
       if (!current || !editor.isEditable) return;
       const prior = drafts.get(current);
-      if (prior) { prior.panel.focus(); toast("当前文档已有转录草稿，请先完成或丢弃"); return; }
+      if (prior) { prior.panel.focus(); toast(ui("当前文档已有转录草稿，请先完成或丢弃")); return; }
       const point = editor.state.selection.$from;
       const d = { id:crypto.randomUUID(), fileId:current, pos:point.depth ? point.before(1) : point.pos,
         text:"", partial:"", language:"auto", threshold:.012, state:"paused", error:"" };

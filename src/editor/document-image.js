@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { toast } from "../shared";
 import Image from "@tiptap/extension-image";
 import { Fragment, Slice } from "@tiptap/pm/model";
@@ -88,12 +89,12 @@ export const DocumentImage = Image.extend({
 function readDocumentImage(file) {
   return new Promise((resolve, reject) => {
     if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
-      reject(new Error("请选择 PNG、JPEG、WebP 或 GIF 图片"));
+      reject(new Error(ui("请选择 PNG、JPEG、WebP 或 GIF 图片")));
       return;
     }
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error("图片读取失败，请重新选择"));
+    reader.onerror = () => reject(new Error(ui("图片读取失败，请重新选择")));
     reader.readAsDataURL(file);
   });
 }
@@ -132,7 +133,7 @@ export function insertDocumentImage(editor, file, isCurrent) {
     const width = cell
       ? Math.max(1, Math.min(image.naturalWidth, cell.clientWidth - 20))
       : null;
-    const attrs = { src, alt: file.name || "文档图片" };
+    const attrs = { src, alt: file.name || ui("文档图片") };
     if (width)
       Object.assign(attrs, {
         width,
@@ -155,7 +156,7 @@ export function insertDocumentImage(editor, file, isCurrent) {
 
 export async function fetchPastedImage(src) {
   const response = await fetch(src, { signal: AbortSignal.timeout(8000) });
-  if (!response.ok) throw Error("图片读取失败");
+  if (!response.ok) throw Error(ui("图片读取失败"));
   return readDocumentImage(await response.blob());
 }
 
@@ -177,7 +178,7 @@ export function pasteDocumentImages(editor, slice, files, isCurrent) {
     if (/^(https?:|\/\/|blob:|file:|cid:)/i.test(src)) sources.add(src);
   });
   if (!sources.size) return false;
-  toast("正在保存粘贴的图片…");
+  toast(ui("正在保存粘贴的图片…"));
   void atPasteSelection(editor, isCurrent, async () => {
     const resolved = new Map();
     await Promise.all(Array.from(sources, async src => {
@@ -198,7 +199,7 @@ export function pasteDocumentImages(editor, slice, files, isCurrent) {
         failures++;
         const schema = editor.schema;
         return schema.nodes.paragraph.create(null, schema.text("［" +
-          (node.attrs.alt || "图片") + "未保存，请从原文重新复制或插入原图］"));
+          (node.attrs.alt || ui("图片")) + ui("未保存，请从原文重新复制或插入原图］")));
       }
       return node.isLeaf ? node : node.copy(Fragment.fromArray(node.content.content.map(replace)));
     }
@@ -207,7 +208,7 @@ export function pasteDocumentImages(editor, slice, files, isCurrent) {
       .replaceSelection(new Slice(content, slice.openStart, slice.openEnd))
       .setMeta("paste", true).setMeta("uiEvent", "paste");
     editor.view.dispatch(tr.scrollIntoView());
-    toast(failures ? failures + " 张图片读取失败，已在正文标出位置" : "粘贴的图片已嵌入正文");
+    toast(failures ? failures + ui(" 张图片读取失败，已在正文标出位置") : ui("粘贴的图片已嵌入正文"));
   });
   return true;
 }

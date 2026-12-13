@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { contextTransfer } from "../../shared/assistant-context.mjs";
 import { online } from "../service";
 import { $, toast } from "../shared";
@@ -48,13 +49,13 @@ export function installReferenceInput({ editor, getFile, sourceSelection, quoteS
     event.stopPropagation();
     if (transfer.types.includes(contextTransfer)) {
       try { attachFile(JSON.parse(transfer.getData(contextTransfer))); }
-      catch { toast("无法读取这份文件引用"); }
+      catch { toast(ui("无法读取这份文件引用")); }
     } else if (transfer.types.includes(selectionType)) {
       const captured = dragged;
       dragged = null;
       if (!captured || captured.file !== getFile() || captured.source !== captured.file.html ||
           (!captured.raw && captured.doc !== editor.state.doc))
-        return toast("选区来源已变化，请在当前文件重新划词");
+        return toast(ui("选区来源已变化，请在当前文件重新划词"));
       quoteSelection(captured.selection, captured.raw);
     } else if (transfer.files.length) {
       uploadFiles(Array.from(transfer.files));
@@ -79,7 +80,7 @@ export function installReferenceInput({ editor, getFile, sourceSelection, quoteS
   }, true);
   $("attachContext").onclick = () => {
     if (online) $("chatFiles").click();
-    else toast("请在登录版写作助手中上传附件");
+    else toast(ui("请在登录版写作助手中上传附件"));
   };
   $("chatFiles").onchange = event => {
     const files = Array.from(event.target.files);

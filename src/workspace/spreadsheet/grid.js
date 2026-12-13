@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { reviewButtons, placeReviewButtons } from "../../editor/review-actions";
 import { address, columnName, defaultAxisSize, limit, ROWS, COLS, resizedAxis, sizedAxis, selectionBounds } from "./geometry";
 import { installAxisResize } from "./axis-resize";
@@ -19,17 +20,17 @@ export function createGrid(el, events, readOnly) {
   layer.className = "ss-layer";
   edit.className = "ss-editor";
   edit.hidden = true;
-  edit.setAttribute("aria-label", "编辑单元格");
+  edit.setAttribute("aria-label", ui("编辑单元格"));
   edit.spellcheck = false;
   el.tabIndex = 0;
   el.setAttribute("role", "grid");
   el.setAttribute("aria-multiselectable", "true");
-  el.setAttribute("aria-description", "按住 Ctrl 或 Command 可追加不相邻的选区");
-  el.setAttribute("aria-label", "工作表网格");
+  el.setAttribute("aria-description", ui("按住 Ctrl 或 Command 可追加不相邻的选区"));
+  el.setAttribute("aria-label", ui("工作表网格"));
   el.setAttribute("aria-readonly", String(readOnly));
   handle.className = "tableFillHandle ss-handle";
   handle.dataset.fill = "";
-  handle.title = "拖动填充，或双击按左列向下填充";
+  handle.title = ui("拖动填充，或双击按左列向下填充");
   handle.textContent = "+";
   handle.hidden = true;
   handle.ondblclick = e => { e.preventDefault(); events.autoFill(); };
@@ -148,7 +149,7 @@ export function createGrid(el, events, readOnly) {
         filter.type = "button";
         filter.dataset.filterColumn = column;
         filter.className = "ss-header-filter";
-        filter.setAttribute("aria-label", "筛选 " + columnName(column) + " 列");
+        filter.setAttribute("aria-label", ui("筛选 ") + columnName(column) + ui(" 列"));
         filter.setAttribute("aria-pressed", Object.hasOwn(view.filters, columnName(column)));
         filter.textContent = "▾";
         filter.onclick = (e) => {
@@ -238,7 +239,7 @@ export function createGrid(el, events, readOnly) {
       if (filtered) node.classList.add("ss-filtered");
     }
     const corner = box("ss-head ss-corner", "◢", x0, y0, gutter, heading);
-    corner.title = "选择数据区域";
+    corner.title = ui("选择数据区域");
     corner.dataset.corner = "";
     valuePreview.hide();
     if (drag?.kind === "fill" && drag.to) {
@@ -308,7 +309,7 @@ export function createGrid(el, events, readOnly) {
         return r.left < bounds.right && r.right > bounds.left && r.top < bounds.bottom && r.bottom > bounds.top;
       });
       activePart = anchor?.dataset.reviewPart;
-      review.title = activePart === "structure" ? "行列结构及关联修改" : anchor?.dataset.cell || "";
+      review.title = activePart === "structure" ? ui("行列结构及关联修改") : anchor?.dataset.cell || "";
       placeReviewButtons(review, anchor?.getBoundingClientRect(), bounds);
     }
     events.positionTools();

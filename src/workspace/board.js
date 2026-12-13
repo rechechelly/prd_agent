@@ -1,3 +1,4 @@
+import { locale, ui } from "../i18n.js";
 import React from "react";
 import { reviewButtons, placeReviewButtons } from "../editor/review-actions";
 import { fileSearch } from "../editor/find-replace";
@@ -46,23 +47,23 @@ const sketch = [
   rect(27, 24, 504, 237, "#ffffff", "#c2bdd6"),
   rect(27, 24, 504, 32, "#e5e0f3", "#c2bdd6"),
   label(40, 31, "●   ●   ●", 13, "#a59abc"),
-  label(48, 71, "客户反馈池", 23),
+  label(48, 71, ui("客户反馈池"), 23),
   rect(49, 111, 137, 27, "#f6f5fa", "#d5d2e1"),
-  label(57, 117, "搜索反馈标题", 13, "#8a8798"),
+  label(57, 117, ui("搜索反馈标题"), 13, "#8a8798"),
   rect(201, 111, 95, 27, "#f6f5fa", "#d5d2e1"),
-  label(209, 117, "状态   ▾", 13),
+  label(209, 117, ui("状态   ▾"), 13),
   rect(49, 151, 459, 24, "#f0eef6"),
-  label(58, 155, "反馈标题", 13),
-  label(372, 155, "状态", 13),
-  label(58, 186, "希望支持批量归档", 15),
-  label(58, 218, "补充快捷键说明", 15),
+  label(58, 155, ui("反馈标题"), 13),
+  label(372, 155, ui("状态"), 13),
+  label(58, 186, ui("希望支持批量归档"), 15),
+  label(58, 218, ui("补充快捷键说明"), 15),
   rect(369, 182, 72, 23, "#e9e3f8"),
-  label(379, 186, "待评估", 13, purple),
+  label(379, 186, ui("待评估"), 13, purple),
   rect(369, 214, 72, 23, "#e1eee8"),
-  label(379, 218, "已采纳", 13, "#466651"),
+  label(379, 218, ui("已采纳"), 13, "#466651"),
   rect(552, 89, 150, 104, "#fff2ce", "#d5c18c"),
-  label(566, 104, "交互备注", 17, "#786139"),
-  label(566, 138, "按状态筛选\n点击行查看详情", 14, "#756950"),
+  label(566, 104, ui("交互备注"), 17, "#786139"),
+  label(566, 138, ui("按状态筛选\n点击行查看详情"), 14, "#756950"),
 ];
 export const demoScene = () => convertToExcalidrawElements(sketch);
 let root, api, owner, searchPanel, clearReview;
@@ -131,7 +132,7 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds, review)
     : null;
   root.render(
     React.createElement(preview ? Excalidraw : EditableBoard, {
-      langCode: "zh-CN",
+      langCode: locale,
       theme: "light",
       detectScroll: true,
       viewModeEnabled: Boolean(preview),
@@ -205,7 +206,7 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds, review)
   );
 }
 export async function sceneImage(elements, files = {}, bg = "#ffffff") {
-  if (!elements?.length) throw new Error("请先在画布上添加图层");
+  if (!elements?.length) throw new Error(ui("请先在画布上添加图层"));
   const canvas = await exportToCanvas({
     elements,
     files,

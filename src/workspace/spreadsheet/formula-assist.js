@@ -1,3 +1,5 @@
+import { english, locale, ui } from "../../i18n.js";
+import { functionDescription } from "xlcalc/function-text";
 import { FUNCTION_NAMES, callAt, functionSignature, nameAt, refAt, scanReferences } from "xlcalc";
 import { formulaDescriptions } from "./formula-reference/descriptions.zh-CN.mjs";
 import { formulaExample } from "./formula-reference/examples.mjs";
@@ -42,7 +44,7 @@ export function formulaAssist(root, bar, onReferences, positionMenu) {
       const list = document.createElement("div");
       list.className = "ss-function-list";
       list.setAttribute("role", "listbox");
-      list.setAttribute("aria-label", "可用公式");
+      list.setAttribute("aria-label", ui("可用公式"));
       const first = Math.max(0, active - 7);
       for (let i = first; i < Math.min(matches.length, first + 12); i++) {
         const option = document.createElement("button");
@@ -72,7 +74,7 @@ export function formulaAssist(root, bar, onReferences, positionMenu) {
       args.forEach((arg, i) => {
         if (i) line.append(", ");
         const part = document.createElement(i === current ? "strong" : "span");
-        const label = formulaParameterName(name, arg.name);
+        const label = english ? arg.name : formulaParameterName(name, arg.name);
         part.textContent = arg.optional ? "[" + label + "]" : label;
         line.append(part);
       });
@@ -80,9 +82,9 @@ export function formulaAssist(root, bar, onReferences, positionMenu) {
       const example = document.createElement("div");
       example.className = "ss-formula-example";
       const code = document.createElement("code");
-      code.textContent = formulaExample(name);
-      example.append("示例", code);
-      tip.append(line, formulaDescriptions[name], example);
+      code.textContent = formulaExample(name, locale);
+      example.append(ui("示例"), code);
+      tip.append(line, english ? functionDescription(name) : formulaDescriptions[name], example);
       panel.append(tip);
     }
     panel.hidden = !panel.childNodes.length;

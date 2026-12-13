@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { api } from "../service";
 
 function endpoint(file, session) {
@@ -40,19 +41,19 @@ export function tracePanel(file, session, turn, legacy, live) {
       turn = next;
       calls = next.toolCalls;
     }
-    summary.textContent = "执行记录 · " + calls.length + " 次工具调用";
+    summary.textContent = ui("执行记录 · ") + calls.length + ui(" 次工具调用");
     attempts.textContent = (turn?.submissions || [])
       .map(
         (s) =>
-          "提交 #" +
+          ui("提交 #") +
           s.id +
           " · " +
           (s.reason ||
             {
-              done: "完成",
-              running: "运行中",
-              placed: "已接收",
-              unanswered: "未完成",
+              done: ui("完成"),
+              running: ui("运行中"),
+              placed: ui("已接收"),
+              unanswered: ui("未完成"),
             }[s.status] ||
             s.status),
       )
@@ -80,15 +81,15 @@ export function tracePanel(file, session, turn, legacy, live) {
             row.querySelectorAll("strong,pre,img").forEach((el) => el.remove());
             outputBlock(
               row,
-              "输入",
+              ui("输入"),
               record
                 ? record.input
-                : call.command || call.path || "旧记录未保存参数",
+                : call.command || call.path || ui("旧记录未保存参数"),
             );
             if (record?.result) {
               outputBlock(
                 row,
-                "返回",
+                ui("返回"),
                 record.result
                   .map((v) =>
                     typeof v === "string" ? v : v.mimeType || v.type,
@@ -99,7 +100,7 @@ export function tracePanel(file, session, turn, legacy, live) {
                 (v) => v?.type === "image" && v.data,
               )) {
                 const img = document.createElement("img");
-                img.alt = "工具返回的图片";
+                img.alt = ui("工具返回的图片");
                 img.loading = "lazy";
                 img.src = "data:" + part.mimeType + ";base64," + part.data;
                 row.append(img);
@@ -107,19 +108,19 @@ export function tracePanel(file, session, turn, legacy, live) {
             } else
               outputBlock(
                 row,
-                "返回",
+                ui("返回"),
                 call.error ||
                   call.output ||
                   (row.dataset.status === "interrupted"
-                    ? "工具已中断，未写入返回结果"
+                    ? ui("工具已中断，未写入返回结果")
                     : record
-                      ? "等待工具返回"
-                      : "旧记录未保存返回内容"),
+                      ? ui("等待工具返回")
+                      : ui("旧记录未保存返回内容")),
               );
             if (!record || record.status !== "pending")
               row.dataset.loaded = "1";
           } catch (e) {
-            outputBlock(row, "读取记录失败", e.message);
+            outputBlock(row, ui("读取记录失败"), e.message);
           } finally {
             delete row.dataset.loading;
           }
@@ -129,13 +130,13 @@ export function tracePanel(file, session, turn, legacy, live) {
         call.name +
         " · " +
         {
-          done: "成功",
-          failed: "失败",
-          running: "执行中",
-          interrupted: "已中断",
+          done: ui("成功"),
+          failed: ui("失败"),
+          running: ui("执行中"),
+          interrupted: ui("已中断"),
         }[call.status] +
         (call.duration != null
-          ? " · " + (call.duration / 1000).toFixed(1) + " 秒"
+          ? " · " + (call.duration / 1000).toFixed(1) + ui(" 秒")
           : "");
       if (
         row.open &&

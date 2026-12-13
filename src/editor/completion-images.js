@@ -59,7 +59,7 @@ export async function completionImages(view, cursor, tableSpans, signal) {
     signal.throwIfAborted();
     const src = node.attrs.src;
     const at = doc.resolve(pos);
-    let location = pos < cursor ? "光标前" : "光标后";
+    let location = pos < cursor ? "Before cursor" : "After cursor";
     for (let d = at.depth; d >= 3; d--) {
       if (!["cell","header_cell"].includes(at.node(d).type.spec.tableRole)) continue;
       const rect = TableMap.get(at.node(d-2)).findCell(at.before(d)-at.start(d-2));

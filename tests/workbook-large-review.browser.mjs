@@ -94,7 +94,7 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
     await rm(directory, {recursive: true, force: true});
   });
   browser = await chromium.launch(executablePath ? {executablePath} : {channel: "chrome"});
-  const page = await browser.newPage({baseURL: origin});
+  const page = await browser.newPage({locale: "zh-CN", baseURL: origin});
   page.setDefaultTimeout(45000);
   const owner = {id: randomUUID(), title: "核账任务", type: "交互 HTML", html: "<p>核账任务</p>"};
   const oldBook = {sheets: [{id: "sheet-1", name: "Sheet1", cells: {A1: {value: "原文"}}}]};

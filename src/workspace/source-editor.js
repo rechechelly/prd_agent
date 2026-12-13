@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, EditorView } from "@tiptap/pm/view";
@@ -80,7 +81,7 @@ export function installSourceEditor({ completion, onEdit, quote }) {
   }
   const view = new EditorView({ mount: $("htmlInput") }, {
     state: stateFor(""),
-    attributes: { role: "textbox", "aria-label": "HTML 源码", "aria-multiline": "true",
+    attributes: { role: "textbox", "aria-label": ui("HTML 源码"), "aria-multiline": "true",
       spellcheck: "false", autocapitalize: "off", autocorrect: "off" },
     handleDoubleClick(view, pos) {
       const doc = view.state.doc, text = doc.textContent;

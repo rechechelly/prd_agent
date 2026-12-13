@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 // The worklet delivers 100 ms PCM16 frames without blocking typing or editor rendering.
 function processorModule() {
   class SpeechPCM extends AudioWorkletProcessor {
@@ -27,7 +28,7 @@ function processorModule() {
 }
 export async function microphone(signal, frame, ended) {
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode)
-    throw Error("当前浏览器不支持语音录制，请在 HTTPS 页面使用新版浏览器");
+    throw Error(ui("当前浏览器不支持语音录制，请在 HTTPS 页面使用新版浏览器"));
   const stream = await navigator.mediaDevices.getUserMedia({ audio: {
     channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
   } });

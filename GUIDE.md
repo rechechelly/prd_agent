@@ -1,8 +1,8 @@
-# 叙页使用与开发指南
+# PaperSail 使用与开发指南
 
-[本地启动](README.md#本地启动) · [连接模型](#连接模型) · [编辑文件](#在工作台中工作) · [工具示例](#工具如何选择) · [HTTP 接口](#http-接口) · [生产部署](部署说明.md)
+[本地启动](README.zh-CN.md#本地启动) · [连接模型](#连接模型) · [编辑文件](#在工作台中工作) · [工具示例](#工具如何选择) · [HTTP 接口](#http-接口) · [生产部署](部署说明.md)
 
-`npm run build` 生成离线单文件 `叙页产品需求工作台.html` 和在线资源目录 `.web/`。在线页面按内容哈希缓存脚本和样式，支持 gzip。每次修改前端后重新运行 `npm run build`，修改服务端后重启 Node。完整的模型、存储与分享能力通过登录版使用。Linux 的 Bash 和原型截图分别需要 bubblewrap 和 Chromium，安装与托管方式见[部署说明](部署说明.md)。
+`npm run build` 生成离线单文件 `PaperSail.html` 和在线资源目录 `.web/`。在线页面按内容哈希缓存脚本和样式，支持 gzip。每次修改前端后重新运行 `npm run build`，修改服务端后重启 Node。完整的模型、存储与分享能力通过登录版使用。Linux 的 Bash 和原型截图分别需要 bubblewrap 和 Chromium，安装与托管方式见[部署说明](部署说明.md)。
 
 ## 连接模型
 
@@ -257,6 +257,6 @@ npm test
 npm run test:browser
 ```
 
-只验证双 Tab 补全时，可运行 `npm run test:completion`。浏览器测试中的模型响应来自本地测试服务。真实模型的抽样结果见[验收记录](examples/v3.4.0-验收记录.md)。
+只验证双 Tab 补全时，可运行 `npm run test:completion`。浏览器测试中的模型响应来自本地测试服务。真实模型的抽样结果见[版本验收记录](examples/v1.0.0-checks.md)。
 
 日常开发使用 `chelen`，验收后将同一提交快进到 `main`，并在 `main` 上打版本标签。

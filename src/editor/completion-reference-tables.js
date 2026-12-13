@@ -25,7 +25,7 @@ function referenceText(cell) {
   function visit(node) {
     if (node.type.spec.tableRole === "table") return;
     if (node.isText) text += node.text.slice(0, tableCellTextLimit + 1 - text.length);
-    else if (node.type.name === "image") text += "［图片］";
+    else if (node.type.name === "image") text += "[Image]";
     else if (node.type.name === "hardBreak") text += " ";
     else {
       if (node.isTextblock && text) text += " ";

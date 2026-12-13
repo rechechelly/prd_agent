@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { addRow, removeRow, TableMap } from "@tiptap/pm/tables";
@@ -54,7 +55,7 @@ export function previewCellEdits(fileId, base, proposals, targets, edits, decora
 
 function cellPosition(map, address) {
   const {row,column} = cellIndices(address);
-  if (column >= map.width || row >= map.height) throw Error("单元格超出预览表格");
+  if (column >= map.width || row >= map.height) throw Error(ui("单元格超出预览表格"));
   return map.map[row * map.width + column] + 1;
 }
 
@@ -66,7 +67,7 @@ function paragraph(schema, text) {
 function changeTable(state, op, floor) {
   const apply = tr => {
     for (const step of tr.steps) step.getMap().forEach(start => {
-      if (start < floor) throw Error("该行操作会修改光标前的内容");
+      if (start < floor) throw Error(ui("该行操作会修改光标前的内容"));
     });
     state = state.apply(tr);
   };
@@ -80,7 +81,7 @@ function changeTable(state, op, floor) {
   const at = insert && op.side === "after" ? rect.bottom : rect.top;
   if ((!insert && op.op !== "delete_rows") || !Number.isSafeInteger(count) || count < 1 ||
       (insert ? (map.height + count) * map.width > tableCellLimit : at + count > map.height || count === map.height))
-    throw Error("新增或删除的行超出范围");
+    throw Error(ui("新增或删除的行超出范围"));
   for (let i = 0; i < count; i++) {
     const tr = state.tr;
     const row = at + (insert ? i : 0);
@@ -92,13 +93,13 @@ function changeTable(state, op, floor) {
   if (op.values) {
     const {map,table} = grid();
     if (!insert || op.values.length > count || op.values.some(row => row.length > map.width))
-      throw Error("内容超过新增行的范围");
+      throw Error(ui("内容超过新增行的范围"));
     const tr = state.tr;
     op.values.forEach((values,r) => values.forEach((value,c) => {
       if (!value) return;
       const offset = map.map[(r + at) * map.width + c], node = table.nodeAt(offset);
       if (node.attrs.rowspan > 1 || node.attrs.colspan > 1 || node.textContent)
-        throw Error("新增内容与现有单元格重叠");
+        throw Error(ui("新增内容与现有单元格重叠"));
       const position = tr.mapping.map(offset + 2);
       tr.replaceWith(position, position + node.content.size, paragraph(state.schema,value));
     }));
@@ -110,7 +111,7 @@ function changeTable(state, op, floor) {
 export function previewTables({fileId,base,cursor,spans,operations,edits,decorations}) {
   const {schema} = base.type, serializer = DOMSerializer.fromSchema(schema);
   const span = spans?.find(s => s.complete && operations.every(op => op.table === s.id));
-  if (!span) throw Error("表格超出本次可编辑范围");
+  if (!span) throw Error(ui("表格超出本次可编辑范围"));
   const table = base.nodeAt(span.start);
   let state = EditorState.create({doc:schema.topNodeType.create(null,table), plugins:[documentFormulaPlugin]});
   const inside = edits.filter(({range}) => range.from > span.start && range.to < span.after);

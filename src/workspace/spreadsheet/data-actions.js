@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { translateFormula } from "../../../shared/workbook-formulas.mjs";
 import { address, readAddress } from "./geometry";
 
@@ -7,7 +8,7 @@ export function sortedCells(sheet, geo, column, direction, value) {
   const top = geo.filterHeaderRow, bottom = geo.filterLastRow;
   const {filterFirstColumn: left, filterLastColumn: right} = geo;
   if (geo.merges.some((m) => m.bottom >= top && m.top <= bottom && m.right >= left && m.left <= right))
-    throw Error("排序范围内有合并单元格，请先拆分");
+    throw Error(ui("排序范围内有合并单元格，请先拆分"));
   const records = new Map();
   for (const [key, cell] of Object.entries(sheet.cells)) {
     const p = readAddress(key);

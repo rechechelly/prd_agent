@@ -1,8 +1,10 @@
+import { initLanguage, ui } from "../i18n.js";
 import { installImageViewer } from "../workspace/image-viewer";
 import { bindSharedDocument } from "./shared-document";
 import { mountSpreadsheet } from "../workspace/spreadsheet/index";
 import "./public-review.css";
 
+initLanguage();
 const $ = id => document.getElementById(id);
 const view = $("view"), source = $("source");
 const endpoint = "./api/public/" + document.querySelector("meta[name=public-token]").content;
@@ -88,13 +90,13 @@ async function refresh() {
     if (request !== version) return;
     if (!response.ok) {
       releaseDocument();
-      $("err").textContent = "分享链接不可用";
+      $("err").textContent = ui("分享链接不可用");
       item = null;
       displayContent(false);
       $("htmlModes").hidden = true;
       if (response.status === 404) {
         stream.close();
-        document.title = $("title").textContent = "分享链接不可用";
+        document.title = $("title").textContent = ui("分享链接不可用");
         document.querySelector("main").hidden = true;
         $("parts").hidden = true;
       }
@@ -111,7 +113,7 @@ async function refresh() {
       else show(part);
     }
   } catch {
-    if (request === version) $("err").textContent = "暂时无法更新评审内容";
+    if (request === version) $("err").textContent = ui("暂时无法更新评审内容");
   }
 }
 

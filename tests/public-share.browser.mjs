@@ -9,7 +9,7 @@ async function share(t, browser, file) {
   const response = await toggle(true);
   assert.ok(response.ok(), await response.text());
   const {url, token} = await response.json();
-  const guest = await browser.newPage({
+  const guest = await browser.newPage({locale: "zh-CN",
     viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, deviceScaleFactor: 3,
   });
   t.after(() => guest.close());

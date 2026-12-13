@@ -20,7 +20,7 @@ const cellChange = union([
 const imageId = str({pattern:imageIdPattern.source});
 const pixels = opt(int({minimum:1}));
 const imageAttrs = {alt:opt(str()), width:pixels, height:pixels};
-const imageIndex = int({minimum:1, description:"该格内图片序号，从 1 开始。"});
+const imageIndex = int({minimum:1, description:"One-based image index in this cell."});
 const documentOperations = [
   ...structureOperations(),
   obj({op:oneOf(["set_cells"]), table, cells:arr(cellChange, {minItems:1,maxItems:2000})}),
@@ -32,24 +32,24 @@ const documentOperations = [
   obj({op:oneOf(["delete_image"]), table, cell, image_index:imageIndex}),
 ];
 const create = createTableOperation({
-  anchor:opt(str({pattern:"^[BT][1-9]\\d*$",description:"现有正文块 B 编号或现有表 T 编号。与 side 配合确定新表位置；省略两者时追加到文末。"})),
+  anchor:opt(str({pattern:"^[BT][1-9]\\d*$",description:"Existing block B or table T identifier. Use with side for placement. Omit both to append."})),
   side:opt(oneOf(["before","after"])),
 });
 
 export function onlineTableTool(workspace, scope) {
   return defineOnlineTool({
     name:"edit_online_table",
-    description:toolDescriptions.edit_online_table + (scope ? "本轮只操作引用的表格选区。" : ""),
+    description:toolDescriptions.edit_online_table + (scope ? " Only operate on the referenced table selection." : ""),
     parameters:obj({
       id:str({minLength:1}),
-      base_version:str({minLength:1,description:"读取结果的 content_version。"}),
+      base_version:str({minLength:1,description:"The content_version returned by the read."}),
       ...(!scope && calculationFields(table)),
       operations:arr(union(scope ? documentOperations : [...documentOperations,create,...workbookOperations]), {minItems:1,maxItems:100}),
     }),
     strict:true,
     normalize:normalizeTableRequest,
     refineErrors:scope ? undefined : worksheetErrors,
-    addressHint:"传 id、base_version 和 operations；文档用 table，工作簿用 sheet。set_cells 的每格传 cell 和 value 或 formula；同规律填充用 fill_range。合并或取消合并传 range（如 A1:B2）。",
+    addressHint:"Pass id, base_version and operations. Use table for document tables or sheet for workbooks. Each set_cells item needs cell and value or formula. Use fill_range for patterns and range for merges.",
     execute: args => editTable(workspace, scope, args),
   });
 }

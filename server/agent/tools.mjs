@@ -55,10 +55,10 @@ export function createAgentTools({
     onlineBatchTool(workspace, {
       name: "embed_view_screenshots",
       description: toolDescriptions.embed_view_screenshots,
-      addressHint: "传入 document_id 和 html_id，分别指定目标文档和 HTML 原型的文件 ID。",
+      addressHint: "Pass the target document_id and prototype html_id.",
       parameters: obj({
         document_id: str(), html_id: str(),
-        final_answer: opt(str({ minLength: 1, maxLength: 2400, description: "此调用完成用户最后一项要求时填写交付说明。全部截图成功后直接回复用户；还有其他步骤时省略。批量调用只需在最后一项填写。" })),
+        final_answer: opt(str({ minLength: 1, maxLength: 2400, description: "If this finishes the task, supply the delivery message on the last item only. The host sends it after all screenshots succeed. Otherwise omit it." })),
       }),
       resultControl: args => screenshotNote(args) ? { terminate: true } : undefined,
       async execute(draft, { document_id, html_id }) {

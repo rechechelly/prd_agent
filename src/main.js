@@ -1,3 +1,4 @@
+import { initLanguage, locale, ui, progressLabel } from "./i18n.js";
 import { migrateDirectory } from "../shared/migrate-directory.mjs";
 import { applyDelivery } from "./workspace/deliveries";
 import { shareFile, publicBoard } from "./review/file-sharing";
@@ -68,10 +69,22 @@ import "./workspace/html-source.css";
 import "./workspace/settings.css";
 import "./chat/conversation.css";
 
+initLanguage(async () => {
+  if (editor?.storage.transcription.hasDraft()) return toast(ui("请先完成或丢弃转录草稿"));
+  if (sending.size) return toast(ui("正在处理任务，请稍后切换语言"));
+  if (!online) return confirm(ui("离线演示切换语言会重置当前内容，继续吗？"));
+  try {
+    await flush();
+    return true;
+  } catch (error) {
+    toast(error.message);
+    return false;
+  }
+});
 const folders = [], docs = [];
 const compactLayout = matchMedia("(max-width: 820px)");
 let viewImage;
-const date = new Intl.DateTimeFormat("zh-CN", {
+const date = new Intl.DateTimeFormat(locale, {
   year: "numeric",
   month: "long",
   day: "numeric",
@@ -97,14 +110,13 @@ function switchComposer(target) {
   const state = composer.remembered(target);
   quoted = state?.refs || [];
   composer.setDraft(state?.draft);
-  $("agentContextInfo").open = false;
   renderQuotes();
 }
 function snapshot() {
   return { docs, folders, chats, completionEnabled };
 }
 async function quoteSelection(selection, rawSelection) {
-  if (!online) return toast("请在登录版工作台使用划词提问");
+  if (!online) return toast(ui("请在登录版工作台使用划词提问"));
   const file = doc, session = composerSession, source = file.html;
   try {
     const range = rawSelection || (file.type === "交互 HTML"
@@ -126,7 +138,7 @@ function referenceLabel(ref) {
     return ref.title + " · " + (ref.sheetName || ref.sheet) + " · " + ref.ranges.join("、");
   if (ref.kind === "range") {
     const excerpt = ref.text.replace(/\s+/g, " ").trim();
-    return "选区 · " + excerpt.slice(0, 16) + (excerpt.length > 16 ? "…" : "");
+    return ui("选区 · ") + excerpt.slice(0, 16) + (excerpt.length > 16 ? "…" : "");
   }
   if (ref.kind === "upload" || ref.kind === "image") return ref.title;
   return ref.kind === "file"
@@ -135,9 +147,9 @@ function referenceLabel(ref) {
 }
 function attachFile(data) {
   const source = resolveFile(docs, data);
-  if (!source) return toast("引用的文件已不存在");
+  if (!source) return toast(ui("引用的文件已不存在"));
   if (quoted.some((r) => r.kind === "file" && fileKey(r) === fileKey(data)))
-    return toast("已引用这份文件");
+    return toast(ui("已引用这份文件"));
   quoted.push({
     kind: "file",
     id: data.id,
@@ -150,7 +162,7 @@ function attachFile(data) {
 }
 async function uploadFiles(files) {
   const session = composerSession;
-  if (!online || !session) return toast("请在登录版写作助手中上传附件");
+  if (!online || !session) return toast(ui("请在登录版写作助手中上传附件"));
   if (!files.length) return;
   const refs = quoted;
   pendingUploads.set(session, (pendingUploads.get(session) || 0) + 1);
@@ -158,13 +170,13 @@ async function uploadFiles(files) {
   try {
     for (const file of files) {
       try {
-        if (file.size > maxAttachmentBytes) throw Error("每个附件最多 50 MB");
+        if (file.size > maxAttachmentBytes) throw Error(ui("每个附件最多 50 MB"));
         const res = await fetch(
           "./api/attachments?name=" + encodeURIComponent(file.name),
           { method: "POST", body: file },
         );
         const item = await res.json();
-        if (!res.ok) throw Error(item.error || "上传失败");
+        if (!res.ok) throw Error(item.error || ui("上传失败"));
         if (!refs.some((r) => r.kind === item.kind && r.id === item.id))
           refs.push(item);
       } catch (error) {
@@ -180,12 +192,12 @@ function imageThumbnail(ref) {
   const image = document.createElement("img");
   image.className = "chatImageThumb";
   image.src = "./api/attachments/" + encodeURIComponent(ref.id);
-  image.alt = ref.title || "粘贴的图片";
+  image.alt = ref.title || ui("粘贴的图片");
   image.loading = "lazy";
   const button = document.createElement("button");
   button.type = "button";
   button.className = "imageThumbButton";
-  button.ariaLabel = "查看大图：" + image.alt;
+  button.ariaLabel = ui("查看大图：") + image.alt;
   button.append(image);
   button.onclick = () => viewImage(image);
   return button;
@@ -196,7 +208,7 @@ function renderQuotes() {
   if (pendingUploads.get(composerSession)) {
     const note = document.createElement("small");
     note.setAttribute("role", "status");
-    note.textContent = "正在解析附件…";
+    note.textContent = ui("正在解析附件…");
     area.append(note);
   }
   $("askForm").querySelector(".send").disabled =
@@ -205,12 +217,12 @@ function renderQuotes() {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "ref";
-    b.title = (ref.kind === "range" ? referenceLabel(ref) : ref.text || referenceLabel(ref)) + " · 点击移除";
+    b.title = (ref.kind === "range" ? referenceLabel(ref) : ref.text || referenceLabel(ref)) + ui(" · 点击移除");
     if (ref.kind === "image") {
       const group = document.createElement("span");
       group.className = "ref imageRef";
       b.textContent = "×";
-      b.setAttribute("aria-label", "移除图片 " + ref.title);
+      b.setAttribute("aria-label", ui("移除图片 ") + ref.title);
       group.append(imageThumbnail(ref), b);
       area.append(group);
     } else {
@@ -330,13 +342,13 @@ function reviewDraft(focusIndex) {
       (keep || id !== null) &&
       (live !== target.html || stale)
     ) {
-      toast("正文已更新，请核对最新对比");
+      toast(ui("正文已更新，请核对最新对比"));
       reviewDraft();
       return;
     }
     if (id === null && keep && conflicts && !confirmed) {
-      dialog("采纳冲突处的建议", "<p>有 " + conflicts + " 处内容被双方修改。继续将采用这些位置的 Agent 建议，其余位置保留已作出的选择。也可取消并逐处查看。</p>",
-        () => decide(null, true, true), "全部采纳");
+      dialog(ui("采纳冲突处的建议"), ui("<p>有 ") + conflicts + ui(" 处内容被双方修改。继续将采用这些位置的 Agent 建议，其余位置保留已作出的选择。也可取消并逐处查看。</p>"),
+        () => decide(null, true, true), ui("全部采纳"));
       return;
     }
     const next = { ...choices };
@@ -393,10 +405,10 @@ function reviewDraft(focusIndex) {
     header();
   }
   reviewCard({
-    label: stale ? "文件已变化，请放弃旧建议" : target.title + " · " + remaining + " 处待审阅" +
-      (conflicts ? "（" + conflicts + " 处冲突）" : ""),
+    label: stale ? ui("文件已变化，请放弃旧建议") : target.title + " · " + remaining + ui(" 处待审阅") +
+      (conflicts ? "（" + conflicts + ui(" 处冲突）") : ""),
     keep: !stale && (() => decide(null, true)), undo: () => decide(null, false),
-    compareLabel: inline && (!isHtml || rawMode) ? "查看原文" : "查看修改",
+    compareLabel: inline && (!isHtml || rawMode) ? ui("查看原文") : ui("查看修改"),
     compare: !stale && (() => {
       previewOriginal = inline && (!isHtml || rawMode);
       if (isHtml) rawMode = true;
@@ -424,7 +436,7 @@ function renderFolderContents(index) {
     button.onclick = () => openDoc(child.item);
     return button;
   }));
-  if (!children.length) area.textContent = "文件夹为空";
+  if (!children.length) area.textContent = ui("文件夹为空");
 }
 function tree() {
   const index = directory();
@@ -494,23 +506,23 @@ function confirmDeletion(entry) {
   const removing = Array.from(removed, (key) => index.entries.get(key));
   const detail =
     removing.length > 1
-      ? "<p>将同时删除 " +
+      ? ui("<p>将同时删除 ") +
         (removing.length - 1) +
-        " 个子项或关联交付件：" +
+        ui(" 个子项或关联交付件：") +
         removing
           .slice(1, 7)
           .map((e) => esc(e.title))
           .join("、") +
-        (removing.length > 7 ? "等" : "") +
+        (removing.length > 7 ? ui("等") : "") +
         "。</p>"
       : "";
   dialog(
-    "删除 " + title,
-    "<p>确定永久删除「" +
+    ui("删除 ") + title,
+    ui("<p>确定永久删除「") +
       esc(title) +
       "」？</p>" +
       detail +
-      "<p>对应的工作区分享链接会失效。</p>",
+      ui("<p>对应的工作区分享链接会失效。</p>"),
     () => {
       for (const { item, type } of removing) {
         const list = type === "folder" ? folders : docs;
@@ -520,23 +532,20 @@ function confirmDeletion(entry) {
       if (!docs.includes(doc) && !folders.includes(doc)) openFirstFile();
       else tree();
       flush()
-        .then(() => toast("已删除"))
+        .then(() => toast(ui("已删除")))
         .catch((e) => toast(e.message));
     },
-    "删除",
+    ui("删除"),
   );
 }
 function header() {
   const isDoc = page === "work";
-  $("canvasContext").hidden = page !== "boardPage";
-  $("sheetContext").hidden = page !== "sheetPage";
-  $("writingContext").hidden = page === "boardPage" || page === "sheetPage";
   composer.setPlaceholder(
     page === "boardPage"
-      ? "描述要绘制的原型、业务流程或状态变化…"
+      ? ui("描述要绘制的原型、业务流程或状态变化…")
       : doc?.type === "交互 HTML"
-        ? "描述要修改的页面样式或交互…"
-        : "提问或描述想修改的内容…",
+        ? ui("描述要修改的页面样式或交互…")
+        : ui("提问或描述想修改的内容…"),
   );
   const editableSheet = page === "sheetPage" && online && !doc?.externalReviews?.some(r => (r.workbook || r.workbookEdit) && !r.resolved);
   const editableSource = page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden;
@@ -553,7 +562,7 @@ function header() {
   $("agent").hidden = !agentVisible;
   $("assistantToggle").setAttribute("aria-expanded", String(agentVisible));
   $("wordCount").textContent =
-    (editor?.getText().replace(/\s/g, "").length || 0) + " 字";
+    (editor?.getText().replace(/\s/g, "").length || 0) + ui(" 字");
 }
 function show(p) {
   docSearch?.close();
@@ -623,8 +632,8 @@ function updateBoard() {
     chat();
   }
   reviewCard({
-    label: stale ? "画布已更新，请放弃旧建议" : file.title + " · 待审阅",
-    compareLabel: previewOriginal ? "查看修改后" : "查看修改前",
+    label: stale ? ui("画布已更新，请放弃旧建议") : file.title + ui(" · 待审阅"),
+    compareLabel: previewOriginal ? ui("查看修改后") : ui("查看修改前"),
     compare: !stale && (() => { previewOriginal = !previewOriginal; updateBoard(); }),
     keep: !stale && (() => decide(true)), undo: () => decide(false),
   });
@@ -636,7 +645,7 @@ async function openDoc(d, replace = false) {
   const loading = $("fileLoading");
   loading.hidden = !d?.deferred;
   if (d?.deferred) {
-    loading.textContent = "正在打开「" + d.title + "」…";
+    loading.textContent = ui("正在打开「") + d.title + "」…";
     try { await loadFile(d); }
     catch (e) { if (attempt === navigation) toast(e.message); return false; }
     finally { if (attempt === navigation) loading.hidden = true; }
@@ -702,7 +711,7 @@ async function openDoc(d, replace = false) {
     );
   }
   $("title").value = d.title;
-  $("docType").textContent = d.type;
+  $("docType").textContent = ui(d.type);
   $("date").textContent = date;
   show("work");
   editor.storage.transcription.activate(d);
@@ -713,15 +722,15 @@ function create(parent = "") {
   let workbook;
   const entry = directory().entries.get(parent);
   const options = Object.entries(onlineFileTypes).map(([kind, value]) => {
-    const label = kind === "canvas" ? "原型画布" : kind === "html" ? "HTML" : value;
+    const label = kind === "canvas" ? ui("原型画布") : kind === "html" ? "HTML" : ui(value);
     return '<option value="' + value + '">' + label + '</option>';
   }).join("");
   dialog(
-    entry ? "新建子文件" : "新建文件",
-    '<label for="kind">类型</label><select id="kind" name="kind">' + options + '</select>' +
-      '<label hidden>从 Excel 或 CSV 导入（可选）<input id="sheetImport" type="file" accept=".xlsx,.csv,.tsv"></label>' +
-      '<label for="name">名称</label><input id="name" name="name" required autocomplete="off">' +
-      "<p>位置：" +
+    entry ? ui("新建子文件") : ui("新建文件"),
+    `<label for="kind">${ui("类型")}</label><select id="kind" name="kind">` + options + '</select>' +
+      `<label hidden>${ui("从 Excel 或 CSV 导入（可选）")}<input id="sheetImport" type="file" accept=".xlsx,.csv,.tsv"></label>` +
+      `<label for="name">${ui("名称")}</label><input id="name" name="name" required autocomplete="off">` +
+      ui("<p>位置：") +
       esc(
         entry
           ? directory()
@@ -729,12 +738,12 @@ function create(parent = "") {
               .reverse()
               .map((e) => e.title)
               .join(" / ")
-          : "工作空间根目录",
+          : ui("工作空间根目录"),
       ) +
       "</p>",
     ({ name, kind }) => {
       if (!name.trim()) {
-        toast("请输入名称");
+        toast(ui("请输入名称"));
         return false;
       }
       const item = {
@@ -751,7 +760,7 @@ function create(parent = "") {
       openDoc(item);
       changed();
     },
-    "创建",
+    ui("创建"),
   );
   workbook = installSheetImport();
   $("name").focus();
@@ -759,10 +768,10 @@ function create(parent = "") {
 let completionEnabled = true;
 function completionStatus(message = "", error) {
   const button = $("completionToggle");
-  const label = page === "sheetPage" ? "单元格自动补全" : "自动补全";
-  button.textContent = message || label + (completionEnabled ? " · 开" : " · 关");
+  const label = page === "sheetPage" ? ui("单元格自动补全") : ui("自动补全");
+  button.textContent = message || label + (completionEnabled ? ui(" · 开") : ui(" · 关"));
   button.setAttribute("aria-pressed", String(completionEnabled));
-  button.title = error || "开启后在输入停顿时自动补全。随时双按 Tab 获取或更换建议，单按 Tab 采纳，Esc 取消。";
+  button.title = error || ui("开启后在输入停顿时自动补全。随时双按 Tab 获取或更换建议，单按 Tab 采纳，Esc 取消。");
 }
 const commonCompletion = { getFile: () => doc, autoEnabled: () => completionEnabled, status: completionStatus };
 const completion = editorCompletion({
@@ -815,7 +824,7 @@ function renderTabs(file, active) {
       close.type = "button";
       close.className = "closeTab";
       close.textContent = "×";
-      close.ariaLabel = "关闭标签 " + button.title;
+      close.ariaLabel = ui("关闭标签 ") + button.title;
       close.onclick = () => {
         session.closed = true;
         selectChat(
@@ -840,7 +849,7 @@ function editQuestion(session, message) {
 }
 async function resendMessage(session, message, question, editIndex, resume) {
   const target = directory().entries.get(message.fileId || session.sourceId)?.item;
-  if (!target) return toast("请求的原文件已删除");
+  if (!target) return toast(ui("请求的原文件已删除"));
   if (target !== doc) {
     if (await openDoc(target) === false || target !== doc) return;
     selectChat(target, session);
@@ -855,25 +864,25 @@ function mountQuestionEditor(box, session, message) {
   form.className = "turnEditor";
   const input = document.createElement("textarea");
   input.required = true;
-  input.ariaLabel = "编辑历史提问";
+  input.ariaLabel = ui("编辑历史提问");
   input.value = edits.get(session).text;
   input.oninput = () => {
     edits.get(session).text = input.value;
   };
   const note = document.createElement("small");
   note.textContent = later
-    ? "重新发送将替换这条提问和后续 " + later + " 轮对话。"
-    : "重新发送将替换这条提问及其回复。";
+    ? ui("重新发送将替换这条提问和后续 ") + later + ui(" 轮对话。")
+    : ui("重新发送将替换这条提问及其回复。");
   const cancel = document.createElement("button");
   cancel.type = "button";
-  cancel.textContent = "取消";
+  cancel.textContent = ui("取消");
   cancel.onclick = () => {
     edits.delete(session);
     chat();
   };
   const send = document.createElement("button");
   send.type = "submit";
-  send.textContent = "重新发送";
+  send.textContent = ui("重新发送");
   send.className = "primary";
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -910,23 +919,23 @@ function branchButton(file, session, message, role) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "forkMessage";
-  button.title = button.ariaLabel = role === "user" ? "从这条提问创建分支" : "从这条回复创建分支";
+  button.title = button.ariaLabel = role === "user" ? ui("从这条提问创建分支") : ui("从这条回复创建分支");
   button.innerHTML = icon("branch");
   button.onclick = () => branchAt(file, session, message, role);
   return button;
 }
-const tokenCount = new Intl.NumberFormat("zh-CN");
+const tokenCount = new Intl.NumberFormat(locale);
 function renderTurnUsage(label, usage) {
   if (!usage) {
     label.hidden = true;
     return;
   }
   const mark = usage.estimated ? "≈" : "";
-  const value = mark + tokenCount.format(usage.total) + " tokens · 输出 " + mark + tokenCount.format(usage.output);
+  const value = mark + tokenCount.format(usage.total) + ui(" tokens · 输出 ") + mark + tokenCount.format(usage.output);
   if (label.textContent !== value) {
     label.textContent = value;
-    label.title = "本次提问的累计用量，含各次调用的输入、缓存和输出。" +
-      (usage.estimated ? "≈ 表示估算值。" : "数据来自模型服务。");
+    label.title = ui("本次提问的累计用量，含各次调用的输入、缓存和输出。") +
+      (usage.estimated ? ui("≈ 表示估算值。") : ui("数据来自模型服务。"));
   }
   label.hidden = false;
 }
@@ -939,10 +948,10 @@ function updateChatProgress(pending) {
     Math.floor((Date.now() - pending.createdAt) / 1000),
   );
   const status = panel.querySelector("[role=status]");
-  const label = pending.pausing ? "正在暂停并保存执行记录…" : pending.label;
+  const label = pending.pausing ? ui("正在暂停并保存执行记录…") : progressLabel(pending.label);
   if (status.textContent !== label) status.textContent = label;
   pending.pauseButton.disabled = !!pending.pausing;
-  panel.querySelector("time").textContent = seconds + " 秒";
+  panel.querySelector("time").textContent = seconds + ui(" 秒");
   panel.querySelector("pre").textContent = pending.partial;
 }
 const transcripts = new WeakMap();
@@ -1016,8 +1025,8 @@ function chat(focusIndex) {
       targetUnknown: !t.fileId && relatedFiles(session).length > 1,
       failure:
         t.reason === "turn_limit"
-          ? "工具执行达到轮次上限，本次未收到最终回复。"
-          : "本次处理未完成 · " + (t.reason || t.status),
+          ? ui("工具执行达到轮次上限，本次未收到最终回复。")
+          : ui("本次处理未完成 · ") + (t.reason || t.status),
     });
   }
   messages.push(...failures);
@@ -1025,8 +1034,8 @@ function chat(focusIndex) {
   if (pending) messages.push(pending);
   if (online) {
     const state = queueState(session);
-    const hold = hasProposal(file, session) ? "处理待采纳修改后继续发送" :
-      turns.some(t => t.control === "ready") ? "取回已生成的回复后继续发送" : "";
+    const hold = hasProposal(file, session) ? ui("处理待采纳修改后继续发送") :
+      turns.some(t => t.control === "ready") ? ui("取回已生成的回复后继续发送") : "";
     renderQueue(session, pending, hold, item => prioritize(file, session, item), item => recall(file, session, item));
     if (!state.initialized) {
       state.initialized = true;
@@ -1042,31 +1051,31 @@ function chat(focusIndex) {
     area.innerHTML =
       '<div class="chatWelcome">' +
       icon("chat") +
-      "<h2>写作助手</h2><p>从「" +
+      ui("<h2>写作助手</h2><p>从「") +
       esc(file.title) +
-      "」开始</p></div>";
+      ui("」开始</p></div>");
     for (const [name, ico] of page === "boardPage"
       ? [
-          ["绘制需求评审状态流转图", "board"],
-          ["设计后台列表原型", "doc"],
+          [ui("绘制需求评审状态流转图"), "board"],
+          [ui("设计后台列表原型"), "doc"],
         ]
-      : page === "sheetPage" ? [["检查当前工作表中的公式", "table"], ["按工作表汇总数据", "list"]]
+      : page === "sheetPage" ? [[ui("检查当前工作表中的公式"), "table"], [ui("按工作表汇总数据"), "list"]]
       : file?.type === "交互 HTML"
         ? [
-            ["检查页面交互", "code"],
-            ["优化窄屏布局", "panel"],
+            [ui("检查页面交互"), "code"],
+            [ui("优化窄屏布局"), "panel"],
           ]
         : [
-            ["补充验收条件", "check"],
-            ["检查字段说明", "table"],
-            ["查询工作区文档", "search"],
+            [ui("补充验收条件"), "check"],
+            [ui("检查字段说明"), "table"],
+            [ui("查询工作区文档"), "search"],
           ]) {
       const b = document.createElement("button");
       b.className = "prompt";
       b.innerHTML = icon(ico) + esc(name) + "<span aria-hidden=true>↗</span>";
       b.onclick = () => {
-        if (name.startsWith("查询")) {
-          composer.setText("查询 ");
+        if (name.startsWith(ui("查询"))) {
+          composer.setText(ui("查询 "));
           composer.focus();
         } else ask(name);
       };
@@ -1088,7 +1097,7 @@ function chat(focusIndex) {
       const edit = document.createElement("button");
       edit.className = "editQuestion";
       edit.type = "button";
-      edit.title = edit.ariaLabel = "编辑并重新发送";
+      edit.title = edit.ariaLabel = ui("编辑并重新发送");
       edit.innerHTML = icon("pencil");
       edit.onclick = () => editQuestion(session, m);
       question.append(edit);
@@ -1096,7 +1105,7 @@ function chat(focusIndex) {
     if (m.refsUsed?.length) {
       const sources = document.createElement("small");
       sources.textContent =
-        "引用：" +
+        ui("引用：") +
         m.refsUsed
           .map((r) => (r.kind === "file" ? r.title : referenceLabel(r)))
           .join("、");
@@ -1119,7 +1128,7 @@ function chat(focusIndex) {
       const pause = document.createElement("button");
       pause.className = "requestControl";
       pause.type = "button";
-      pause.textContent = "暂停";
+      pause.textContent = ui("暂停");
       pending.sendPause = async () => {
         try {
           await api("agent/pause", {
@@ -1144,7 +1153,7 @@ function chat(focusIndex) {
     } else {
       if (m.compactions) {
         const label = document.createElement("small");
-        label.textContent = "上下文压缩 " + m.compactions + " 次";
+        label.textContent = ui("上下文压缩 ") + m.compactions + ui(" 次");
         block.append(label);
       }
       if (
@@ -1157,16 +1166,16 @@ function chat(focusIndex) {
       if (m.control) {
         const status = document.createElement("small");
         status.textContent =
-          m.control === "ready" ? "结果已生成" :
+          m.control === "ready" ? ui("结果已生成") :
           m.control === "followed" || pending?.resumeFrom === m.requestId
-            ? "已接续到后续请求"
-            : "已暂停";
+            ? ui("已接续到后续请求")
+            : ui("已暂停");
         block.append(status);
         if (["paused", "ready"].includes(m.control) && !pending) {
           const resume = document.createElement("button");
           resume.type = "button";
           resume.className = "requestControl";
-          resume.textContent = m.control === "ready" ? "取回结果" : "继续";
+          resume.textContent = m.control === "ready" ? ui("取回结果") : ui("继续");
           resume.onclick = () => resendMessage(session, m, m.q, m.editIndex, m);
           question.append(resume);
         }
@@ -1179,9 +1188,9 @@ function chat(focusIndex) {
         notice.className = "agentFailure";
         notice.textContent = m.failure;
         retry.type = "button";
-        retry.textContent = "重新发送";
+        retry.textContent = ui("重新发送");
         retry.disabled = !!pending || m.targetUnknown;
-        if (m.targetUnknown) retry.title = "历史记录缺少目标文件，请在目标文件中重新提问";
+        if (m.targetUnknown) retry.title = ui("历史记录缺少目标文件，请在目标文件中重新提问");
         retry.onclick = () => resendMessage(session, m, m.q);
         block.append(notice, retry);
         area.append(block);
@@ -1196,25 +1205,25 @@ function chat(focusIndex) {
       actions.className = "replyActions";
       const copy = document.createElement("button");
       copy.type = "button";
-      copy.title = copy.ariaLabel = "复制回复";
+      copy.title = copy.ariaLabel = ui("复制回复");
       copy.innerHTML = icon("copy");
       copy.onclick = async () => {
         try {
           await navigator.clipboard.writeText(m.answer);
-          toast("已复制回复");
+          toast(ui("已复制回复"));
         } catch {
-          toast("请选中回复后复制");
+          toast(ui("请选中回复后复制"));
         }
       };
       actions.append(copy);
       if (online) actions.append(branchButton(file, session, m, "assistant"));
       if (m.createdAt) {
         const time = document.createElement("time");
-        time.textContent = new Date(m.createdAt).toLocaleTimeString("zh-CN", {
+        time.textContent = new Date(m.createdAt).toLocaleTimeString(locale, {
           hour: "2-digit",
           minute: "2-digit",
         });
-        time.title = new Date(m.createdAt).toLocaleString("zh-CN");
+        time.title = new Date(m.createdAt).toLocaleString(locale);
         actions.append(time);
       }
       block.append(actions);
@@ -1239,12 +1248,12 @@ function chat(focusIndex) {
     ) {
       const status = document.createElement("small");
       status.textContent =
-        m.resolved ||
+        ui(m.resolved) ||
         (m.canvasPatch
-          ? "画布修改待采用"
+          ? ui("画布修改待采用")
           : boardType(doc?.type)
-            ? "本轮未提交画布修改"
-            : "已提出正文修改");
+            ? ui("本轮未提交画布修改")
+            : ui("已提出正文修改"));
       block.append(status);
     }
   }
@@ -1416,11 +1425,11 @@ function drainQueue(file, session) {
 async function ask(q, editIndex, editRefs, resume) {
   if (!doc || !q.trim()) return;
   const file = doc, session = selectedSession(file);
-  if (pendingUploads.get(session)) return toast("附件解析完成后即可发送");
+  if (pendingUploads.get(session)) return toast(ui("附件解析完成后即可发送"));
   if ((editRefs ?? quoted).some(ref => (ref.kind === "range" || ref.kind === "sheet_range") && ref.id !== file.id))
-    return toast("选区属于其他文件，请回原文件提问或移除选区");
+    return toast(ui("选区属于其他文件，请回原文件提问或移除选区"));
   if ((editRefs ?? quoted).filter(ref => ref.kind === "range").length > 1)
-    return toast("一次提问可以编辑一个文档选区，请移除多余的选区引用");
+    return toast(ui("一次提问可以编辑一个文档选区，请移除多余的选区引用"));
   if (!online || editIndex !== undefined || resume) {
     if (sending.has(session)) return;
     if (resume) queueState(session).stopped = false;
@@ -1448,23 +1457,23 @@ async function ask(q, editIndex, editRefs, resume) {
 }
 async function runQuestion(owner, session, q, editIndex, editRefs, resume, queued) {
   if (owner.type === "交互 HTML" && !online)
-    return toast("请在登录版工作台使用 HTML 助手");
+    return toast(ui("请在登录版工作台使用 HTML 助手"));
   if (boardType(owner.type) && !online)
-    return toast("画布助手需要登录服务版工作台");
+    return toast(ui("画布助手需要登录服务版工作台"));
   const modelId = queued?.modelId || selectedModel("agent");
   const base = owner.html;
   const pausedTurn = transcripts
     .get(session)
     ?.turns.findLast((t) => t.control === "paused");
   if (pausedTurn && !resume && editIndex !== undefined)
-    return toast("当前请求已暂停，可以继续或发送一条新消息");
+    return toast(ui("当前请求已暂停，可以继续或发送一条新消息"));
   if (pausedTurn && targetsFile(pausedTurn, session, owner)) editIndex = pausedTurn.editIndex;
   const prefix = session.messages.slice(
     0,
     editIndex ?? session.messages.length,
   );
   if (hasProposal(owner, session, prefix)) {
-    toast("请先处理当前文件中的待采纳修改");
+    toast(ui("请先处理当前文件中的待采纳修改"));
     return;
   }
   const refs = (editRefs ?? quoted).map((r) =>
@@ -1501,7 +1510,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       attemptId: crypto.randomUUID(),
       resumeFrom: pausedTurn?.requestId,
       controller: new AbortController(),
-      label: "正在保存当前文档",
+      label: ui("正在保存当前文档"),
       partial: "",
     };
     let admit;
@@ -1620,8 +1629,8 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
   }
   const source = editor.view.dom;
   const cur = source.textContent.trim();
-  if (/^(查|搜|找)/.test(q)) {
-    const term = q.replace(/^(查询|搜索|查找|查|搜|找)\s*/, "").trim();
+  if (/^(查|搜|找|search\b)/i.test(q)) {
+    const term = q.replace(/^(查询|搜索|查找|查|搜|找|search)\s*/i, "").trim();
     const hits = docs.filter((d) => {
       const box = document.createElement("div");
       box.innerHTML = d.html;
@@ -1629,28 +1638,28 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
     });
     msg.refs = hits.map((d) => d.id);
     msg.answer = hits.length
-      ? "找到 " + hits.length + " 篇文档，点击标题查看来源。"
-      : "没有匹配文档，请换一个关键词。";
-  } else if (/字段/.test(q)) {
+      ? ui("找到 ") + hits.length + ui(" 篇文档，点击标题查看来源。")
+      : ui("没有匹配文档，请换一个关键词。");
+  } else if (/字段|field/i.test(q)) {
     const hs = [...source.querySelectorAll("th")].map((t) => t.textContent);
     msg.answer = hs.length
-      ? "原文列出了「" +
+      ? ui("原文列出了「") +
         hs.join("」「") +
-        "」。请逐列核对类型和空值展示，并确认枚举是否完整。"
-      : "正文尚无字段表。请补充字段名、类型、含义、可选值和缺失值处理。";
+        ui("」。请逐列核对类型和空值展示，并确认枚举是否完整。")
+      : ui("正文尚无字段表。请补充字段名、类型、含义、可选值和缺失值处理。");
     msg.draft = true;
   } else {
-    msg.answer = /验收/.test(q)
-      ? "验收「" +
+    msg.answer = /验收|acceptance/i.test(q)
+      ? ui("验收「") +
         doc.title +
-        "」时，按正文中的「" +
-        (cur.split("\n").filter(Boolean)[0] || "需求目标") +
-        "」核对默认状态、成功操作和无结果反馈。"
-      : "围绕「" +
+        ui("」时，按正文中的「") +
+        (cur.split("\n").filter(Boolean)[0] || ui("需求目标")) +
+        ui("」核对默认状态、成功操作和无结果反馈。")
+      : ui("围绕「") +
         doc.title +
-        "」补充「" +
+        ui("」补充「") +
         q +
-        "」时，请记录触发条件、用户操作、页面反馈和待确认事项。";
+        ui("」时，请记录触发条件、用户操作、页面反馈和待确认事项。");
     msg.draft = true;
   }
   if (msg.draft) {
@@ -1770,13 +1779,13 @@ async function setup() {
       }, { signal }),
     },
     async quote({ sheetId, sheetName, ranges }) {
-      if (!online) return toast("请在登录版工作台引用工作表选区");
+      if (!online) return toast(ui("请在登录版工作台引用工作表选区"));
       const file = doc, session = composerSession, book = file.workbook;
       let version;
       try { version = await contentDigest(JSON.stringify(book)); }
-      catch { return toast("暂时无法读取选区，请重新引用"); }
+      catch { return toast(ui("暂时无法读取选区，请重新引用")); }
       if (doc !== file || composerSession !== session) return;
-      if (book !== file.workbook) return toast("工作表内容已更新，请重新引用");
+      if (book !== file.workbook) return toast(ui("工作表内容已更新，请重新引用"));
       const existing = quoted.find(ref => ref.kind === "sheet_range" && ref.id === file.id && ref.sheet === sheetId);
       const ref = { kind: "sheet_range", id: file.id, title: file.title, sheet: sheetId, sheetName, ranges, version };
       if (existing) {
@@ -1796,7 +1805,7 @@ async function setup() {
   await openDoc(addressFile(), true);
   window.addEventListener("popstate", () => openDoc(addressFile(), true));
   $("title").oninput = (e) => {
-    doc.title = e.target.value.trim() || "未命名文档";
+    doc.title = e.target.value.trim() || ui("未命名文档");
     changed();
     tree();
     header();
@@ -1808,7 +1817,7 @@ async function setup() {
   installReferenceInput({
     editor, getFile: () => doc, sourceSelection: () => sourceEditor.selection(), quoteSelection, attachFile, uploadFiles,
     attachText(text) {
-      quoted.push({ kind: "selection", title: "外部文本", text: text.slice(0, 12000) });
+      quoted.push({ kind: "selection", title: ui("外部文本"), text: text.slice(0, 12000) });
       renderQuotes();
       composer.focus();
     },
@@ -1838,17 +1847,17 @@ async function setup() {
     const file = doc;
     openGenerationLog(file, async (output) => {
       if (!docs.includes(file) && !folders.includes(file))
-        throw Error("源文档已移除");
+        throw Error(ui("源文档已移除"));
       await loadChangeTargets(output);
       await archiveDelivery(file, output);
       await flush();
       tree();
-      toast("已恢复到指定位置");
+      toast(ui("已恢复到指定位置"));
     });
   };
   $("share").onclick = () => shareFile(doc);
 }
 (document.querySelector("meta[name=public-token]") ? publicBoard() : setup()).catch((e) => {
   console.error(e);
-  toast("初始化失败：" + e.message);
+  toast(ui("初始化失败：") + e.message);
 });

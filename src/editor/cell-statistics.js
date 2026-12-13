@@ -1,3 +1,4 @@
+import { english } from "../i18n.js";
 const numberFormat = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 14 });
 
 export function cellStatistics(visit) {
@@ -15,5 +16,5 @@ export function cellStatistics(visit) {
 
 export function formatCellStatistics({ count, average, sum }) {
   const mean = average == null ? "—" : numberFormat.format(average);
-  return `平均值 ${mean}　计数 ${count}　求和 ${numberFormat.format(sum)}`;
+  return (english ? `Avg ${mean}　Count ${count}　Sum ${numberFormat.format(sum)}` : `平均值 ${mean}　计数 ${count}　求和 ${numberFormat.format(sum)}`);
 }

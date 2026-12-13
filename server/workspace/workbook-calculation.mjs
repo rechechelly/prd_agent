@@ -9,16 +9,16 @@ const sheet = str({ pattern: "\\S" });
 const formula = str({ pattern: "^=", minLength: 2, maxLength: 8192 });
 const expressions = { minItems: 1, maxItems: 50 };
 export const evaluateField = opt(arr(obj({ name: str({ pattern: "\\S", maxLength: 100 }), formula }), {
-  ...expressions, description: "只读计算，传 id、sheet 或 table 和 evaluate。每项给出唯一名称和公式，返回 results。"
+  ...expressions, description: "Read-only computation. Pass id, sheet or table, and evaluate with unique names and formulas. Returns results."
 }));
 export function calculationFields(table) {
   const target = fields => table ? union([obj({ sheet, ...fields }), obj({ table, ...fields })]) : obj({ sheet, ...fields });
   return {
     return_ranges: opt(arr(target({ range: str({ minLength: 1 }) }), {
-      minItems: 1, maxItems: 50, description: "修改后要返回的关键格，合计最多 2000 格，优先选合计、排名和边界。"
+      minItems: 1, maxItems: 50, description: "Key cells to return after edits. Up to 2,000 cells total. Prefer totals, boundaries and ranks."
     })),
     assertions: opt(arr(target({ formula, message: opt(str({ maxLength: 200 })) }), {
-      ...expressions, description: "修改后的业务校验。公式必须返回 TRUE，否则整批回滚。"
+      ...expressions, description: "Business checks after edits. Each formula must return TRUE or the whole batch rolls back."
     })),
   };
 }

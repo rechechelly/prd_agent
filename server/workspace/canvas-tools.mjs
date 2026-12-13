@@ -7,14 +7,14 @@ export function drawCanvasTool(workspace) {
   return onlineBatchTool(workspace, {
     name: "draw_online_canvas",
     description: toolDescriptions.draw_online_canvas,
-    addressHint: "传画布 id；修改图元可传 elements:[{id,type,text}]。卡片或箭头的标题写在所属图元的 text。",
+    addressHint: "Pass the canvas id and elements:[{id,type,text}]. Put labels on each node or arrow in text.",
     parameters: obj({
-      id: str({ pattern: "\\S", description: "目标画布的在线文件 ID" }),
+      id: str({ pattern: "\\S", description: "Target canvas file ID" }),
       elements: opt(
         arr(
           obj({
             id: str({
-              description: "唯一图元 ID，仅字母数字、下划线、短横线",
+              description: "Unique element ID using letters, digits, underscores and hyphens only",
             }),
             type: oneOf([
               "rectangle",
@@ -32,17 +32,17 @@ export function drawCanvasTool(workspace) {
             fontSize: opt(num()),
             fill: opt(str()),
             stroke: opt(str()),
-            from: opt(str({ description: "箭头起点框 ID" })),
-            to: opt(str({ description: "箭头终点框 ID" })),
+            from: opt(str({ description: "Arrow source node ID" })),
+            to: opt(str({ description: "Arrow destination node ID" })),
             points: opt(
               arr(arr(num()), {
-                description: "相对于 x/y 的坐标点，如 [[0,0],[100,0]]",
+                description: "Points relative to x/y, e.g. [[0,0],[100,0]]",
               }),
             ),
           }),
         ),
       ),
-      remove: opt(arr(str({ description: "要删除的已有图元 ID" }))),
+      remove: opt(arr(str({ description: "Existing element IDs to remove" }))),
     }),
     execute(draft, args) {
       const doc = draft.target(args.id);

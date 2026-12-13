@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { toolbarButton as button } from "./floating-toolbar";
 // Handles live outside the editable DOM, so copied and saved documents contain only content.
 import { CellSelection, TableMap } from "@tiptap/pm/tables";
@@ -68,16 +69,16 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
   document.body.append(overlay);
   installTextToolbar(editor, button, installBlockSelection(editor), quoteSelection);
   const cellBar = installCellToolbar(editor, button, quoteSelection, getFile);
-  const handle = button("段落工具", "+ ", () => showMenu());
+  const handle = button(ui("段落工具"), "+ ", () => showMenu());
   handle.className = "blockHandle";
   handle.onmouseenter = () => showMenu();
   handle.onfocus = () => showMenu();
   const menu = document.createElement("div");
   menu.className = "blockMenu";
   menu.setAttribute("role", "group");
-  menu.ariaLabel = "段落编辑工具";
-  const col = button("插入列", "+", () => tableAction(col.dataset.cmd));
-  const row = button("插入行", "+", () => tableAction(row.dataset.cmd));
+  menu.ariaLabel = ui("段落编辑工具");
+  const col = button(ui("插入列"), "+", () => tableAction(col.dataset.cmd));
+  const row = button(ui("插入行"), "+", () => tableAction(row.dataset.cmd));
   col.className = "edgeTool colTool";
   row.className = "edgeTool rowTool";
   const highlight = document.createElement("div");
@@ -97,15 +98,15 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
   });
 
   function layoutRail(rail, cells, horizontal, start, end) {
-    const name = horizontal ? "行" : "列";
+    const name = horizontal ? ui("行") : ui("列");
     for (let i = 0; i < cells.length; i++) {
       let control = rail.children[i];
       if (!control) {
-        const label = "选中第 " + (i + 1) + " " + name;
+        const label = ui("选中第 ") + (i + 1) + " " + name;
         control = button(label, horizontal ? String(i + 1) : columnLabel(i + 1), e => {
           if (!e.detail) selectAxis(horizontal, i, e.shiftKey);
         });
-        control.title = label + "（拖动或 Shift 点击可连续选择）";
+        control.title = label + ui("（拖动或 Shift 点击可连续选择）");
         control.onpointerdown = e => startAxisDrag(e, horizontal, i);
         control.className = "axisHandle";
         rail.append(control);
@@ -162,12 +163,12 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
       layoutRails();
     }
   }
-  const removeTable = button("删除整个表格", "", () =>
+  const removeTable = button(ui("删除整个表格"), "", () =>
     tableAction("deleteTable"),
   );
   removeTable.className = "wholeTableDelete";
   removeTable.innerHTML = icon("trash");
-  const selectTable = button("选中全部单元格", "", () => {
+  const selectTable = button(ui("选中全部单元格"), "", () => {
     const info = cellInfo(editor, railTable?.rows[0]?.cells[0]);
     if (!info) return;
     dismissAxis();
@@ -177,7 +178,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
   const tableCorner = document.createElement("div");
   tableCorner.className = "tableCorner";
   tableCorner.append(removeTable, selectTable);
-  const trash = button("删除选区", "", deleteAxis);
+  const trash = button(ui("删除选区"), "", deleteAxis);
   trash.innerHTML = icon("trash");
   trash.className = "axisDelete";
   trash.hidden = true;
@@ -219,7 +220,7 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
     axis = {table, horizontal, anchor, head:index, from, to, selection};
     const rail = horizontal ? rowRail : colRail;
     for (let i = from; i <= to; i++) rail.children[i]?.setAttribute("aria-pressed", "true");
-    trash.title = trash.ariaLabel = horizontal ? "删除选中行" : "删除选中列";
+    trash.title = trash.ariaLabel = horizontal ? ui("删除选中行") : ui("删除选中列");
     trash.hidden = false;
   }
   function startAxisDrag(e, horizontal, index) {
@@ -477,39 +478,39 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
           if (styled) editor.view.focus();
         }),
       );
-    const undo = button("撤销上一步", "↶", () => {
+    const undo = button(ui("撤销上一步"), "↶", () => {
       editor.chain().focus().undo().run();
       clear();
     });
     undo.disabled = !editor.can().undo();
-    action("正文", "T", () => formatLine()?.setParagraph().run());
+    action(ui("正文"), "T", () => formatLine()?.setParagraph().run());
     for (const level of styled ? [1, 2, 3, 4, 5, 6] : [1, 2, 3])
-      action(level + " 级标题", "H" + level, () =>
+      action(level + ui(" 级标题"), "H" + level, () =>
         formatLine()?.setHeading({ level }).run(),
       );
     if (styled) {
       for (const [name, symbol, cmd] of [
-        ["有序列表", "1.≡", "toggleOrderedList"],
-        ["无序列表", "•≡", "toggleBulletList"],
-        ["代码块", "{}", "toggleCodeBlock"],
-        ["引用", "❝", "toggleBlockquote"],
+        [ui("有序列表"), "1.≡", "toggleOrderedList"],
+        [ui("无序列表"), "•≡", "toggleBulletList"],
+        [ui("代码块"), "{}", "toggleCodeBlock"],
+        [ui("引用"), "❝", "toggleBlockquote"],
       ])
         action(name, symbol, () => formatLine()?.[cmd]().run());
       group.append(undo);
-      action("语音转录", "语音转录", () => { focusLine()?.run(); transcribe(); }, menu);
+      action(ui("语音转录"), ui("语音转录"), () => { focusLine()?.run(); transcribe(); }, menu);
       positionMenu();
       return;
     }
     for (const [name, cmd] of [
-      ["有序列表", "toggleOrderedList"],
-      ["无序列表", "toggleBulletList"],
-      ["待办任务", "toggleTaskList"],
-      ["引用", "toggleBlockquote"],
+      [ui("有序列表"), "toggleOrderedList"],
+      [ui("无序列表"), "toggleBulletList"],
+      [ui("待办任务"), "toggleTaskList"],
+      [ui("引用"), "toggleBlockquote"],
     ])
       action(name, name, () => focusLine()?.[cmd]().run(), menu);
     action(
-      "插入图片",
-      "图片",
+      ui("插入图片"),
+      ui("图片"),
       () => {
         focusLine()?.run();
         chooseImage();
@@ -517,14 +518,14 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
       menu,
     );
     action(
-      "插入 Markdown",
+      ui("插入 Markdown"),
       "Markdown",
       () => {
         focusLine()?.run();
         const bookmark = editor.state.selection.getBookmark();
         dialog(
-          "插入 Markdown",
-          '<label for="md">Markdown 正文</label><textarea id="md" name="md" required></textarea>',
+          ui("插入 Markdown"),
+          `<label for="md">${ui("Markdown 正文")}</label><textarea id="md" name="md" required></textarea>`,
           ({ md }) => {
             editor
               .chain()
@@ -536,31 +537,31 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
               .insertContent(md, { contentType: "markdown" })
               .run();
           },
-          "插入正文",
+          ui("插入正文"),
         );
       },
       menu,
     );
-    action("语音转录", "语音转录", () => { focusLine()?.run(); transcribe(); }, menu);
+    action(ui("语音转录"), ui("语音转录"), () => { focusLine()?.run(); transcribe(); }, menu);
     group.append(undo);
     const grid = document.createElement("div");
     grid.className = "tablePicker";
     grid.hidden = true;
     const count = document.createElement("small");
-    count.textContent = "选择表格行列";
+    count.textContent = ui("选择表格行列");
     grid.append(count);
     const cells = document.createElement("div");
     grid.append(cells);
     const tableItem = document.createElement("div");
     tableItem.className = "tableMenuItem";
-    const tableButton = button("选择表格大小", "表格  ›", () => showGrid(true));
+    const tableButton = button(ui("选择表格大小"), ui("表格  ›"), () => showGrid(true));
     tableButton.setAttribute("aria-expanded", "false");
     function showGrid(open) {
       if (grid.hidden === !open) return;
       grid.hidden = !open;
       tableButton.setAttribute("aria-expanded", String(open));
       if (!open) {
-        count.textContent = "选择表格行列";
+        count.textContent = ui("选择表格行列");
         for (const box of cells.querySelectorAll(".marked")) box.classList.remove("marked");
       }
       positionMenu();
@@ -576,11 +577,11 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
     menu.append(tableItem);
     for (let r = 1; r <= 8; r++)
       for (let c = 1; c <= 8; c++) {
-        const b = button(r + " 行 " + c + " 列", "", () => addTable(r, c));
+        const b = button(r + ui(" 行 ") + c + ui(" 列"), "", () => addTable(r, c));
         b.dataset.r = r;
         b.dataset.c = c;
         b.onmouseenter = b.onfocus = () => {
-          count.textContent = r + " 行 × " + c + " 列";
+          count.textContent = r + ui(" 行 × ") + c + ui(" 列");
           for (const box of cells.children)
             box.classList.toggle(
               "marked",

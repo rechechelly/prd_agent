@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { Editor } from "@tiptap/core";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
@@ -61,7 +62,7 @@ export function installComposer(ask) {
     localStorage.setItem(storageKey, height);
   };
   window.addEventListener("resize", () => resize(height));
-  let placeholder = input.dataset.placeholder || "提问或描述想修改的内容…";
+  let placeholder = input.dataset.placeholder || ui("提问或描述想修改的内容…");
   const drafts = new WeakMap();
   let compositionEnded = -Infinity;
   // Pass an unmodified Enter to the editor's own list, heading and code keymaps.
@@ -77,7 +78,7 @@ export function installComposer(ask) {
     editorProps: {
       attributes: state => ({
         role: "textbox",
-        "aria-label": "向写作助手提问",
+        "aria-label": ui("向写作助手提问"),
         "aria-multiline": "true",
         "aria-placeholder": placeholder,
         "data-placeholder": placeholder,

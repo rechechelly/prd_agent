@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { $, confirmDelete, toast } from "../shared";
 import { api, online } from "../service";
 
@@ -13,10 +14,10 @@ export function setModels(data) {
       p.models.some((m) => m.id === selectedModel(scope)),
     );
     const model = provider?.models.find((m) => m.id === selectedModel(scope));
-    $(control).textContent = (model?.model || "选择模型") + " ▾";
+    $(control).textContent = (model?.model || ui("选择模型")) + " ▾";
     $(control).title = provider
       ? provider.name + " · " + model.model
-      : "配置模型供应商";
+      : ui("配置模型供应商");
   }
 }
 function openManager() {
@@ -28,9 +29,9 @@ function installPicker(onCompletionChange) {
   picker.popover = "auto";
   picker.className = "modelPicker";
   picker.setAttribute("role", "dialog");
-  picker.setAttribute("aria-label", "选择模型");
+  picker.setAttribute("aria-label", ui("选择模型"));
   picker.innerHTML =
-    '<input type="search" aria-label="搜索模型" placeholder="搜索模型或供应商"><div class="modelOptions"></div><button type="button" class="manageProviders">管理供应商</button>';
+    `<input type="search" aria-label="${ui("搜索模型")}" placeholder="${ui("搜索模型或供应商")}"><div class="modelOptions"></div><button type="button" class="manageProviders">${ui("管理供应商")}</button>`;
   document.body.append(picker);
   const search = picker.querySelector("input"),
     options = picker.querySelector(".modelOptions");
@@ -98,8 +99,8 @@ function installPicker(onCompletionChange) {
     }
     if (!groups.size)
       options.textContent = catalog.providers.length
-        ? "没有匹配的模型"
-        : "尚未配置供应商";
+        ? ui("没有匹配的模型")
+        : ui("尚未配置供应商");
   }
   search.oninput = () => {
     filter();
@@ -177,7 +178,7 @@ export function initModels(onCompletionChange) {
       const count = document.createElement("span");
       name.textContent = provider.name;
       base.textContent = provider.base;
-      count.textContent = provider.models.length + " 个模型";
+      count.textContent = provider.models.length + ui(" 个模型");
       row.append(name, base, count);
       row.onclick = () => editProvider(provider);
       item.append(row);
@@ -185,7 +186,7 @@ export function initModels(onCompletionChange) {
     }
     $("providerListStatus").textContent = catalog.providers.length
       ? ""
-      : "尚未配置供应商";
+      : ui("尚未配置供应商");
   }
   function showList(focusId) {
     epoch++;
@@ -206,14 +207,14 @@ export function initModels(onCompletionChange) {
     form.hidden = false;
     fieldset.disabled = back.disabled = false;
     form.dataset.providerId = provider?.id || crypto.randomUUID();
-    $("providerFormTitle").textContent = provider ? "编辑供应商" : "新增供应商";
+    $("providerFormTitle").textContent = provider ? ui("编辑供应商") : ui("新增供应商");
     fields.name.value = provider?.name || "";
     fields.base.value = provider?.base || "";
     fields.apiKey.value = "";
     fields.apiKey.required = !provider;
     fields.apiKey.placeholder = provider
-      ? "留空沿用当前地址的密钥"
-      : "输入 API Key";
+      ? ui("留空沿用当前地址的密钥")
+      : ui("输入 API Key");
     fields.models.value = provider?.models.map((m) => m.model).join("\n") || "";
     $("removeProvider").hidden = !provider;
     status.textContent = "";
@@ -225,7 +226,7 @@ export function initModels(onCompletionChange) {
     showList();
     $("newProvider").disabled = !online;
     if (!online) {
-      $("providerListStatus").textContent = "请登录服务版工作台配置供应商";
+      $("providerListStatus").textContent = ui("请登录服务版工作台配置供应商");
       return;
     }
     const pass = epoch;
@@ -259,7 +260,7 @@ export function initModels(onCompletionChange) {
     const pass = ++epoch;
     fieldset.disabled = true;
     back.disabled = action === "save" || action === "delete";
-    status.textContent = "处理中…";
+    status.textContent = ui("处理中…");
     try {
       const result = await api(
         "providers/" + action,
@@ -272,7 +273,7 @@ export function initModels(onCompletionChange) {
           showList(result.savedProviderId || "");
           if (catalog.providers.length)
             $("providerListStatus").textContent =
-              action === "delete" ? "已删除供应商" : "供应商已保存";
+              action === "delete" ? ui("已删除供应商") : ui("供应商已保存");
         } else if (!directory.hidden) {
           renderList();
         }
@@ -282,7 +283,7 @@ export function initModels(onCompletionChange) {
             ...new Set([...models, ...result.models]),
           ].join("\n");
           status.textContent =
-            "已获取 " + result.models.length + " 个模型，可调整后保存";
+            ui("已获取 ") + result.models.length + ui(" 个模型，可调整后保存");
         } else status.textContent = result.message;
       }
     } catch (e) {
@@ -302,7 +303,7 @@ export function initModels(onCompletionChange) {
       (p) => p.id === form.dataset.providerId,
     );
     if (provider)
-      confirmDelete("删除供应商「" + provider.name + "」及其模型配置？", () =>
+      confirmDelete(ui("删除供应商「") + provider.name + ui("」及其模型配置？"), () =>
         submit("delete"),
       );
   };

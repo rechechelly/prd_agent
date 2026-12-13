@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { applyWorkbookOperations, validateWorkbook } from "../../../shared/workbook.mjs";
 import { rangeLabel } from "./ranges";
 
@@ -22,7 +23,7 @@ export function mergeSelection(book, sheet, { area, merged }) {
     return applyWorkbookOperations(book, [op]);
   } catch (error) {
     if (error.code !== "MERGE_OCCUPIED") throw error;
-    if (!window.confirm("合并后只保留左上角的内容。继续合并？")) return book;
+    if (!window.confirm(ui("合并后只保留左上角的内容。继续合并？"))) return book;
     return applyWorkbookOperations(book, [{ ...op, discard_covered: true }]);
   }
 }

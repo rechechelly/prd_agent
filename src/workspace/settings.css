@@ -82,3 +82,10 @@
 
 .providerForm h3 { font-size: 16px; }
 .speechConfigStatus:empty { display: none; }
+#agentPage :is(dt,dd) { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  #settingsDialog { padding: 14px; }
+  #settingsDialog .settingsTabs { padding-inline: 0; }
+  .settingsTabs button { flex: 1; min-width: 0; padding-inline: 4px; }
+  .skillActions { margin: 4px 0; display: flex; flex-wrap: wrap; }
+}

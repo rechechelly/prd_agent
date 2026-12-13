@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 // Serialize markers in an isolated transaction. The live selection and undo history stay intact.
 import { DOMSerializer, DOMParser as SchemaParser } from "@tiptap/pm/model";
 import { elementFromString } from "@tiptap/core";
@@ -30,7 +31,7 @@ export function documentRange(editor, source, selection) {
   const imageSources = new Set(images.map(image => image.src).filter(src => /^data:image\//i.test(src)));
   const first = pieces[0], last = pieces.at(-1);
   if (!first) {
-    if (!images.length) throw Error("请选择文字或图片");
+    if (!images.length) throw Error(ui("请选择文字或图片"));
     return imageRange(editor, source, selection, images, imageSources);
   }
   const startMark = crypto.randomUUID(), endMark = crypto.randomUUID();
@@ -48,7 +49,7 @@ export function documentRange(editor, source, selection) {
     const markedTo = last.to + startMark.length + endMark.length;
     if (markedTo > parsed.content.size ||
         !parsed.slice(first.from, markedTo).eq(tx.doc.slice(first.from, markedTo)))
-      throw Error("暂时无法定位这段原文，请在编辑器中重新选择。");
+      throw Error(ui("暂时无法定位这段原文，请在编辑器中重新选择。"));
   }
   return { start, end, text: doc.textBetween(first.from, last.to, "\n"), imageSources };
 }
@@ -66,7 +67,7 @@ function sourceRange(source, marked, startMark, endMark) {
   const parts = diffChars(canonical, source, { maxEditLength: 3000, timeout: 250 }) || [];
   start = sourceOffset(parts, start, false);
   end = sourceOffset(parts, end, true);
-  if (start == null || end == null) throw Error("暂时无法定位这段原文，请在编辑器中重新选择。");
+  if (start == null || end == null) throw Error(ui("暂时无法定位这段原文，请在编辑器中重新选择。"));
   return { start, end, remapped: true };
 }
 
@@ -83,8 +84,8 @@ function imageRange(editor, source, selection, images, imageSources) {
   const { start, end } = sourceRange(source, wrapper.innerHTML, startMark, endMark);
   const original = elementFromString(source.slice(start, end)).querySelectorAll("img");
   if (original.length !== images.length || images.some((image, i) => image.src !== original[i].getAttribute("src")))
-    throw Error("暂时无法定位这些图片，请在编辑器中重新选择。");
-  return { start, end, text: images.map(image => image.alt || "图片").join("、"), imageSources };
+    throw Error(ui("暂时无法定位这些图片，请在编辑器中重新选择。"));
+  return { start, end, text: images.map(image => image.alt || ui("图片")).join("、"), imageSources };
 }
 
 export async function rangeReference(file, range, source) {

@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { contentDigest } from "../content-digest.js";
 import { replayWorkbookEdit } from "../../shared/workbook-review.mjs";
 
@@ -15,7 +16,7 @@ export function workbookPreview(book, edit) {
   const preview = (async () => {
     if (await workbookVersion(book) !== edit.baseVersion) return null;
     const next = replayWorkbookEdit(book, edit);
-    if (await workbookVersion(next) !== edit.version) throw Error("工作簿建议与预览版本不一致");
+    if (await workbookVersion(next) !== edit.version) throw Error(ui("工作簿建议与预览版本不一致"));
     acceptedWorkbookEdits.set(next, { base: book, edit });
     return next;
   })();

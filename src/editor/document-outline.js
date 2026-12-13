@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { $ } from "../shared";
 
 export function installDocumentOutline(editorRoot) {
@@ -25,7 +26,7 @@ export function installDocumentOutline(editorRoot) {
     nav.hidden = !visible;
     rail.hidden = !headings.length;
     rail.classList.toggle("expanded", visible);
-    const label = visible ? "收起文档目录" : "展开文档目录";
+    const label = visible ? ui("收起文档目录") : ui("展开文档目录");
     trigger.title = label;
     trigger.setAttribute("aria-label", label);
     trigger.setAttribute("aria-expanded", String(visible));
@@ -79,7 +80,7 @@ export function installDocumentOutline(editorRoot) {
     divider.setAttribute("aria-valuemin", minWidth);
     divider.setAttribute("aria-valuemax", maxWidth);
     divider.setAttribute("aria-valuenow", width);
-    divider.setAttribute("aria-valuetext", width + " 像素");
+    divider.setAttribute("aria-valuetext", width + ui(" 像素"));
   }
   function setWidth(value) {
     updateWidth(value);

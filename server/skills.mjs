@@ -129,15 +129,15 @@ export function skillRuntime(catalog, prior = []) {
       .filter(([old]) => new RegExp("\\b" + old + "\\b").test(body))
       .map(([old, current]) => old + " → " + current);
     const toolNote = renames.length
-      ? "本技能使用旧版在线工具名，请按本轮工具清单调用：" + renames.join("，") +
-        "。读取、修改和绘图传 id，列目录传 parent_id，创建传 parent_id、title 和 type，根节点的 parent_id 为 null。\n"
+      ? "Use the current tool names: " + renames.join(", ") +
+        ". Read, edit and draw with id. List by parent_id. Create with parent_id, title and type. Root parent_id is null.\n"
       : "";
     // This short rule is required for every new PRD. Serve it with the bundled
     // entry so one model round can load both. Imported skills own their references.
     const writingRules = skill.dir === bundledWritingSkill
-      ? "\n\n包内 generation-prompt.txt 全文已附在此处：\n" + fs.readFileSync(path.join(skill.dir, "generation-prompt.txt"), "utf8").trim()
+      ? "\n\nBundled generation-prompt.txt follows:\n" + fs.readFileSync(path.join(skill.dir, "generation-prompt.txt"), "utf8").trim()
       : "";
-    const header = `<skill name="${name}" location="${skill.file}">\n包内引用相对于 ${path.posix.dirname(skill.file)}/。个人可编辑的技能存放在 .agents/skills/。\n\n`;
+    const header = `<skill name="${name}" location="${skill.file}">\nResolve references relative to ${path.posix.dirname(skill.file)}/. Personal skills live in .agents/skills/.\n\n`;
     return header + toolNote + body + writingRules + "\n</skill>";
   }
   function load(names, { explicit = false } = {}) {
@@ -148,7 +148,7 @@ export function skillRuntime(catalog, prior = []) {
     const budget = 32_000 - 2 * (entries.length - 1);
     if (entries.reduce((size, text) => size + text.length, 0) > budget) {
       const limit = Math.floor(budget / entries.length);
-      const end = "\n正文已截短，可用 read 分段读取本段 location 的 SKILL.md 及其引用文件。\n</skill>";
+      const end = "\nTruncated. Use read in chunks for SKILL.md at this location and its references.\n</skill>";
       entries.forEach((text, i) => {
         if (text.length > limit) entries[i] = text.slice(0, limit - end.length) + end;
       });
@@ -167,7 +167,7 @@ export function skillRuntime(catalog, prior = []) {
   }
   const advertised = [...catalog.skills.values()].filter((s) => !s.manual);
   const instructions =
-    "任务匹配一项技能时调用 skill_load({name})；同时确定需要多项技能时，用 skill_load({names:[...]}) 一次加载。直接使用返回的规则，按需用 read 读取包内资源。显式 /skill:name 指定的技能会随任务展开。\n<available_skills>\n" +
+    "Load a relevant skill with skill_load({name}) or several with skill_load({names:[...]}). Follow the returned rules and use read for package resources as needed. Explicit /skill:name is already expanded.\n<available_skills>\n" +
     advertised
       .map(
         (s) =>

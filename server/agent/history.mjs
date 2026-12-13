@@ -47,18 +47,17 @@ export function pausedRequest(file) {
   }
 }
 
-function userInput(text) {
-  const boundary = text.lastIndexOf("\n用户：");
-  if (boundary < 0) return;
-  const prefix = text.slice(0, boundary);
-  const refsAt = Math.max(
-    prefix.lastIndexOf("\n引用："),
-    prefix.lastIndexOf("需要参考的资料："),
-  );
+// Existing Pi transcripts retain the delimiters used at submission.
+const continuation = /\n(?:Host continuation: |宿主续写：)/;
+export function userInput(text) {
+  const marker = /\n(?:References: |引用：)([^\n]*)\n(?:User: |用户：)/.exec(text);
+  const legacy = marker ? null : /(?:需要参考的资料：([^\n]*))?\n用户：/.exec(text);
+  const match = marker ?? legacy;
+  if (!match) return;
   let refsUsed = [];
-  if (refsAt >= 0) {
+  if (match[1]) {
     try {
-      const list = JSON.parse(prefix.slice(prefix.indexOf("：", refsAt) + 1));
+      const list = JSON.parse(match[1]);
       refsUsed = list.flatMap(({ kind, id, title, sheet, sheet_name, ranges, content_version, file, historyOnly }) => {
         if (kind === "sheet_range")
           return [{ kind, id, title, sheet, sheetName: sheet_name, ranges, version: content_version }];
@@ -71,7 +70,7 @@ function userInput(text) {
       });
     } catch {}
   }
-  return { q: text.slice(boundary + 4), refsUsed };
+  return { q: text.slice(match.index + match[0].length), refsUsed };
 }
 
 const fullToolValue = (key, value) => {
@@ -173,7 +172,7 @@ export function agentHistory(docId, sessionId, tool) {
     for (const r of rows.iterate()) {
       if (r.kind === "pi.user") {
         const user = userInput(r.prompt || "");
-        if (user && !user.q.includes("\n宿主续写：")) {
+        if (user && !continuation.test(user.q)) {
           const turn = {
             ...user,
             entry: r.id,
@@ -183,7 +182,7 @@ export function agentHistory(docId, sessionId, tool) {
           };
           turns.push(turn);
           active.set(r.conv, turn);
-        } else if (user && turns.at(-1)?.q === user.q.split("\n宿主续写：")[0])
+        } else if (user && turns.at(-1)?.q === user.q.split(continuation)[0])
           active.set(r.conv, turns.at(-1));
         if (active.has(r.conv)) byEntry.set(r.id, active.get(r.conv));
       }

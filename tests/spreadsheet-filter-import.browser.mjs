@@ -71,9 +71,9 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
       let page;
       if (table) page = await savedWorkspace(sub, browser);
       else {
-        page = await browser.newPage({viewport: {width: 1500, height: 950}});
+        page = await browser.newPage({locale: "zh-CN", viewport: {width: 1500, height: 950}});
         sub.after(() => page.close());
-        await page.goto(new URL("叙页产品需求工作台.html", root).href);
+        await page.goto(new URL("PaperSail.html", root).href);
       }
       page.setDefaultTimeout(5000);
       await importFile(page, await filteredFile(table));
@@ -555,7 +555,7 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
     const owner = await savedWorkspace(sub, browser, file);
     const link = await owner.request.post("/api/share", {data: {doc: file.id, enabled: true}});
     assert.ok(link.ok(), await link.text());
-    const guest = await browser.newPage({viewport: {width: 1500, height: 950}});
+    const guest = await browser.newPage({locale: "zh-CN", viewport: {width: 1500, height: 950}});
     sub.after(() => guest.close());
     await guest.goto((await link.json()).url);
     const subtotal = guest.locator('[data-cell="D1"]');

@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import ExcelJS from "exceljs";
 import SSF from "ssf";
 import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "../../../shared/workbook.mjs";
@@ -89,7 +90,7 @@ export async function readExcel(bytes) {
   const filters = await excelFilterReader(bytes);
   await excel.xlsx.load(filters.bytes, { ignoreNodes: ["tableParts"] });
   const date1904 = !!excel.properties.date1904;
-  if (excel.worksheets.length > WORKBOOK_LIMITS.sheets) throw RangeError("工作表数量超过上限");
+  if (excel.worksheets.length > WORKBOOK_LIMITS.sheets) throw RangeError(ui("工作表数量超过上限"));
   const sheets = [], styles = [], styleCache = new WeakMap(), stylesByContent = new Map();
   function styleFields(native) {
     let fields = styleCache.get(native);

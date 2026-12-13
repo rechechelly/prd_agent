@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import {
   CaptureUpdateAction, FONT_FAMILY, convertToExcalidrawElements, getCommonBounds,
   newElementWith, restoreElements, sceneCoordsToViewportCoords,
@@ -138,7 +139,7 @@ export function boardSearchAdapter(getApi, focus) {
     },
     reveal(hit, panel) { if (getApi()) return reveal(getApi(), hit, panel); },
     replace(hits, replacement) {
-      if (this.readOnly || !getApi()) throw Error("当前画布仅供预览");
+      if (this.readOnly || !getApi()) throw Error(ui("当前画布仅供预览"));
       replaceText(getApi(), hits, replacement);
     },
     focus,

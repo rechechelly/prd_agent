@@ -40,7 +40,7 @@ export async function savedWorkspace(t, browser, file) {
   });
   await Promise.race([once(server.stdout, "data"),
     once(server, "exit").then(([code]) => { throw Error("Workspace exited with code " + code); })]);
-  const page = await browser.newPage({baseURL: origin, viewport: {width: 1500, height: 950}});
+  const page = await browser.newPage({locale: "zh-CN", baseURL: origin, viewport: {width: 1500, height: 950}});
   t.after(() => page.close());
   page.setDefaultTimeout(5000);
   for (const [endpoint, body] of [["login", {username: "qa", password: "fixture-local"}],

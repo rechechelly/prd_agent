@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 export function createFillPreview() {
   const label = document.createElement("div");
   label.className = "tableFillValue";
@@ -6,7 +7,7 @@ export function createFillPreview() {
   document.body.append(label);
   return {
     show(value, cell, bounds) {
-      label.textContent = String(value ?? "") || "空白";
+      label.textContent = String(value ?? "") || ui("空白");
       label.hidden = false;
       const gap = 8, width = label.offsetWidth, height = label.offsetHeight;
       const left = Math.max(gap, bounds.left), right = Math.min(innerWidth - gap, bounds.right);

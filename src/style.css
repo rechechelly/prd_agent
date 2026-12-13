@@ -528,8 +528,7 @@ button.primary:hover,
 .agentReply li p {
   margin: 2px 0;
 }
-.agentReply code,
-#agentContextInfo code {
+.agentReply code {
   font:
     0.92em ui-monospace,
     monospace;
@@ -588,45 +587,6 @@ button.primary:hover,
   align-items: center;
   gap: 5px;
   min-width: 0;
-}
-#agentContextInfo {
-  flex: none;
-}
-#agentContextInfo summary {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  list-style: none;
-  font-size: 11px;
-  background: #efeff1;
-  border-radius: 12px;
-  padding: 4px 6px;
-  cursor: pointer;
-}
-#agentContextInfo summary::-webkit-details-marker {
-  display: none;
-}
-#agentContextInfo summary svg {
-  width: 12px;
-  height: 12px;
-}
-.contextHelp {
-  position: absolute;
-  bottom: 40px;
-  left: 4px;
-  right: 4px;
-  z-index: 4;
-  max-height: 38dvh;
-  overflow: auto;
-  border: 1px solid #dddbe2;
-  border-radius: 9px;
-  background: white;
-  padding: 12px;
-  font-size: 12px;
-  box-shadow: 0 4px 22px #241f341a;
-}
-.contextHelp p {
-  margin: 6px 0;
 }
 #askForm #agentModel {
   min-width: 0;
@@ -1264,3 +1224,9 @@ button.danger:hover {
 #shareEnabled::before { content: ""; display: block; width: 15px; height: 15px; background: white; border-radius: 50%; }
 #fields #shareEnabled:checked { background: var(--purple); }
 #shareEnabled:checked::before { transform: translateX(14px); }
+
+.brand { display:flex; align-items:center; gap:6px; color:#40366c; font-size:14px; letter-spacing:-.3px; }
+.treelabel .brand svg { width:22px; height:22px; }
+#layout.closed-dir .brand { display:none; }
+#languageSwitch::before { content:"文/A"; font-size:10px; letter-spacing:-1px; color:#6251b5; }
+:lang(en).sidefoot > button { padding-inline:6px; gap:7px; }

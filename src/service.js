@@ -1,3 +1,4 @@
+import { ui } from "./i18n.js";
 import { packWorkspace, rememberChat, rememberWorkspace, savedWorkspace, updateWorkspaceRecords } from "./workspace/save-records";
 import { mergeWorkspace } from "../shared/workspace-merge.mjs";
 import { $, dialog, esc, toast } from "./shared";
@@ -21,7 +22,7 @@ export async function api(path, body, options) {
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== "login") location.reload();
-    throw Object.assign(new Error(data?.error || "请求失败（HTTP " + res.status + "）"), {
+    throw Object.assign(new Error(ui(data?.error) || ui("请求失败（HTTP ") + res.status + "）"), {
       status: res.status,
       code: data?.code,
     });
@@ -34,7 +35,7 @@ export async function streamChat(body, controller, onProgress) {
   const touch = () => {
     clearTimeout(timer);
     timer = setTimeout(
-      () => controller.abort(Error("与工作台的进度连接已中断，请重新发送。")),
+      () => controller.abort(Error(ui("与工作台的进度连接已中断，请重新发送。"))),
       45000,
     );
   };
@@ -54,7 +55,7 @@ export async function streamChat(body, controller, onProgress) {
       !response.headers.get("content-type")?.includes("application/x-ndjson")
     ) {
       const data = await response.json();
-      if (!response.ok) throw Object.assign(Error(data.error || "请求失败"), { status: response.status, code: data.code });
+      if (!response.ok) throw Object.assign(Error(ui(data.error) || ui("请求失败")), { status: response.status, code: data.code });
       return data;
     }
     const reader = response.body.getReader(),
@@ -62,7 +63,7 @@ export async function streamChat(body, controller, onProgress) {
     let buffer = "";
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) throw Error("进度连接已关闭，未收到最终结果。");
+      if (done) throw Error(ui("进度连接已关闭，未收到最终结果。"));
       touch();
       buffer += decoder.decode(value, { stream: true });
       let end;
@@ -72,7 +73,7 @@ export async function streamChat(body, controller, onProgress) {
         if (!line) continue;
         const packet = JSON.parse(line);
         if (packet.type === "result") return packet.data;
-        if (packet.type === "error") throw Object.assign(Error(packet.data.error), {
+        if (packet.type === "error") throw Object.assign(Error(ui(packet.data.error)), {
           code: packet.data.code,
           selectionExpired: !!packet.data.selectionExpired,
           tokenUsage: packet.data.tokenUsage,
@@ -89,8 +90,8 @@ let dirty = false, saving = false;
 
 function renderSaveStatus(error) {
   const label = $("saved");
-  const text = conflict ? "存在保存冲突" : error ? "保存失败 · " + error.message :
-    saving ? "正在保存中" : dirty ? "未保存" : "已保存";
+  const text = conflict ? ui("存在保存冲突") : error ? ui("保存失败 · ") + error.message :
+    saving ? ui("正在保存中") : dirty ? ui("未保存") : ui("已保存");
   if (label.textContent !== text) label.textContent = text;
 }
 
@@ -108,14 +109,14 @@ function showConflict() {
   if (!conflict) return;
   const seen = conflict;
   const list = seen.locations.map(name => "<li>" + esc(name) + "</li>").join("");
-  dialog("处理保存冲突", "<ul class='saveConflictList'>" + list + "</ul>" +
-    '<p>选择所有冲突项要使用的版本。双方独立的修改会合并。</p><label>冲突项<select name="prefer"><option value="local">保留本页修改</option><option value="remote">使用线上修改</option></select></label>',
+  dialog(ui("处理保存冲突"), "<ul class='saveConflictList'>" + list + "</ul>" +
+    `<p>${ui("选择所有冲突项要使用的版本。双方独立的修改会合并。")}</p><label>${ui("冲突项")}<select name="prefer"><option value="local">${ui("保留本页修改")}</option><option value="remote">${ui("使用线上修改")}</option></select></label>`,
     ({ prefer }) => {
       exclusive(async () => {
         await synchronize(prefer, seen);
         await saveChanges();
       }).catch(error => toast(error.message));
-    }, "应用并保存");
+    }, ui("应用并保存"));
 }
 
 export async function boot(read, setModels, setOwner, onSync) {
@@ -267,7 +268,7 @@ export async function readFileDetail(id) {
       await synchronize();
       await saveChanges();
       result = await api("workspace/file?id=" + encodeURIComponent(id));
-      if (result.revision !== revision) throw Error("文件正在更新，请再打开一次");
+      if (result.revision !== revision) throw Error(ui("文件正在更新，请再打开一次"));
     }
     return result;
   });
@@ -279,7 +280,7 @@ export function forkChat(input, add) {
     await saveChanges();
     const fork = () => {
       if (input.index >= 0 && JSON.stringify(messageAt()) !== selected)
-        throw Error("这条消息已变更，请重新选择分支位置");
+        throw Error(ui("这条消息已变更，请重新选择分支位置"));
       return api("agent/fork", { ...input, revision });
     };
     let result;

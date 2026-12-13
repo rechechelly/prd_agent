@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>页面名需求文档 (PRD)</title>
+<title>Page requirements (PRD)</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
@@ -41,88 +41,45 @@
 </head>
 <body>
 <main class="doc">
-  <h1>页面名需求文档 (PRD)</h1>
-  <p class="meta">
-    <b>版本:</b> 1.0<br>
-    <b>日期:</b> {{文档日期}}<br>
-    <b>负责人:</b> 产品经理<br>
-    <b>原型:</b> <a href="../页面名.html">页面名</a>
-  </p>
-
-  <nav class="toc" aria-label="目录">
-    <strong>目录</strong>
+  <h1>{{Page}} requirements</h1>
+  <p class="meta">Version {{version}} · {{date}} · {{owner}} · <a href="../prototype.html">View prototype</a></p>
+  <nav class="toc" aria-label="Contents">
     <ol>
-      <li><a href="#overview">项目概述</a></li>
-      <li><a href="#flow">整体流程</a></li>
-      <li><a href="#pages">页面说明</a>
-        <ol>
-          <li><a href="#list">页面主区域</a></li>
-        </ol>
-      </li>
-      <li><a href="#states">状态与异常</a></li>
-      <li><a href="#scope">原型边界</a></li>
+      <li><a href="#overview">Overview</a></li>
+      <li><a href="#flow">Flow</a></li>
+      <li><a href="#pages">Page details</a><ul><li><a href="#list">Main list</a></li></ul></li>
+      <li><a href="#states">States and errors</a></li>
+      <li><a href="#scope">Prototype boundaries</a></li>
     </ol>
   </nav>
-
-  <h2 id="overview">1. 项目概述</h2>
-  <p>本页是……给……用，回答……。查询区、列表和确认弹窗使用同一批……记录。</p>
-  <p>原型中的……是示例，用来把界面和口径走通，不代表真实业务数据。</p>
-
-  <h2 id="flow">2. 整体流程</h2>
-  <p>使用本页的核心操作如下：</p>
-  <ol>
-    <li>……</li>
-    <li>……</li>
-    <li>……</li>
-  </ol>
-
-  <h2 id="pages">3. 页面说明</h2>
-
-  <h3 id="list">3.1 页面主区域</h3>
+  <h2 id="overview">1. Overview</h2>
+  <p>{{Audience, goal and change}}</p>
+  <h2 id="flow">2. Flow</h2>
+  <ol><li>{{Action and visible outcome}}</li></ol>
+  <h2 id="pages">3. Page details</h2>
+  <h3 id="list">3.1 Main list</h3>
   <figure>
-    <img src="assets/page-slug/01-list.png" alt="一句话描述图里有什么">
-    <figcaption>图 1　页面主区域。默认查询为全部，示例 5 条，最右列为「操作」</figcaption>
+    <img src="assets/page-slug/01-list.png" alt="{{List and active filters}}">
+    <figcaption>Figure 1. {{State and sample conditions}}</figcaption>
   </figure>
-  <p class="anno"><strong>标注:</strong> ……（原型与正式环境的差异、本页不提供的控件、示例数据边界）</p>
-  <p><strong>页面简述:</strong> ……</p>
-
-  <h4>3.1.1 查询区</h4>
+  <p class="anno"><strong>Note</strong> {{Differences from production}}</p>
+  <p>{{Purpose of this view}}</p>
+  <h4>3.1.1 Filters</h4>
   <ul>
-    <li><strong>需求描述:</strong> ……</li>
-    <li><strong>内容:</strong> ……</li>
-    <li><strong>选项:</strong> ……</li>
-    <li><strong>数据来源:</strong> ……</li>
+    <li><strong>Options</strong> {{Values and defaults}}</li>
+    <li><strong>Interaction</strong> {{Trigger and outcome}}</li>
   </ul>
-
-  <h4>3.1.2 列表字段</h4>
-  <ul>
-    <li><strong>需求描述:</strong> ……</li>
-    <li><strong>内容:</strong> 列从左到右如下。
-      <ul>
-        <li>字段名：类型。示例。边界规则。</li>
-      </ul>
-    </li>
-    <li><strong>交互:</strong> ……</li>
-    <li><strong>数据来源:</strong> ……</li>
-  </ul>
-
-  <h2 id="states">4. 状态与异常</h2>
-  <table>
-    <thead><tr><th>情况</th><th>页面表现</th></tr></thead>
-    <tbody>
-      <tr><td>……</td><td>……</td></tr>
-    </tbody>
+  <h4>3.1.2 Fields</h4>
+  <table><thead><tr><th>Field</th><th>Type</th><th>Definition and source</th><th>Example</th></tr></thead>
+    <tbody><tr><td>{{Label}}</td><td>{{Type}}</td><td>{{Rule}}</td><td>{{Value}}</td></tr></tbody>
   </table>
-
-  <h2 id="scope">5. 原型边界</h2>
-  <ul>
-    <li>示例数据……</li>
-    <li>刷新后恢复……</li>
-    <li>窄屏时……</li>
-    <li>本版不包含……</li>
-  </ul>
-
-  <p class="foot">文档截图来自默认条件下……。交互以 <a href="../页面名.html">页面名</a> 为准。</p>
+  <h2 id="states">4. States and errors</h2>
+  <table><thead><tr><th>Condition</th><th>Visible response</th></tr></thead>
+    <tbody><tr><td>{{Condition}}</td><td>{{Message and recovery}}</td></tr></tbody>
+  </table>
+  <h2 id="scope">5. Prototype boundaries</h2>
+  <p>{{Sample data, reset rules, small screens and exclusions}}</p>
+  <p class="foot">{{Capture conditions}} · <a href="../prototype.html">Open prototype</a></p>
 </main>
 </body>
 </html>

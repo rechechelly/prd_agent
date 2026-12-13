@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { Extension } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { selectedRect } from "@tiptap/pm/tables";
@@ -5,11 +6,11 @@ import { icon } from "../shared";
 import { installToolbarPopover, placeToolbarPopover } from "./toolbar-popover";
 
 const axes = [
-  { attr: "align", label: "水平对齐", options: [
-    ["left", "左对齐", "alignLeft"], ["center", "居中对齐", "alignCenter"], ["right", "右对齐", "alignRight"],
+  { attr: "align", label: ui("水平对齐"), options: [
+    ["left", ui("左对齐"), "alignLeft"], ["center", ui("居中对齐"), "alignCenter"], ["right", ui("右对齐"), "alignRight"],
   ] },
-  { attr: "cellVerticalAlign", label: "垂直对齐", options: [
-    ["top", "顶部对齐", "alignTop"], ["middle", "垂直居中", "alignMiddle"], ["bottom", "底部对齐", "alignBottom"],
+  { attr: "cellVerticalAlign", label: ui("垂直对齐"), options: [
+    ["top", ui("顶部对齐"), "alignTop"], ["middle", ui("垂直居中"), "alignMiddle"], ["bottom", ui("底部对齐"), "alignBottom"],
   ] },
 ];
 
@@ -31,7 +32,7 @@ export const CellAlignment = Extension.create({
 });
 
 export function installAlignmentMenu(bar, editor, button) {
-  const trigger = button("单元格对齐方式", "");
+  const trigger = button(ui("单元格对齐方式"), "");
   trigger.className = "cellAlignTrigger";
   trigger.setAttribute("aria-haspopup", "menu");
   const panel = document.createElement("div");

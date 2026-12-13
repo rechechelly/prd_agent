@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, after } from "node:test";
+import { onlineFileTypes } from "../shared/workspace-files.mjs";
+
+const directory = await mkdtemp(path.join(tmpdir(), "papersail-language-"));
+process.env.XUYE_DATA = directory;
+process.env.XUYE_PASSWORD = "local-test";
+const { db } = await import("../server/storage.mjs");
+after(async () => {
+  db.close();
+  await rm(directory, { recursive: true, force: true });
+});
+const { agentInstructions, agentInput, continuationInput } = await import("../server/agent/prompts.mjs");
+const { discoverSkills, skillRuntime } = await import("../server/skills.mjs");
+const { userInput } = await import("../server/agent/history.mjs");
+
+test("the default skills and task instructions use English across file types", () => {
+  const skills = skillRuntime(discoverSkills());
+  for (const name of ["prd-writing", "workbook-analysis"]) {
+    assert.doesNotMatch(skills.load(name), /\p{Script=Han}/u);
+  }
+  for (const [key, type] of Object.entries(onlineFileTypes)) {
+    const doc = { id: "id", title: "Trial", type, scene: [] };
+    const canvas = key === "canvas";
+    for (const scoped of [false, true]) {
+      const instructions = agentInstructions({ doc, canvas, scoped, skills: skills.instructions, hasPictures: true });
+      assert.match(instructions, /language of the latest user request/);
+      assert.doesNotMatch(instructions + continuationInput(false, scoped)[0].text, /\p{Script=Han}/u);
+    }
+    const [input] = agentInput({doc, docs: [doc], canvas, html: "", images: [], req: {question: "Read"},
+      references: {list: [{type, id: doc.id}], pictures: []}});
+    assert.ok(input.text.includes(JSON.stringify({ type: key, id: doc.id })));
+    assert.doesNotMatch(input.text, /\p{Script=Han}/u);
+  }
+});
+
+test("history restores questions and sheet selections from both prompt formats", () => {
+  const question = "帮我算一下\n收入";
+  const ref = {kind:"sheet_range", id:"file", title:"报表", sheet:"id", sheet_name:"汇总", ranges:["A2:B3"], content_version:"v"};
+  const doc = {id:"id", type:"文档", title:"需求"};
+  const [input] = agentInput({ doc, docs:[doc], html:"<p>原文</p>", images:[], req:{question},
+    references:{list:[ref], pictures:[]} });
+  assert.match(input.text, /<p>原文<\/p>/);
+  const expected = {q:question, refsUsed:[{kind:ref.kind, id:ref.id, title:ref.title, sheet:ref.sheet,
+    sheetName:ref.sheet_name, ranges:ref.ranges, version:ref.content_version}]};
+  assert.deepEqual(userInput(input.text), expected);
+  assert.deepEqual(userInput("旧版\n引用：" + JSON.stringify([ref]) + "\n用户：" + question), expected);
+});

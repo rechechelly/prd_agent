@@ -1,6 +1,7 @@
+import { ui } from "../i18n.js";
 import { $ } from "../shared";
 
-export function reviewCard({ label, keep, undo, compare, compareLabel = "定位" } = {}) {
+export function reviewCard({ label, keep, undo, compare, compareLabel = ui("定位") } = {}) {
   const card = $("agentReview");
   card.hidden = !label;
   card.querySelector("span").textContent = label || "";

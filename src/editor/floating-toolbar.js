@@ -1,8 +1,9 @@
+import { ui } from "../i18n.js";
 import { updateTableMenuAnchor } from "./toolbar-popover";
 
 export const textMarks = [
-  ["bold", "加粗", "B"], ["italic", "斜体", "I"],
-  ["strike", "删除线", "S"], ["underline", "下划线", "U"],
+  ["bold", ui("加粗"), "B"], ["italic", ui("斜体"), "I"],
+  ["strike", ui("删除线"), "S"], ["underline", ui("下划线"), "U"],
 ];
 
 export function toolbarButton(name, text, click) {

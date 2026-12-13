@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { control } from "./toolbar";
 
 export function sheetTabs(host, actions, readOnly) {
@@ -20,7 +21,7 @@ export function sheetTabs(host, actions, readOnly) {
       if (readOnly) continue;
       tab.ondblclick = () => {
         const input = document.createElement("input");
-        input.setAttribute("aria-label", "工作表名称");
+        input.setAttribute("aria-label", ui("工作表名称"));
         input.value = sheet.name;
         tab.replaceWith(input);
         group.draggable = false;
@@ -44,9 +45,9 @@ export function sheetTabs(host, actions, readOnly) {
       };
       const remove = control(
         group,
-        "删除工作表「" + sheet.name + "」",
+        ui("删除工作表「") + sheet.name + "」",
         () => {
-          if (window.confirm("删除工作表「" + sheet.name + "」？")) actions.remove(sheet.id);
+          if (window.confirm(ui("删除工作表「") + sheet.name + "」？")) actions.remove(sheet.id);
         },
         "trash",
       );

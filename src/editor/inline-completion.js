@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import { CellSelection, cellAround, selectedRect } from "@tiptap/pm/tables";
@@ -13,7 +14,7 @@ import { completionImages } from "./completion-images";
 import { showCompletionIndicator } from "./completion-indicator";
 import { previewCellEdits, previewTables } from "./completion-tables";
 
-const contextLeaf = node => node.type.name === "image" ? "［图片］" : "\n";
+const contextLeaf = node => node.type.name === "image" ? "[Image]" : "\n";
 
 // Tab's browser default can't be replayed after waiting for the second key.
 function normalTab(view, event) {
@@ -44,8 +45,8 @@ function completionPoint(selection) {
 function distantMaterial(doc, cursor) {
   let distance = Infinity, contextSample = "";
   doc.descendants((node, pos) => {
-    const sample = node.isText ? node.text.trim() : node.type.name === "image" ? (node.attrs.alt || "［图片］") :
-      node.type.spec.tableRole === "table" ? "［表格］" : node.isLeaf && node.isBlock ? "［内容块］" : "";
+    const sample = node.isText ? node.text.trim() : node.type.name === "image" ? (node.attrs.alt || "[Image]") :
+      node.type.spec.tableRole === "table" ? "[Table]" : node.isLeaf && node.isBlock ? "[Block]" : "";
     if (!sample) return;
     const gap = Math.max(0, pos - cursor, cursor - pos - node.nodeSize);
     if (gap < distance) {
@@ -131,7 +132,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       context.contextSample = distantMaterial(base, from);
       if (!context.contextSample) {
         reset();
-        if (manual) toast("输入内容后可获取补全建议");
+        if (manual) toast(ui("输入内容后可获取补全建议"));
         return;
       }
     }
@@ -140,7 +141,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       view.state.doc === base && selection.eq(view.state.selection);
     const hideIndicator = showCompletionIndicator(view, from, token.signal);
     try {
-      status("正在补全…");
+      status(ui("正在补全…"));
       if (online && !code && !cellContext) context.images = await completionImages(view, from, tableSpans, token.signal);
       if (!current()) return;
       const {changes, cellEdits = [], tables:operations, source, reason} = await requestCompletion(context, file, token.signal);
@@ -175,7 +176,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       if (operations?.length)
         previewTables({fileId, base, cursor:from, spans:tableSpans, operations, edits, decorations});
       if (!edits.length) {
-        status(manual ? "暂无可采纳的补全" : "");
+        status(manual ? ui("暂无可采纳的补全") : "");
         return;
       }
       // Resolve once before showing the preview, so Tab cannot accept an overlapping batch.
@@ -188,10 +189,10 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
       candidate = { suggestion: operations?.length ? {operations,changes} : changes, tr, current };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
-      status((source === "local" ? "本地 · " : "") + (edits.length > 1 ? "Tab 采纳 " + edits.length + " 处" : "Tab 采纳"), reason);
+      status((source === "local" ? ui("本地 · ") : "") + (edits.length > 1 ? ui("Tab 采纳 ") + edits.length + ui(" 处") : ui("Tab 采纳")), reason);
     } catch (e) {
       if (current()) {
-        status("补全失败", e.message);
+        status(ui("补全失败"), e.message);
         if (manual) toast(e.message);
       }
     } finally {

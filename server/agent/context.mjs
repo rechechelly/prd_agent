@@ -19,9 +19,9 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       if (ref.historyOnly || !scope) continue;
       const fragment = scope.fragment.slice(0, 4000);
       const truncated = fragment.length < scope.fragment.length;
-      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "表格选区。fragment 中 cell 为坐标，header 为列名。操作中的 table 和请求的 base_version 分别取本引用的 table 和 content_version。" : "UTF-16，原始源码，左闭右开",
+      list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "Table selection. In fragment, cell is the address and header is its column name. Use this table for each operation and content_version as base_version." : "UTF-16 source offsets, start inclusive, end exclusive",
         ...(scope.cells && {table:scope.table, content_version:scope.contentVersion}),
-        ...(scope.canAppend && { append_blocks: "新开段落或独立列表用 append:true、format:markdown、content" }),
+        ...(scope.canAppend && { append_blocks: "For new paragraphs or lists use append:true, format:markdown and content" }),
         ...(scope.imageIds?.length && {image_ids: scope.imageIds}),
         ...(scope.wholeBlocks && { whole_blocks:true }),
         text: ref.text.slice(0, 2000), fragment, truncated,
@@ -83,7 +83,7 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       continue;
     } else {
       if (typeof ref.text !== "string") fault("选区引用缺少正文");
-      title = String(ref.title || "选区");
+      title = String(ref.title || "Selection");
       content = ref.text.slice(0, 12000);
       list.push({ title, content });
       continue;

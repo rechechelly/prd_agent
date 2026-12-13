@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { fillExtent } from "../../shared/table-fill.mjs";
 import { documentFillEnd, fillDocumentCells, fillSource, previewDocumentFill } from "./table-fill";
 import { createFillPreview } from "./fill-preview";
@@ -7,7 +8,7 @@ export function installTableFillHandle(editor) {
   handle.type = "button";
   handle.tabIndex = -1;
   handle.className = "tableFillHandle docFillHandle";
-  handle.title = handle.ariaLabel = "拖动填充，或双击按左列向下填充";
+  handle.title = handle.ariaLabel = ui("拖动填充，或双击按左列向下填充");
   handle.textContent = "+";
   preview.className = "tableFillRange docFillPreview";
   preview.ariaHidden = "true";

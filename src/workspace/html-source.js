@@ -1,15 +1,16 @@
+import { locale, ui } from "../i18n.js";
 import { diffArrays } from "diff";
 import { esc } from "../shared";
 
 export const emptyHtml = (title) => `<!doctype html>
-<html lang="zh-CN">
+<html lang="${locale}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
 </head>
 <body>
-  <p>请编辑你的 HTML 文档</p>
+  <p>${ui("请编辑你的 HTML 文档")}</p>
 </body>
 </html>
 `;

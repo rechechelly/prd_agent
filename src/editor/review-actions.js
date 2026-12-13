@@ -1,12 +1,13 @@
+import { ui } from "../i18n.js";
 export function reviewButtons(decide, conflict = false) {
   const bar = document.createElement("span");
   bar.className = "inline-edit-actions";
-  if (conflict) bar.append("修改冲突 ");
+  if (conflict) bar.append(ui("修改冲突 "));
   for (const [label, keep] of [["Undo", false], ["Keep", true]]) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = conflict ? (keep ? "采用建议" : "保留当前") : label;
-    button.title = (keep ? "采用" : "放弃") + "此处修改";
+    button.textContent = conflict ? (keep ? ui("采用建议") : ui("保留当前")) : label;
+    button.title = (keep ? ui("采用") : ui("放弃")) + ui("此处修改");
     button.onclick = e => { e.stopPropagation(); e.preventDefault(); decide(keep); };
     bar.append(button);
   }

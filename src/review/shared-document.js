@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { buildTableGrid } from "../../shared/table-grid.mjs";
 import { floatingToolbar, placeTableToolbar } from "../editor/floating-toolbar";
 import { downloadCellRange } from "../editor/table-csv";
@@ -47,7 +48,7 @@ export function bindSharedDocument(frame, title, openImage, notice, openPrototyp
   const style = doc.createElement("style");
   style.textContent = 'img[src^="data:image/" i]{cursor:zoom-in}[data-xuye-selected]{outline:2px solid #7795eb!important;outline-offset:-2px;box-shadow:inset 0 0 0 9999px #5279ed21}';
   doc.head.append(style);
-  const bar = floatingToolbar("单元格工具");
+  const bar = floatingToolbar(ui("单元格工具"));
   bar.classList.add("sharedCellTools");
   frame.after(bar);
   let table, grid, anchor, rect, drag, selection = new Set();
@@ -100,10 +101,10 @@ export function bindSharedDocument(frame, title, openImage, notice, openPrototyp
     b.onclick = action;
     bar.append(b);
   }
-  button("选中全部单元格", icon("table"), () => select({top:0, bottom:grid.height, left:0, right:grid.width}));
-  button("选中整行", "整行", () => select({...rect, left:0, right:grid.width}));
-  button("选中整列", "整列", () => select({...rect, top:0, bottom:grid.height}));
-  button("下载所选单元格为 CSV", icon("download"), () =>
+  button(ui("选中全部单元格"), icon("table"), () => select({top:0, bottom:grid.height, left:0, right:grid.width}));
+  button(ui("选中整行"), ui("整行"), () => select({...rect, left:0, right:grid.width}));
+  button(ui("选中整列"), ui("整列"), () => select({...rect, top:0, bottom:grid.height}));
+  button(ui("下载所选单元格为 CSV"), icon("download"), () =>
     downloadCellRange(rect, title, (row, col) => {
       const cell = grid.byNode.get(grid.matrix[row][col]);
       return cell?.row === row && cell.column === col ? cellText(cell.node) : "";

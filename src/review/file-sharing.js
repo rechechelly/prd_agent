@@ -1,9 +1,10 @@
+import { ui } from "../i18n.js";
 import { $, dialog, toast } from "../shared";
 import { api, flush, online } from "../service";
 import { mountBoard, unmountBoard } from "../workspace/board";
 
 export async function shareFile(doc) {
-  if (!online) return toast("请在登录版工作台分享文件");
+  if (!online) return toast(ui("请在登录版工作台分享文件"));
   const ref = doc.origin || { doc: doc.id, file: "document" };
   const title = doc.title;
   const button = $("share");
@@ -11,13 +12,13 @@ export async function shareFile(doc) {
   try {
     await flush();
     let state = await api("share", { ...ref, lookup: true });
-    dialog("分享「" + title + "」",
-      '<label class="shareSetting"><span>开启链接分享</span><input type="checkbox" role="switch" id="shareEnabled"></label><input aria-label="分享链接" id="fileShareUrl" readonly>',
+    dialog(ui("分享「") + title + "」",
+      `<label class="shareSetting"><span>${ui("开启链接分享")}</span><input type="checkbox" role="switch" id="shareEnabled"></label><input aria-label="${ui("分享链接")}" id="fileShareUrl" readonly>`,
       () => {
-        navigator.clipboard.writeText(state.url).then(() => toast("链接已复制"))
-          .catch(() => { $("fileShareUrl").select(); toast("请复制选中的链接"); });
+        navigator.clipboard.writeText(state.url).then(() => toast(ui("链接已复制")))
+          .catch(() => { $("fileShareUrl").select(); toast(ui("请复制选中的链接")); });
         return false;
-      }, "复制链接");
+      }, ui("复制链接"));
     const toggle = $("shareEnabled"), link = $("fileShareUrl");
     const refresh = () => {
       toggle.checked = state.enabled;
@@ -25,7 +26,7 @@ export async function shareFile(doc) {
       link.value = state.url || "";
     };
     refresh();
-    $("cancel").textContent = "关闭";
+    $("cancel").textContent = ui("关闭");
     toggle.onchange = async () => {
       toggle.disabled = true;
       try { state = await api("share", { ...ref, enabled: toggle.checked }); }
@@ -64,7 +65,7 @@ export async function publicBoard() {
         if (response.status === 404) {
           stream.close();
           unmountBoard();
-          title.textContent = document.title = "分享链接不可用";
+          title.textContent = document.title = ui("分享链接不可用");
         }
         return;
       }
@@ -75,7 +76,7 @@ export async function publicBoard() {
       title.textContent = document.title = file.title;
       mountBoard(file, mount, null, file.scene);
     } catch {
-      title.textContent = "暂时无法读取画布";
+      title.textContent = ui("暂时无法读取画布");
     }
   }
   stream.onopen = stream.onmessage = stream.onerror = refresh;

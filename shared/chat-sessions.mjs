@@ -12,5 +12,5 @@ export function relatedFiles(session) {
   }
   return [...ids];
 }
-export const sessionName = s => s.name || s.messages?.[0]?.q || s.pausedQuestion || s.failedAttempts?.[0]?.q || "新会话";
+export const sessionName = (s, fallback = "新会话") => s.name || s.messages?.[0]?.q || s.pausedQuestion || s.failedAttempts?.[0]?.q || fallback;
 export const targetsFile = (message, session, file) => (message.fileId || session.sourceId) === file.id;

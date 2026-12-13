@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { toolDescriptions, toolGroups } from "../../shared/agent-catalog.mjs";
 import { $, confirmDelete, toast } from "../shared";
 import { api, online } from "../service";
@@ -16,7 +17,7 @@ async function openAgentSettings() {
     $("importSkill").hidden = !online;
     $("skillStatus").textContent = online
       ? (catalog.warnings || []).join("；")
-      : "离线预览展示工作台内置工具。登录在线工作台可查看 Pi 系统工具和已安装的技能。";
+      : ui("离线预览展示工作台内置工具。登录在线工作台可查看 Pi 系统工具和已安装的技能。");
     $("importSkill").onclick = () => $("skillFolder").click();
     $("skillFolder").onchange = async (event) => {
       const files = Array.from(event.target.files).filter(
@@ -41,7 +42,7 @@ async function openAgentSettings() {
         }
         await api("skills/import", { name, files: payload });
         await openAgentSettings();
-        toast("已安装技能 " + name);
+        toast(ui("已安装技能 ") + name);
       } catch (error) {
         $("skillStatus").textContent = error.message;
       }
@@ -60,7 +61,8 @@ async function openAgentSettings() {
         if (item.group && item.group !== lastGroup) {
           const label = document.createElement("dt");
           label.className = "toolGroup";
-          label.textContent = lastGroup = item.group;
+          lastGroup = item.group;
+          label.textContent = ui(item.group);
           list.append(label);
         }
         const name = document.createElement("dt"),
@@ -76,16 +78,16 @@ async function openAgentSettings() {
           download.href =
             "./api/skills/export?name=" + encodeURIComponent(item.name);
           download.download = item.name + ".zip";
-          download.textContent = "导出";
+          download.textContent = ui("导出");
           const remove = document.createElement("button");
           remove.type = "button";
-          remove.textContent = "删除";
-          remove.setAttribute("aria-label", "删除技能 " + item.name);
-          remove.onclick = () => confirmDelete("删除技能「" + item.name + "」？之后可以重新导入。", async () => {
+          remove.textContent = ui("删除");
+          remove.setAttribute("aria-label", ui("删除技能 ") + item.name);
+          remove.onclick = () => confirmDelete(ui("删除技能「") + item.name + ui("」？之后可以重新导入。"), async () => {
             try {
               await api("skills/delete", { name: item.name });
               await openAgentSettings();
-              toast("已删除技能 " + item.name);
+              toast(ui("已删除技能 ") + item.name);
             } catch (error) {
               $("skillStatus").textContent = error.message;
             }

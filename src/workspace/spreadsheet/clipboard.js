@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { address, ROWS, COLS } from "./geometry";
 import { paintCell } from "./cell-format";
 import { translateFormula, cellFromText } from "../../../shared/workbook.mjs";
@@ -126,7 +127,7 @@ function pasteCell(cell, row, column, mode, sourceRow, sourceColumn) {
   const style = mode === "all" && cell.style ? { style: cell.style } : {};
   if (!cell.formula) return { value: cell.value ?? null, ...style };
   if (mode === "values") {
-    if (!Object.hasOwn(cell, "result")) throw Error("剪贴板仅包含公式文本，无法取得复制时的计算结果");
+    if (!Object.hasOwn(cell, "result")) throw Error(ui("剪贴板仅包含公式文本，无法取得复制时的计算结果"));
     return { value: cell.result };
   }
   const formula =
@@ -181,7 +182,7 @@ export function pasteSelection(paste, sheet, geo, areas, set, select) {
   if (!height || !width) return;
   const selected = areas;
   if (selected.length > 1) {
-    if (height !== 1 || width !== 1) throw Error("粘贴多行或多列时请选择一个连续区域");
+    if (height !== 1 || width !== 1) throw Error(ui("粘贴多行或多列时请选择一个连续区域"));
     const changes = selectedChanges(geo, selected, (r, c) => ({
       value: null,
       ...paste.at(matrix[0][0] || {}, r, c, 0, 0),
@@ -201,7 +202,7 @@ export function pasteSelection(paste, sheet, geo, areas, set, select) {
       const actual = physical(index);
       if (!hidden.has(actual)) out.push(actual);
     }
-    if (out.length !== count) throw Error("粘贴内容超出工作表可见范围");
+    if (out.length !== count) throw Error(ui("粘贴内容超出工作表可见范围"));
     return out;
   }
   const rows = destinations(
@@ -238,7 +239,7 @@ export async function copyToSystem(data) {
 export async function pasteFromSystem(fallback, mode) {
   if (!navigator.clipboard?.read) {
     if (fallback) return readClipboard(fallback, mode);
-    if (!navigator.clipboard?.readText) throw Error("请用 Ctrl/Cmd + V 粘贴剪贴板内容");
+    if (!navigator.clipboard?.readText) throw Error(ui("请用 Ctrl/Cmd + V 粘贴剪贴板内容"));
     const data = new DataTransfer();
     data.setData("text/plain", await navigator.clipboard.readText());
     return readClipboard(data, mode);

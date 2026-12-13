@@ -1,3 +1,4 @@
+import { ui } from "../../i18n.js";
 import { textMarks } from "../../editor/floating-toolbar";
 import { installColorPicker } from "../../editor/color-picker";
 import { optionPicker } from "./option-picker";
@@ -17,7 +18,7 @@ export function control(parent, label, fn, symbol, text = label) {
 
 export function syncMergeButton(button, target) {
   const merged = target?.merged === true;
-  const label = merged ? "取消合并" : "合并单元格";
+  const label = merged ? ui("取消合并") : ui("合并单元格");
   button.textContent = button.title = button.ariaLabel = label;
   button.setAttribute("aria-pressed", String(merged));
   button.disabled = !target;
@@ -57,24 +58,24 @@ export function makeToolbar(el, actions, readOnly) {
   const refresh = [];
   let merge;
   if (!readOnly) {
-    const text = group(el, "字体设置", "ss-group ss-stack"),
+    const text = group(el, ui("字体设置"), "ss-group ss-stack"),
       face = row(text),
       marks = row(text);
     const font = optionPicker(
       face,
-      "字体",
-      fonts.map((f) => [f, f]),
+      ui("字体"),
+      fonts.map((f) => [f, ui(f)]),
       (fontFamily) => actions.style({ fontFamily }),
     );
     const size = optionPicker(
       face,
-      "字号",
+      ui("字号"),
       sizes.map((s) => [String(s), String(s)]),
       (value) => actions.style({ fontSize: Number(value) }),
     );
     for (const [sign, label] of [
-      [1, "增大字号"],
-      [-1, "减小字号"],
+      [1, ui("增大字号")],
+      [-1, ui("减小字号")],
     ])
       control(
         face,
@@ -94,19 +95,19 @@ export function makeToolbar(el, actions, readOnly) {
     }
     optionPicker(
       marks,
-      "边框",
+      ui("边框"),
       [
-        ["all", "所有框线"],
-        ["outer", "外侧框线"],
-        ["bottom", "下框线"],
-        ["none", "无框线"],
+        ["all", ui("所有框线")],
+        ["outer", ui("外侧框线")],
+        ["bottom", ui("下框线")],
+        ["none", ui("无框线")],
       ],
       actions.border,
       {command: true},
     );
     refresh.push(sheetColors(marks, actions.style));
-    control(marks, "清除格式", () => actions.style(null), "erase");
-    const alignment = group(el, "对齐方式", "ss-group ss-stack"),
+    control(marks, ui("清除格式"), () => actions.style(null), "erase");
+    const alignment = group(el, ui("对齐方式"), "ss-group ss-stack"),
       vertical = row(alignment),
       horizontal = row(alignment);
     for (const [parent, key, values] of [
@@ -114,19 +115,19 @@ export function makeToolbar(el, actions, readOnly) {
         vertical,
         "vertical",
         [
-          ["top", "顶端对齐", "alignTop"],
-          ["middle", "垂直居中", "alignMiddle"],
-          ["bottom", "底端对齐", "alignBottom"],
+          ["top", ui("顶端对齐"), "alignTop"],
+          ["middle", ui("垂直居中"), "alignMiddle"],
+          ["bottom", ui("底端对齐"), "alignBottom"],
         ],
       ],
       [
         horizontal,
         "align",
         [
-          ["left", "左对齐", "alignLeft"],
-          ["center", "居中", "alignCenter"],
-          ["right", "右对齐", "alignRight"],
-          ["justify", "两端对齐", "alignMixed"],
+          ["left", ui("左对齐"), "alignLeft"],
+          ["center", ui("居中"), "alignCenter"],
+          ["right", ui("右对齐"), "alignRight"],
+          ["justify", ui("两端对齐"), "alignMixed"],
         ],
       ],
     ])
@@ -136,14 +137,14 @@ export function makeToolbar(el, actions, readOnly) {
           b.setAttribute("aria-pressed", (style[key] || (key === "vertical" ? "middle" : "")) === value),
         );
       }
-    control(vertical, "减少缩进", () => actions.adjustStyle("indent", -1), "outdent");
-    control(vertical, "增加缩进", () => actions.adjustStyle("indent", 1), "indent");
-    const wrap = control(horizontal, "自动换行", () => actions.toggle("wrap"), "wrap");
+    control(vertical, ui("减少缩进"), () => actions.adjustStyle("indent", -1), "outdent");
+    control(vertical, ui("增加缩进"), () => actions.adjustStyle("indent", 1), "indent");
+    const wrap = control(horizontal, ui("自动换行"), () => actions.toggle("wrap"), "wrap");
     refresh.push((style) => wrap.setAttribute("aria-pressed", !!style.wrap));
-    merge = control(horizontal, "合并单元格", actions.merge);
+    merge = control(horizontal, ui("合并单元格"), actions.merge);
     merge.className = "ss-merge";
   }
-  const data = group(el, "数据工具", "ss-group ss-data-tools");
+  const data = group(el, ui("数据工具"), "ss-group ss-data-tools");
   function command(title, glyph, items, fn) {
     const { trigger } = optionPicker(data, title, items, fn, {command: true});
     trigger.classList.add("ss-ribbon-command");
@@ -157,21 +158,21 @@ export function makeToolbar(el, actions, readOnly) {
     b.append(caption);
     return b;
   }
-  if (!readOnly) button("单元格格式", "table", actions.format);
-  const filter = button("筛选", "filter", actions.filter);
+  if (!readOnly) button(ui("单元格格式"), "table", actions.format);
+  const filter = button(ui("筛选"), "filter", actions.filter);
   if (!readOnly)
     command(
-      "冻结",
+      ui("冻结"),
       "freeze",
       [
-        ["row", "冻结首行"],
-        ["column", "冻结首列"],
-        ["cell", "冻结当前格上方和左侧"],
-        ["none", "取消冻结"],
+        ["row", ui("冻结首行")],
+        ["column", ui("冻结首列")],
+        ["cell", ui("冻结当前格上方和左侧")],
+        ["none", ui("取消冻结")],
       ],
       actions.freeze,
     );
-  if (!readOnly) button("删除重复项", "dedup", actions.deduplicate);
+  if (!readOnly) button(ui("删除重复项"), "dedup", actions.deduplicate);
   return (style, filtered, target) => {
     for (const sync of refresh) sync(style);
     filter.setAttribute("aria-pressed", String(filtered));

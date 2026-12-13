@@ -412,11 +412,11 @@
 .ss-stack { align-items:flex-start; }
 .ss-ribbon-row, .ss-ribbon-command { display:flex; align-items:center; }
 .ss-ribbon-row { gap:2px; }
-.ss-ribbon-row .ss-choice-trigger[aria-label="字体"], .ss-ribbon-row .ss-choice-trigger[aria-label="字号"] {
+.ss-ribbon-row .ss-choice-trigger:is([aria-label="字体"],[aria-label="Font"]), .ss-ribbon-row .ss-choice-trigger:is([aria-label="字号"],[aria-label="Size"]) {
   border:1px solid var(--ss-edge); padding:2px 4px; height:23px;
 }
-.ss-ribbon-row .ss-choice-trigger[aria-label="字体"] { width:7.5em; }
-.ss-ribbon-row .ss-choice-trigger[aria-label="字号"] { width:4em; }
+.ss-ribbon-row .ss-choice-trigger:is([aria-label="字体"],[aria-label="Font"]) { width:7.5em; }
+.ss-ribbon-row .ss-choice-trigger:is([aria-label="字号"],[aria-label="Size"]) { width:4em; }
 .ss-toolbar { font-size:12px; gap:8px; }
 .ss-toolbar .ss-ribbon-command { gap:4px; justify-content:center; min-width:39px; min-height:48px; cursor:pointer; }
 .ss-toolbar .ss-choice-trigger.ss-ribbon-command { display:grid; grid-template-columns:auto auto; align-content:center; }

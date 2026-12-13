@@ -91,7 +91,7 @@ const html = fs
       notices.replace(/<\/script/gi, "<\\/script") +
       "</script></body></html>",
   );
-fs.writeFileSync("叙页产品需求工作台.html", html);
+fs.writeFileSync("PaperSail.html", html);
 
 // Keep the downloadable single file, but let online navigation reuse compressed assets.
 const out = ".web";

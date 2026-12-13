@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import "./find-replace.css";
 
 export function searchShortcut(event) {
@@ -15,22 +16,22 @@ export function fileSearch(anchor, adapter) {
   const panel = document.createElement("section");
   panel.className = "file-search";
   panel.setAttribute("role", "search");
-  panel.setAttribute("aria-label", "文件查找与替换");
+  panel.setAttribute("aria-label", ui("文件查找与替换"));
   panel.hidden = true;
   panel.innerHTML = `
     <div class="file-search-head">
-      <div role="tablist" aria-label="操作">
-        <button type="button" role="tab" data-mode="find">查找</button>
-        <button type="button" role="tab" data-mode="replace">替换</button>
+      <div role="tablist" aria-label="${ui("操作")}">
+        <button type="button" role="tab" data-mode="find">${ui("查找")}</button>
+        <button type="button" role="tab" data-mode="replace">${ui("替换")}</button>
       </div>
-      <button type="button" class="file-search-close" aria-label="关闭查找与替换" title="关闭（Esc）">×</button>
+      <button type="button" class="file-search-close" aria-label="${ui("关闭查找与替换")}" title="${ui("关闭（Esc）")}">×</button>
     </div>
     <div class="file-search-body" role="tabpanel">
-      <label>查找<span class="file-search-field"><input type="search" aria-label="查找内容" placeholder="输入查找内容" autocomplete="off" spellcheck="false"><output aria-label="当前匹配与总数" aria-live="polite"></output></span></label>
-      <label class="file-search-replacement">替换为<input aria-label="替换为" placeholder="输入替换内容" autocomplete="off" spellcheck="false"></label>
+      <label>${ui("查找")}<span class="file-search-field"><input type="search" aria-label="${ui("查找内容")}" placeholder="${ui("输入查找内容")}" autocomplete="off" spellcheck="false"><output aria-label="${ui("当前匹配与总数")}" aria-live="polite"></output></span></label>
+      <label class="file-search-replacement">${ui("替换为")}<input aria-label="${ui("替换为")}" placeholder="${ui("输入替换内容")}" autocomplete="off" spellcheck="false"></label>
       <div class="file-search-actions">
-        <button type="button" data-action="all">全部替换</button><button type="button" data-action="one">替换</button>
-        <button type="button" data-action="previous">上一处</button><button type="button" data-action="next">下一处</button>
+        <button type="button" data-action="all">${ui("全部替换")}</button><button type="button" data-action="one">${ui("替换")}</button>
+        <button type="button" data-action="previous">${ui("上一处")}</button><button type="button" data-action="next">${ui("下一处")}</button>
       </div>
       <div class="file-search-feedback" role="status" hidden></div>
     </div>`;
@@ -108,7 +109,7 @@ export function fileSearch(anchor, adapter) {
       adapter.replace(chosen, replacement.value);
       scan();
       if (!every && hits.length) index = (replacedIndex + occurrences(replacement.value, pattern()).length) % hits.length;
-      message(every || !hits.length ? "已替换 " + chosen.length + " 处" : "");
+      message(every || !hits.length ? ui("已替换 ") + chosen.length + ui(" 处") : "");
       show(true);
     } catch (error) { message(error.message); }
     finally { replacing = false; }

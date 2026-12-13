@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { api, flush, online } from "../service";
 import { toast } from "../shared";
 
@@ -36,7 +37,7 @@ export function directoryView(initial, redraw) {
       } catch (error) {
         if (pending.get(id) === value) {
           pending.delete(id);
-          toast("目录状态保存失败：" + error.message);
+          toast(ui("目录状态保存失败：") + error.message);
           redraw();
           return;
         }
@@ -53,7 +54,7 @@ export function directoryView(initial, redraw) {
       if (saved.size === next.size && [...next].every(([id, value]) => saved.get(id) === value)) return;
       saved = next;
       redraw();
-    } catch (error) { toast("目录状态同步失败：" + error.message); }
+    } catch (error) { toast(ui("目录状态同步失败：") + error.message); }
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(); });
   return {
@@ -71,7 +72,7 @@ export function directoryView(initial, redraw) {
         next.set(id, value);
         saved = next;
         try { localStorage.setItem(localKey, JSON.stringify(Object.fromEntries(next))); }
-        catch { toast("当前浏览器无法保存目录状态"); }
+        catch { toast(ui("当前浏览器无法保存目录状态")); }
       }
     },
   };

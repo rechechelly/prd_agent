@@ -233,11 +233,11 @@ export async function runAgent(
       parameters: obj({ focus: opt(str()) }),
       async execute({ focus }) {
         if (rounds.size - lastCompactRound < 2)
-          return toolReply("刚检查过压缩，请先继续当前任务。", true);
+          return toolReply("Compaction checked recently. Continue the task.", true);
         lastCompactRound = rounds.size;
         compactRequest =
-          focus || "保留用户要求、已完成操作、目标文件 ID 和剩余工作";
-        return toolReply("已请求检查可压缩历史，将在下一次推理前处理。");
+          focus || "Retain requirements, completed actions, target IDs and remaining work";
+        return toolReply("Compaction requested before the next inference.");
       },
     });
     const workbookReferenced = references.list.some(ref => ref.type === "表格");
@@ -247,9 +247,9 @@ export async function runAgent(
     if (named && !catalog.skills.has(named)) fault("未安装技能：" + named);
     const analysisSkill = catalog.skills.get("workbook-analysis");
     const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced || doc.type === "文档" && /<table\b/i.test(currentHtml)) &&
-      /统计|汇总|计算|绩效|报价|比价|年表|公式|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
+      /统计|汇总|计算|绩效|报价|比价|年表|公式|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|calculate|summari[sz]e|formula|totals?|revenue|commission|performance|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
     const onlineAnalysis = isWorkbookAnalysis && !req.externalApi && !Object.keys(files).length &&
-      (!named || named === "workbook-analysis") && !/脚本|技能|命令行|附件|python|bash|shell|node\b/i.test(req.question);
+      (!named || named === "workbook-analysis") && !/脚本|技能|命令行|附件|attachment|script|skill|python|bash|shell|node\b/i.test(req.question);
     const taskTools = createAgentTools({
       onlineAnalysis,
       workspace,
@@ -271,14 +271,14 @@ export async function runAgent(
     let compactions = 0,
       correctionCount = 0;
     const explicitCreation =
-      /(?:新建|创建|生成|做一?个|写一?份).{0,35}(?:html|prd|文档|交互原型|画布|文件夹)/i.test(
+      /(?:新建|创建|生成|做一?个|写一?份).{0,35}(?:html|prd|文档|交互原型|画布|文件夹)|\b(?:create|generate|build|make|write)\b.{0,35}\b(?:html|prd|document|workbook|prototype|canvas|folder)\b/i.test(
         req.question || "",
       ) &&
-      !/(?:如何|怎么|能否|是否|不要|不用|不需要).{0,18}(?:新建|创建|生成|写|做)/.test(
+      !/(?:如何|怎么|能否|是否|不要|不用|不需要).{0,18}(?:新建|创建|生成|写|做)|\b(?:how|do not|don't|avoid|whether)\b.{0,24}\b(?:create|generate|build|make|write)\b/i.test(
         req.question || "",
       );
     const requestedDocumentUpdate =
-      /(?:写(?:入|回|进)|追加|更新|插入|汇总|记录|添加|放)(?:.{0,16})(?:当前|这篇|这份|在线)?文档|文档(?:中|里|末尾).{0,8}(?:追加|添加|插入|更新)/.test(
+      /(?:写(?:入|回|进)|追加|更新|插入|汇总|记录|添加|放)(?:.{0,16})(?:当前|这篇|这份|在线)?文档|文档(?:中|里|末尾).{0,8}(?:追加|添加|插入|更新)|\b(?:write|append|update|add|insert)\b.{0,30}\bdocument\b/i.test(
         req.question || "",
       );
     function missingWrite(message) {
@@ -288,7 +288,7 @@ export async function runAgent(
             message?.content?.some(
               (v) =>
                 v.type === "text" &&
-                /已(?:经)?(?:完成|处理|更新|添加|写入|插入|追加)|已提交/.test(
+                /已(?:经)?(?:完成|处理|更新|添加|写入|插入|追加)|已提交|\b(?:completed|updated|added|inserted|appended|submitted)\b/i.test(
                   v.text,
                 ),
             ))) &&
@@ -298,7 +298,7 @@ export async function runAgent(
         !message?.content?.some(
           (v) =>
             v.type === "text" &&
-            /[？?]|请(?:先)?(?:确认|提供|补充)/.test(v.text),
+            /[？?]|请(?:先)?(?:确认|提供|补充)|please (?:confirm|provide|clarify)/i.test(v.text),
         )
       );
     }
@@ -343,7 +343,7 @@ export async function runAgent(
               correctionCount++;
               progress?.({ label: "正在核对工具结果并修正" });
               return {
-                continue: scope ? "核对工具结果。答疑直接回答，修改按本轮选区绑定的编辑工具提交。" : correctToolResult,
+                continue: scope ? "Check tool results. Answer questions directly. Submit edits with the tool bound to this selection." : correctToolResult,
               };
             }
           },
@@ -496,21 +496,21 @@ export async function runAgent(
           signal?.removeEventListener("abort", abort);
         }
         const outcome = task.state.outcome;
-        let note = "当前历史较短，没有可压缩的旧消息。";
-        if (outcome.status !== "completed") note = "压缩未完成，已有工作保留。";
+        let note = "No earlier history to compact. ";
+        if (outcome.status !== "completed") note = "Compaction incomplete. Work preserved. ";
         else if (outcome.result?.submissionId !== undefined) {
           const placed = await h.submission(outcome.result.submissionId, ctx);
           const receipt = await placed?.wait(ctx);
           note =
             receipt?.status === "done" || receipt?.status === "placed"
-              ? "较早对话已压缩。"
-              : "压缩摘要未采用。";
+              ? "Earlier turns compacted. "
+              : "Summary skipped. ";
         }
         const next = await admit(
           {
             type: "input",
             requestId: randomUUID(),
-            content: [{ type: "text", text: note + "继续完成用户原任务。" }],
+            content: [{ type: "text", text: note + "Continue the original task." }],
           },
         );
         result = await observeSubmission(next);

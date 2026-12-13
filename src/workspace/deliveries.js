@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { boardType, generatedFiles, receivedDeliveryRuns, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { sceneVersion } from "../../shared/canvas-model.mjs";
 import { emptyHtml } from "./html-source";
@@ -15,7 +16,7 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
   await Promise.all([
     ...output.files.filter(f => f.workbookEdit && !initial.has(f.id)).map(async file => {
       const book = await workbookPreview(createWorkbook(), file.workbookEdit);
-      if (!book) throw Error("无法恢复新工作簿的初始版本");
+      if (!book) throw Error(ui("无法恢复新工作簿的初始版本"));
       generated.set(file.id, book);
     }),
     ...output.changes.filter(c => c.workbookEdit).map(async change => {
@@ -33,7 +34,7 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
       else if (f.type === "文档") f.html = documentBody(f.html || "<p></p>");
       else if (f.type === "表格" && workbookEdit) {
         f.workbook = generated.get(f.id);
-        if (!f.workbook) throw Error("无法恢复新工作簿的初始版本");
+        if (!f.workbook) throw Error(ui("无法恢复新工作簿的初始版本"));
         f.workspaceChangeRuns = [output.runId];
       }
       return f;
@@ -62,7 +63,7 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
       (bookChanged && !c.workbookEdit && currentBook !== JSON.stringify(c.base.workbook)) ||
       (c.base.scene !== undefined && sceneVersion(f.scene) !== c.base.scene)
     )
-      throw Error("目标文件在任务期间已变更，请刷新并核对：" + c.base.title);
+      throw Error(ui("目标文件在任务期间已变更，请刷新并核对：") + c.base.title);
     if (bodyChanged || c.drawing || bookChanged) {
       reviews.set(c.id, {
         ...(bodyChanged && { proposed: c.html, base: c.base.html ?? live }),
@@ -89,12 +90,12 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
           p.title === f.title,
       )
     )
-      throw Error("目标位置有同名文件：" + f.title);
+      throw Error(ui("目标位置有同名文件：") + f.title);
     const seen = new Set([id]);
     let parent = f.parent;
     while (parent) {
       if (!projected.has(parent) || seen.has(parent))
-        throw Error("目标父文件已变更：" + f.title);
+        throw Error(ui("目标父文件已变更：") + f.title);
       seen.add(parent);
       parent = projected.get(parent).parent;
     }
@@ -135,8 +136,8 @@ export function applyDelivery(docs, folders, d, output, title, documentBody) {
     ...output,
     version,
     fileNames: {
-      prd: title + " · 图文 PRD" + suffix,
-      html: title + " · 交互 HTML" + suffix,
+      prd: title + ui(" · 图文 PRD") + suffix,
+      html: title + ui(" · 交互 HTML") + suffix,
     },
   });
   if (output.prd)

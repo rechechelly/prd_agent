@@ -129,3 +129,14 @@
 @media (max-width: 620px) {
   #panelArea:has(.fileToolbar :is(.fileTools, #completionTools):not([hidden])) { --file-bar-bottom: 75px; }
 }
+.fileToolbar #completionTools #completionToggle {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 30px;
+  line-height: 1.25;
+}
+@container file-bar (max-width: 450px) {
+  .fileToolbar:has(#htmlModes:not([hidden])) #completionTools { flex-basis: 100%; }
+}

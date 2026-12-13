@@ -1,7 +1,7 @@
 import { arr, compile } from "@earendil-works/pi-schema";
 import { defineTextTool } from "../agent/text-tool.mjs";
 
-const defaultHint = "请传在线文件 id。可用 list_online_files({parent_id:null}) 查询 ID。";
+const defaultHint = "Pass an online file id. Find it with list_online_files({parent_id:null}).";
 
 // Pi coerces inputs before execution. Check addressing on the original call so e.g.
 // a boolean parent cannot become null (the root), and stale selectors get a useful error.
@@ -54,7 +54,7 @@ export function defineOnlineTool({ parameters, addressHint = defaultHint, strict
     ...definition,
     parameters: batch ? {
       ...single,
-      description: `单项必传 ${required.join("、")}；批量调用${batchContext ? "可在顶层共用 " + batchContext.fields.join("、") + "，不同查询放入 list" : "只传 list，各项使用相同参数"}。`,
+      description: `Single request requires ${required.join(", ")}. For batches ${batchContext ? "share " + batchContext.fields.join(", ") + " at the top level and put queries in list" : "pass only list with the same arguments per item"}.`,
       properties: { ...single.properties, list: arr(batchItem, { minItems: 1 }) },
     } : parameters,
     prepareArguments: prepare,

@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { cellAround, CellSelection, goToNextCell } from "@tiptap/pm/tables";
@@ -44,7 +45,7 @@ export function editedCellFormulaTransaction(state) {
 function formulaInput(view, source) {
   const input = document.createElement("input");
   input.className = "docCellFormulaInput";
-  input.setAttribute("aria-label", "编辑单元格公式");
+  input.setAttribute("aria-label", ui("编辑单元格公式"));
   input.spellcheck = false;
   input.maxLength = 8192;
   input.value = source;

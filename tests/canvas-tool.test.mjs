@@ -8,7 +8,7 @@ test("画布工具提示箭头尺寸约束，拒绝无效批次后可省略绑�
     target: () => canvas,
     saveDrawing(doc, drawing) { doc.drawing = drawing; },
   });
-  assert.match(tool.description, /箭头也是图元.*width.*height.*大于 0/);
+  assert.match(tool.description, /Arrows are elements.*width.*height.*greater than 0/);
   const nodes = [
     { id: "new", type: "rectangle", text: "提交", x: 0, y: 0, width: 120, height: 60 },
     { id: "review", type: "diamond", text: "审批", x: 220, y: 0, width: 120, height: 60 },

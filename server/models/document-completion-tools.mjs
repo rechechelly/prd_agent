@@ -8,11 +8,11 @@ import { axisOperations, calc, cell, columnOperations } from "../workspace/table
 import { workbookFillSeries } from "../workspace/spreadsheet.mjs";
 
 const text = str();
-const target = str({description:"本次快照 targets 中的标识，保留表编号前缀。"});
+const target = str({description:"Identifier from targets in this snapshot, including any table prefix."});
 const missing = arr(str(), {minItems:1,maxItems:128});
-const change = obj({target, old_text:opt(str({description:"仅替换局部时，逐字复制目标内的唯一片段。省略则替换该目标展示的全部 text。空字符串表示插入。"})), new_text:text});
+const change = obj({target, old_text:opt(str({description:"For partial edits copy an exact unique substring. Omit for the entire visible target. Empty string inserts."})), new_text:text});
 const numericChange = obj({target, calc, old_text:opt(text),
-  new_text:opt(str({description:"表后汇总的正文模板，用 {{value}} 表示由公式算出的数值；单元格计算省略此字段。"}))});
+  new_text:opt(str({description:"Summary template using {{value}} for the calculated result. Omit for cells."}))});
 const documentChange = union([change, numericChange, obj({target, missing})]);
 const formula = str({pattern:"^=", minLength:2, maxLength:8192});
 const value = union([text, num(), bool()]);
@@ -32,13 +32,13 @@ function completionTool(input) {
       obj({op:oneOf(["fill_range"]),table,range:str(),only_empty:opt(bool()),...fields}));
     const rows = input.structureTables?.length ? axisOperations(["rows"],{values:opt(insertValues)}) : [];
     return {name:"edit_online_table",
-      description:`只预览当前表格的可写单元格。离散值或公式用 set_cells；连续区域用 fill_range，传重复 value、左上格 formula 或等差/循环 series。相对公式引用自动平移；only_empty 仅填空格。单次可预览 ${tableCellLimit} 格。静态计算可用 calc 或 calculate_column。无改动传空 operations。`,
+      description:`Preview writable cells in this table only. Use set_cells for distinct values or formulas. For repeated value, top-left formula or linear/cyclic series use fill_range. Relative references shift. only_empty preserves existing cells. Limit ${tableCellLimit} cells. Use calc or calculate_column for static results. Empty operations means no change.`,
       parameters:obj({id,operations:arr(union([set,...fills,...columnOperations,...rows]))})};
   }
   const code = typeof input.codeLanguage === "string";
   return {name:"edit_online_file",
-    description:"在当前文件的可编辑目标批量预览替换和插入。old_text 为空时插入，按目标的 append 约定定位。可用空 list 表示无改动。" +
-      (code ? "使用当前代码语言。" : "正文用 Markdown，新表用管道表。可同时编辑后文的表格和段落，正文数值汇总可用 {{value}} 配合 calc。"),
+    description:"Preview replacements and insertions across editable targets. An empty old_text inserts according to append. Use an empty list for no change. " +
+      (code ? "Match the source language." : "Use Markdown and pipe tables. Edit later tables and prose together. Use {{value}} with calc for numeric summaries."),
     parameters:obj({id,list:arr(code ? change : documentChange,{maxItems:maxCompletionChanges})})};
 }
 

@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { Editor, Extension, Mark } from "@tiptap/core";
 import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { closeHistory } from "@tiptap/pm/history";
@@ -61,7 +62,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
       Extension.create({ name: "inlineCompletion", addProseMirrorPlugins: () => [completion.plugin] }),
     ],
     editorProps: {
-      attributes: { "aria-label": "文档正文" },
+      attributes: { "aria-label": ui("文档正文") },
       handlePaste: (_, event, slice) => {
         const data = event.clipboardData;
         if (!data) return false;

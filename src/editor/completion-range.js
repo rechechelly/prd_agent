@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { targetCount, targetChars } from "../../shared/completion-targets.mjs";
 import { cellAddress, cellIndices, completionTableLimit, tableCellLimit, tableCellTextLimit, tableTextLimit } from "../../shared/table-cells.mjs";
 import { TableMap } from "@tiptap/pm/tables";
@@ -53,7 +54,7 @@ function documentCellContext(node, map, focus, table) {
       if (col >= map.width) return;
       if (cell.attrs.rowspan > 1 || cell.attrs.colspan > 1 || !plainCell(cell)) hasUnrepresentedCells = true;
       const text = cell.children.every(child => child.isTextblock) ?
-        cell.textBetween(0, cell.content.size, " ", child => child.type.name === "image" ? "［图片］" : " ") : "";
+        cell.textBetween(0, cell.content.size, " ", child => child.type.name === "image" ? "[Image]" : " ") : "";
       if (cell.attrs.formula || text.trim()) cells[cellAddress(r + 1, col + 1)] = {
         value:text, ...(cell.attrs.formula && {formula:cell.attrs.formula}),
       };
@@ -75,7 +76,7 @@ export function resolveCellTargets(doc, span, context, changes, caret) {
     const scope = context.selection;
     if (row < cursor.row || row >= map.height || column >= map.width || (row === cursor.row && column < cursor.column) ||
         (scope && (row+1 > scope.bottom || column+1 < scope.left || column+1 > scope.right)))
-      throw Error("建议超出当前表格的补全范围");
+      throw Error(ui("建议超出当前表格的补全范围"));
     const i = row * map.width + column, pos = map.map[i];
     if ((column && map.map[i - 1] === pos) || (row && map.map[i - map.width] === pos))
       return [];

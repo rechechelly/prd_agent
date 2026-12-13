@@ -20,8 +20,6 @@ const paths = {
   arrowRight: "M4 12h16 M13 5l7 7-7 7",
   down: "M7 10l5 5 5-5",
   copy: "M8 3h12v14H8z M5 7H3v14h12v-2",
-  agentMode:
-    "M12 12c-3-5-4-6-6-6-5 0-5 12 0 12 2 0 4-3 6-6s4-6 6-6c5 0 5 12 0 12-2 0-4-3-6-6z",
   brand: "M4 6l8-3 8 3v12l-8 3-8-3z M4 6l8 3 8-3 M12 9v12 M8 4.5l8 3",
   doc: "M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6",
   board: "M3 3h8v7H3z M14 5h7v12h-7z M5 13h6v8H5z",

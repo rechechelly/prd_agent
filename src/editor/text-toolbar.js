@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { floatingToolbar, placeToolbar, textMarks } from "./floating-toolbar";
 import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { installColorPicker } from "./color-picker";
@@ -24,10 +25,10 @@ export function watchToolbar(refresh) {
 }
 
 export function installSourceToolbar(view, bounds, quote) {
-  const bar = floatingToolbar("所选源码");
+  const bar = floatingToolbar(ui("所选源码"));
   const ask = document.createElement("button");
   ask.type = "button";
-  ask.textContent = "问 Agent";
+  ask.textContent = ui("问 Agent");
   ask.onmousedown = event => event.preventDefault();
   ask.onclick = quote;
   bar.append(ask);
@@ -39,7 +40,7 @@ export function installSourceToolbar(view, bounds, quote) {
 }
 
 export function installMarkControls(bar, editor, button, getRanges) {
-  const marks = [...textMarks, ["code", "行内代码", "</>"]];
+  const marks = [...textMarks, ["code", ui("行内代码"), "</>"]];
   const controls = marks.map(([name, label, symbol]) => {
     const control = button(label, symbol, () => toggleSelectionMark(editor, getRanges(), name));
     control.dataset.mark = name;
@@ -66,14 +67,14 @@ export function installMarkControls(bar, editor, button, getRanges) {
 
 export function installTextToolbar(editor, button, blocks, quoteSelection) {
   const root = editor.view.dom;
-  const bar = floatingToolbar("选中文字样式");
+  const bar = floatingToolbar(ui("选中文字样式"));
   const refreshMarks = installMarkControls(bar, editor, button, () => {
     if (blocks.range) return [blocks.range];
     const selection = editor.state.selection;
     return (selection instanceof TextSelection || selection instanceof AllSelection) && !selection.empty ? [selection] : [];
   });
-  const remove = button("删除所选内容", "删除", () => blocks.apply(null));
-  bar.append(remove, button("针对选区提问", "问 Agent", () => quoteSelection(blocks.range || editor.state.selection)));
+  const remove = button(ui("删除所选内容"), ui("删除"), () => blocks.apply(null));
+  bar.append(remove, button(ui("针对选区提问"), ui("问 Agent"), () => quoteSelection(blocks.range || editor.state.selection)));
   function refresh() {
     const { selection } = editor.state;
     const bounds = root.closest("#paperScroll").getBoundingClientRect();

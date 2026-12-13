@@ -374,4 +374,4 @@ const server = http.createServer(async (req, res) => {
 attachSpeechRealtime(server, { origin, authenticate: session, throttle });
 migrateWorkspace();
 migrateWritingRule();
-server.listen(port, host, () => console.log("叙页工作台 " + origin));
+server.listen(port, host, () => console.log("PaperSail " + origin));

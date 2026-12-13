@@ -1,3 +1,4 @@
+import { ui } from "../i18n.js";
 import { TextSelection } from "@tiptap/pm/state";
 import { CellSelection, isInTable, selectedRect } from "@tiptap/pm/tables";
 import { cellAddress } from "../../shared/table-cells.mjs";
@@ -12,18 +13,18 @@ import { installTableWidthHandle, isWholeTable } from "./table-width";
 import { installMarkControls, watchToolbar } from "./text-toolbar";
 
 export function installCellToolbar(editor, button, quote, getFile) {
-  const bar = floatingToolbar("单元格工具");
+  const bar = floatingToolbar(ui("单元格工具"));
   bar.classList.add("cellToolbar");
   const root = editor.view.dom;
   const width = installTableWidthHandle(editor);
   const positionFill = installTableFillHandle(editor);
   document.getElementById("editorFooter").before(bar);
-  const merge = button("合并单元格", "合并", () => editor.chain().focus().mergeCells().run());
-  const split = button("取消合并单元格", "拆分", () => editor.chain().focus().splitCell().run());
+  const merge = button(ui("合并单元格"), ui("合并"), () => editor.chain().focus().mergeCells().run());
+  const split = button(ui("取消合并单元格"), ui("拆分"), () => editor.chain().focus().splitCell().run());
   bar.append(merge, split);
   const refreshAlign = installAlignmentMenu(bar, editor, button);
   const refreshMarks = installMarkControls(bar, editor, button, () => cellMarkRanges(editor.state));
-  const csv = button("下载所选单元格为 CSV", "", () => {
+  const csv = button(ui("下载所选单元格为 CSV"), "", () => {
     const rect = selectedRect(editor.state);
     downloadCellRange(rect, getFile()?.title, (row, col) => {
       const { map, table } = rect, i = row * map.width + col, offset = map.map[i];
@@ -35,7 +36,7 @@ export function installCellToolbar(editor, button, quote, getFile) {
   csv.className = "cellExport";
   csv.innerHTML = icon("download");
   bar.append(csv);
-  bar.append(button("针对选中单元格提问", "问 Agent", () => {
+  bar.append(button(ui("针对选中单元格提问"), ui("问 Agent"), () => {
     const rect = selectedRect(editor.state), cells = [];
     let table;
     for (const offset of rect.map.cellsInRect(rect)) {
@@ -47,8 +48,8 @@ export function installCellToolbar(editor, button, quote, getFile) {
       cells.push({ sample, row: dom.parentElement.rowIndex, column: dom.cellIndex, address: cellAddress(top + 1, left + 1), header });
     }
     const tableIndex = Array.from(root.querySelectorAll("table")).indexOf(table);
-    void quote(null, { tableIndex, cells, text: "表格选区 " + cells[0].address +
-      (cells.length > 1 ? " 至 " + cells.at(-1).address + "（" + cells.length + " 格）" : "") });
+    void quote(null, { tableIndex, cells, text: ui("表格选区 ") + cells[0].address +
+      (cells.length > 1 ? ui(" 至 ") + cells.at(-1).address + "（" + cells.length + ui(" 格）") : "") });
   }));
   function refresh() {
     const { selection } = editor.state;

@@ -25,3 +25,9 @@ main { position: relative; display: flex; flex-direction: column; flex: 1; min-h
   #source { padding: 12px; }
 }
 .sharedCellTools.tableToolsDocked { position:static; align-self:center; flex:none; }
+#languageSwitch { font-size: 13px; white-space: nowrap; padding: 5px 8px; }
+@media (max-width: 520px) {
+  header { gap: 6px; }
+  header:has(#htmlModes:not([hidden])) #htmlModes { order: 2; }
+  header button { padding: 5px 8px; }
+}
