@@ -91,7 +91,9 @@ test("45,000 detail rows join 6,001 suppliers, rank by exact or rounded spend, a
     assert.equal(result.top.share_percent, percent(cumulative, total));
   }
   const query = { ...aggregate, rounding: "group" };
-  await assert.rejects(read({ ...selector, query }), /读取预算|输出预算/);
+  const all = await read({ ...selector, query });
+  assert.deepEqual(all.rows, expected.map(g => [g.name, displayCents(cents(g.mills))]));
+  assert.deepEqual(all.row_counts, expected.map(g => g.count));
   const result = await edit({ id: orders.id, base_version: version, operations: [
     { op: "query_to_sheet", sheet: selector.sheet, range: selector.range, query, name: "按供应商" },
   ] });

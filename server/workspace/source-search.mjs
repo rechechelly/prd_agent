@@ -1,13 +1,9 @@
 // All offsets refer to the source visible to the model, in JavaScript UTF-16 units.
-export function searchSource(source, search, offset, limit, budget) {
+export function searchSource(source, search, offset, limit = 8) {
   if (typeof search !== "string" || !search.trim() || search.length > 256)
     throw Error("search 需要 1 至 256 个字符的非空关键词。");
-  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1)
-    throw Error("offset 需为非负整数，limit 需为正整数。");
-  if (budget < search.length + 8) throw Error("关键词超出本项读取预算，请减少 list 的项数。");
-  const size = Math.min(budget, search.length + 480);
-  const context = Math.floor((size - search.length) / 2);
-  const maximum = Math.min(limit, 32, Math.floor(budget / size));
+  const context = 240;
+  const maximum = Math.min(limit, 32);
   const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
   pattern.lastIndex = offset;
   const breaks = source.matchAll(/\r\n|[\r\n]/g);

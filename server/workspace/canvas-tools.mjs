@@ -3,6 +3,14 @@ import { onlineBatchTool } from "./batch-tool.mjs";
 import { arr, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { validateDrawing } from "../../shared/canvas-model.mjs";
 import { boardType } from "../../shared/workspace-files.mjs";
+export function effectiveCanvas({ scene = [], drawing }) {
+  const removed = new Set(drawing?.remove);
+  const elements = new Map(scene.filter(e => !e.isDeleted && !removed.has(e.id)).map(e => [e.id, e]));
+  for (const item of drawing?.elements ?? [])
+    elements.set(item.id, { ...elements.get(item.id), ...item });
+  return elements;
+}
+
 export function drawCanvasTool(workspace) {
   return onlineBatchTool(workspace, {
     name: "draw_online_canvas",
@@ -53,14 +61,7 @@ export function drawCanvasTool(workspace) {
       const scene = doc.scene || [];
       const pending = new Map(doc.drawing?.elements.map((e) => [e.id, e]));
       const removed = new Set(doc.drawing?.remove);
-      const effective = new Map(
-        scene
-          .filter((e) => !e.isDeleted && !removed.has(e.id))
-          .map((e) => [e.id, e]),
-      );
-      for (const [id, item] of pending)
-        effective.set(id, { ...effective.get(id), ...item });
-      const batch = validateDrawing(args, [...effective.values()]);
+      const batch = validateDrawing(args, [...effectiveCanvas(doc).values()]);
       for (const item of batch.elements) {
         removed.delete(item.id);
         pending.set(item.id, { ...pending.get(item.id), ...item });

@@ -63,28 +63,26 @@ function lookupColumns(main, other, spec, readMain) {
     value: (col, row) => foreignValue(col + match(row))};
 }
 
-export function queryTable(node, selector, query, resolve, pivotColumn, maxResultCells) {
+export function queryTable(node, selector, query, resolve, pivotColumn) {
   const main = source(node,selector);
   const readCell = queryCellReader(main.book);
   const spec = query.lookup;
   // In a write batch the current workbook includes all preceding operations.
   const foreign = spec && (spec.id && spec.id !== node.id ? resolve(spec.id) : node);
   const lookup = spec && lookupColumns(main, source(foreign,spec),spec, readCell);
-  const result = queryWorkbook(main.book,main.tab,selector.range,query,pivotColumn,lookup,{ readCell, maxResultCells });
+  const result = queryWorkbook(main.book,main.tab,selector.range,query,pivotColumn,lookup,{ readCell });
   return {
     ...(selector.sheet ? {sheet:main.tab.id,name:main.tab.name} : {table:selector.table}),range:selector.range,
     ...(spec && {lookup:{id:foreign.id,title:foreign.title,...(spec.sheet ? {sheet:spec.sheet} : {table:spec.table}),
       range:spec.range,key:lookup.key,foreign_key:lookup.foreignKey}}),...result};
 }
 
-export function readTableQuery(node, selector, query, resolve, version, maxChars) {
+export function readTableQuery(node, selector, query, resolve, version) {
   if (node.type === "表格" && selector.sheet && selector.range === undefined) {
     const { rows, columns } = sheetBounds(workbookSheet(node.workbook ?? createWorkbook(), selector.sheet));
     if (rows < 2 || !columns) throw Error("工作表缺少表头或数据行，请明确指定统计范围");
     selector = { ...selector, range: "A1:" + cellAddress(rows, columns) };
   }
-  const result = {id:node.id,title:node.title,type:node.type,content_version:version,
-    ...queryTable(node, selector, query, resolve, undefined, maxChars)};
-  if (JSON.stringify(result).length > maxChars) throw Error("聚合结果超出读取预算，请使用 top 读取排名、减少分组或用 where 缩小范围。");
-  return result;
+  return { id: node.id, title: node.title, type: node.type, content_version: version,
+    ...queryTable(node, selector, query, resolve) };
 }

@@ -4,23 +4,26 @@ set -eu
 work=$(pwd -P)
 case "$(/usr/bin/uname -s)" in
   Darwin)
-    exec /usr/bin/sandbox-exec -D PROXY="localhost:$TASK_PROXY_PORT" -D WORK="$work" -D INPUTS="${work%/*}/inputs" -D SKILLS="$TASK_WORKSPACE_SKILLS" -p '
+    exec /usr/bin/sandbox-exec -D PROXY="localhost:$TASK_PROXY_PORT" -D WORK="$work" -D INPUTS="${work%/*}/inputs" -D ONLINE="${work%/*}/online" -D SKILLS="$TASK_WORKSPACE_SKILLS" -D PACKAGES="$TASK_PACKAGES" -p '
       (version 1)
-      (deny default)
+      (deny default file-link)
       (import "dyld-support.sb")
       (allow process-fork process-exec)
       (allow signal (target self))
       (allow sysctl-read)
       (allow network-outbound (remote tcp (param "PROXY")))
       (allow file-read-metadata)
-      (allow file-read* file-map-executable (subpath (param "WORK")) (subpath (param "INPUTS")) (subpath (param "SKILLS"))
+      (allow file-read* file-map-executable (subpath (param "WORK")) (subpath (param "INPUTS")) (subpath (param "ONLINE")) (subpath (param "SKILLS")) (subpath (param "PACKAGES"))
         (subpath "/bin") (subpath "/usr/bin") (subpath "/usr/lib") (subpath "/usr/share")
         (subpath "/System/Library") (subpath "/Library/Developer") (subpath "/Library/Frameworks/Python.framework") (subpath "/private/etc/ssl")
+        (literal "/private/etc/apache2/mime.types") (literal "/private/etc/mime.types")
         (subpath "/Applications/Xcode.app/Contents/Developer")
         (subpath "/opt/homebrew/Cellar") (subpath "/usr/local/Cellar")
-        (subpath "/usr/local/bin") (literal "/dev/null") (literal "/dev/urandom")
+        (subpath "/usr/local/bin") (subpath "/opt/homebrew/bin")
+        (subpath "/usr/local/lib/node_modules/npm") (subpath "/opt/homebrew/lib/node_modules/npm") (literal "/dev/null") (literal "/dev/urandom")
         (literal "/dev/random") (literal "/dev/zero") (literal "/private/etc/localtime"))
-      (allow file-write* (subpath (param "WORK")) (subpath (param "SKILLS")) (literal "/dev/null"))
+      (allow file-write* (subpath (param "WORK")) (subpath (param "SKILLS")) (subpath (param "PACKAGES")) (literal "/dev/null"))
+      (allow file-link (subpath (param "WORK")) (subpath (param "SKILLS")) (subpath (param "PACKAGES")))
     ' /bin/bash "$@"
     ;;
   Linux)
@@ -29,6 +32,9 @@ case "$(/usr/bin/uname -s)" in
       --ro-bind /bin /bin --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
       --dev /dev --proc /proc --bind "${work%/*}/tmp" /tmp --bind "$work" "$work" \
       --ro-bind "${work%/*}/inputs" "${work%/*}/inputs" \
+      --ro-bind "${work%/*}/online" "${work%/*}/online" \
+      --bind "$TASK_PACKAGES" "$TASK_PACKAGES" \
+      --symlink "$TASK_PACKAGES/node/lib/node_modules" "${work%/*}/node_modules" \
       --bind "$TASK_WORKSPACE_SKILLS" "$TASK_WORKSPACE_SKILLS" --ro-bind-try /etc/ssl /etc/ssl --chdir "$work" /usr/bin/python3 -I "${work%/*}/inputs/network.py" "$TASK_PROXY_SOCKET" "$@"
     ;;
   *) echo 'Unsupported Bash sandbox platform' >&2; exit 126 ;;

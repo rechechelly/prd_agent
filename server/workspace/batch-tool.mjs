@@ -5,7 +5,7 @@ const defaultHint = "Pass an online file id. Find it with list_online_files({par
 
 // Pi coerces inputs before execution. Check addressing on the original call so e.g.
 // a boolean parent cannot become null (the root), and stale selectors get a useful error.
-export function defineOnlineTool({ parameters, addressHint = defaultHint, strict = false, refineErrors, normalize, batch = false, batchContext, execute, ...definition }) {
+export function defineOnlineTool({ workspace, parameters, addressHint = defaultHint, strict = false, refineErrors, normalize, batch = false, batchContext, execute, ...definition }) {
   const itemValidator = compile(parameters);
   function checkItem(item, location) {
     if (itemValidator.check(item)) return;
@@ -58,26 +58,38 @@ export function defineOnlineTool({ parameters, addressHint = defaultHint, strict
       properties: { ...single.properties, list: arr(batchItem, { minItems: 1 }) },
     } : parameters,
     prepareArguments: prepare,
-    execute: (args, ...rest) => execute(prepare(args), ...rest),
+    async execute(args, ...rest) {
+      const input = prepare(args);
+      const result = await execute(input, ...rest);
+      // Expose only committed results. In particular a failed list must never
+      // leave its first items in the shell view of the workspace.
+      if (!workspace?.snapshots) return result;
+      if (!batch || !input.list) return workspace.snapshots.receipt(input, result);
+      for (const [index, item] of input.list.entries())
+        result[index] = await workspace.snapshots.receipt(item, result[index]);
+      return result;
+    },
   });
 }
 
 export function onlineBatchTool(workspace, { parameters, execute, readOnly = false, maxResultBytes = 50 * 1024, ...definition }) {
   return defineOnlineTool({
-    ...definition, parameters, batch: true,
+    ...definition, workspace, parameters, batch: true,
     outputLimits: { maxBytes: maxResultBytes },
     ...(readOnly && { replay: "safe" }),
     async execute({ list, ...single }, _api, context) {
-      if (list === undefined) return execute(workspace, single, 1);
+      if (list === undefined) return execute(workspace, single);
       async function run(target) {
         const results = [];
         let bytes = 2; // JSON array brackets
         for (const [index, item] of list.entries()) {
           context?.abortSignal?.throwIfAborted();
           try {
-            const result = await execute(target, item, list.length);
-            bytes += Buffer.byteLength(JSON.stringify(result)) + (index ? 1 : 0);
-            if (bytes > maxResultBytes) throw Error("返回数据过长，请减少批次项数或读取范围");
+            const result = await execute(target, item);
+            if (Number.isFinite(maxResultBytes)) {
+              bytes += Buffer.byteLength(JSON.stringify(result)) + (index ? 1 : 0);
+              if (bytes > maxResultBytes) throw Error("返回数据过长，请减少批次项数或读取范围");
+            }
             results.push(result);
           } catch (error) {
             throw Error(`第 ${index + 1} 项失败：${error.message}`);

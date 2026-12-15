@@ -416,7 +416,7 @@ export function applyWorkbookOperations(book, operations, querySheetCells, { wri
       sheets[index] = changeWorkbookMerge(sheet, op, WORKBOOK_LIMITS.batchCells);
       return;
     }
-    if (resolveCells && (op.op === "copy_values" || op.op === "sort_range")) {
+    if (resolveCells && (op.op === "copy_values" || op.op === "sort_range" || op.op === "import_file")) {
       const cells = resolveCells({ ...book, sheets }, op, remainingCells);
       if (!cells.length) return;
       op = { op: "set_cells", sheet: op.sheet, cells };

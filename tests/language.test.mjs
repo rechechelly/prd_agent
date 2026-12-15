@@ -49,3 +49,28 @@ test("history restores questions and sheet selections from both prompt formats",
   assert.deepEqual(userInput(input.text), expected);
   assert.deepEqual(userInput("旧版\n引用：" + JSON.stringify([ref]) + "\n用户：" + question), expected);
 });
+
+test("Agent prompts pass through paths and versions only for prepared snapshots", () => {
+  for (const type of ["文档", "表格", "交互 HTML", "原型画布"]) {
+    const doc = { id:"current", title:"Trial", type, scene:[] };
+    const currentFile = { path:"../online/current", content_version:"snapshot-version" };
+    const ref = { id:"ref", type:"交互 HTML", path:"../online/ref.html" };
+    function prompt(snapshot) {
+      const [input] = agentInput({ doc, docs:[doc], req:{question:"Verify"}, currentFile:snapshot,
+        html:"<p>Sample</p>", images:[], references:{list:[ref],pictures:[]} });
+      return input.text;
+    }
+    const current = text => JSON.parse(/Current online file: (.*)/.exec(text)[1]);
+    const text = prompt(currentFile);
+    assert.equal(current(text).path, currentFile.path);
+    assert.equal(current(text).content_version, currentFile.content_version);
+    assert.equal(JSON.parse(/References: (.*)/.exec(text)[1])[0].path, ref.path);
+    assert.equal(current(prompt()).path, undefined);
+  }
+  const doc = { id:"work", type:"文档" };
+  const limited = agentInstructions({doc, scoped:true, scopedImport:true});
+  assert.match(limited, /import_file/);
+  assert.match(limited, /inside the selection/);
+  assert.doesNotMatch(agentInstructions({doc, scoped:true}), /\bbash\b/i);
+  assert.match(agentInstructions({doc:{ ...doc, type:"表格" }}), /pip install and npm install/);
+});

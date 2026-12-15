@@ -21,7 +21,7 @@ async function share(t, browser, file) {
   const data = await owner.request.get("/api/public/" + token);
   assert.ok(data.ok());
   assert.equal("comments" in await data.json(), false);
-  return {guest, toggle};
+  return {guest, toggle, owner, token, url};
 }
 
 test("访客分享页", async t => {
@@ -57,11 +57,37 @@ test("访客分享页", async t => {
     ["表格", {workbook: {sheets: [{id: "s", name: "明细", cells: {}}]}}, "#publicSheet"],
   ]) {
     await t.test(type + "分享占满可用宽度", async sub => {
-      const {guest} = await share(sub, browser, {id: randomUUID(), title: "测试" + type, type, ...extra});
+      const {guest, toggle, token, url} = await share(sub, browser, {id: randomUUID(), title: "测试" + type, type, ...extra});
       const box = await guest.locator(selector).first().boundingBox();
       assert.equal(box.width, 390);
       assert.ok(box.height > 750);
       if (type === "文档") await guest.frameLocator("#view").getByText("只读文档").waitFor();
+      assert.ok((await toggle(false)).ok());
+      await guest.getByRole("heading", {name:"分享链接不可用"}).waitFor();
+      assert.equal(await guest.locator(selector).first().isVisible(), false);
+      assert.equal((await guest.request.get(new URL("/api/public/" + token, url).href)).status(), 404);
     });
   }
+
+  await t.test("旧文档图片与编辑器复制的直链相同，关分享后只保留资源访问", async sub => {
+    const src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+    const file = {id: randomUUID(), type:"文档", title:"历史图片", html:'<p>正文</p><img alt="原图" src="' + src + '">'};
+    const {guest, owner, toggle, token, url} = await share(sub, browser, file);
+    const image = guest.frameLocator("#view").getByRole("img", {name:"原图"});
+    await image.waitFor();
+    const link = await image.evaluate(el => el.src);
+    assert.match(link, /\/api\/resources\/[a-f0-9]{64}$/);
+    await guest.waitForFunction(() => document.querySelector("#view").contentDocument.querySelector("img").naturalWidth === 1);
+    const copied = await owner.request.post("/api/images", {data:{src}});
+    assert.ok(copied.ok());
+    assert.equal(link, new URL("/api/resources/" + (await copied.json()).id, url).href);
+    const original = await owner.request.get("/api/workspace/file", {params:{id:file.id}});
+    assert.equal((await original.json()).file.html, file.html);
+    assert.equal((await guest.request.post(new URL("/api/images",url).href,{data:{src}})).status(),401);
+    assert.ok((await toggle(false)).ok());
+    assert.equal((await guest.request.get(new URL("/api/public/" + token, url).href)).status(),404);
+    const result = await guest.request.get(link + "?download=1");
+    assert.equal(result.headers()["content-type"],"image/png");
+    assert.deepEqual(await result.body(),Buffer.from(src.split(",")[1],"base64"));
+  });
 });

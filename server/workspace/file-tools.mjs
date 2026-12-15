@@ -2,9 +2,10 @@ import { arr, nullable, obj, oneOf, opt, str, int, bool } from "@earendil-works/
 import { onlineFileTypes } from "../../shared/workspace-files.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { defineOnlineTool, onlineBatchTool } from "./batch-tool.mjs";
+import { loadImports } from "./table-import.mjs";
 import { documentFormat } from "./document-format.mjs";
 import { evaluateField, workbookChecks } from "./workbook-calculation.mjs";
-import { initialOperations, normalizeTableRequest, workbookQueryFields } from "./spreadsheet.mjs";
+import { initialOperations, normalizeTableRequest, validateInitialOperations, workbookQueryFields } from "./spreadsheet.mjs";
 
 const id = str({ pattern: "\\S", description: "Online file ID. Required for a single request." });
 const parentId = nullable(str({ pattern: "\\S" }), { description: "Parent ID, or null at the root." });
@@ -31,7 +32,11 @@ export function onlineFileTools(workspace, scope) {
           }),
         ),
       }),
-      execute: (target, args) => target.create(args),
+      async execute(target, args) {
+        if (args.type !== "spreadsheet" || !args.operations?.some(op => op.op === "import_file")) return target.create(args);
+        validateInitialOperations(args.operations);
+        return target.create(args, await loadImports(args.operations, target.readImportFile));
+      },
     }),
     onlineBatchTool(workspace, {
       name: "read_online_file",
@@ -60,11 +65,15 @@ export function onlineFileTools(workspace, scope) {
           }, { description: "Use with group_by to rank descending. Read row shares and running totals from top.row_share_percent and top.cumulative." })),
         }, { description: "Read-only worksheet or document table aggregation. For joins use lookup with main key and unique foreign_key." })),
         table_offset:opt(int({minimum:0})), block_offset:opt(int({minimum:0})),
-        version: opt(int()), file: opt(oneOf(["prd", "html"])), offset: opt(int()), limit: opt(int()) }),
-      maxResultBytes: 256 * 1024,
-      execute: (target, args, count) => target.read(args, Math.floor(40000 / count), scope),
+        version: opt(int()), file: opt(oneOf(["prd", "html"])),
+        offset: opt(int({ minimum: 0, description: "UTF-16 start offset, default 0. Read to the end of the source when limit is omitted." })),
+        limit: opt(int({ minimum: 1, description: "Optional maximum characters to read, or match count for search." })) }),
+      // Pi otherwise truncates the serialized JSON at its default byte limit.
+      maxResultBytes: Infinity,
+      execute: (target, args) => target.read(args, scope),
     }),
     defineOnlineTool({
+      workspace,
       name: "edit_online_file",
       description: toolDescriptions.edit_online_file,
       addressHint: "Use {id,old_text,new_text} for one change, {id,list:[{old_text,new_text}]} for several.",

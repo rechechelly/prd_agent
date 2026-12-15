@@ -1,3 +1,4 @@
+import { imageMime } from "./resources.mjs";
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { db, fault } from "../storage.mjs";
@@ -40,19 +41,6 @@ export function referenceImage(id, metadataOnly) {
   }
   return image;
 }
-function imageMime(bytes) {
-  if (bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
-    return "image/png";
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
-    return "image/jpeg";
-  if (["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6)))
-    return "image/gif";
-  if (
-    bytes.toString("ascii", 0, 4) === "RIFF" &&
-    bytes.toString("ascii", 8, 12) === "WEBP"
-  )
-    return "image/webp";
-}
 export function attachment(id) {
   if (typeof id !== "string") fault("附件引用无效");
   const item = db
@@ -61,7 +49,7 @@ export function attachment(id) {
   if (!item) fault("找不到此附件，请重新上传", 404);
   return item;
 }
-async function extract(ext, bytes) {
+export async function extract(ext, bytes, table) {
   const child = fork(new URL("./attachment-parser.mjs", import.meta.url), [], {
     serialization: "advanced",
     execArgv: ["--max-old-space-size=384"],
@@ -71,15 +59,15 @@ async function extract(ext, bytes) {
   try {
     return await new Promise((resolve, reject) => {
       const timer = setTimeout(() => child.kill("SIGKILL"), 45000);
-      child.once("exit", () => {
+      child.once("close", () => {
         clearTimeout(timer);
         reject(Error("附件解析中断或超时，请拆分文件后重试。"));
       });
       child.once("error", reject);
       child.once("message", (msg) =>
-        msg.error ? reject(Error(msg.error)) : resolve(msg.text),
+        msg.error ? reject(Error(msg.error)) : resolve(msg.table ?? msg.text),
       );
-      child.send({ ext, bytes }, (err) => {
+      child.send({ ext, bytes, table }, (err) => {
         if (err) reject(err);
       });
     });
@@ -96,9 +84,9 @@ export async function uploadAttachment(req, title) {
   if (
     !title ||
     title.length > 255 ||
-    (!image && !/\.(pdf|docx?|xlsx?)$/i.test(title))
+    (!image && !/\.(pdf|docx?|xlsx?|csv|tsv)$/i.test(title))
   )
-    fault("支持 PNG、JPEG、WebP、GIF 图片及 PDF、Word、Excel 文件", 415);
+    fault("支持 PNG、JPEG、WebP、GIF 图片及 PDF、Word、Excel、CSV、TSV 文件", 415);
   if (Number(req.headers["content-length"]) > maxAttachmentBytes) fault("每个附件最多 50 MB", 413);
   const parts = [];
   let size = 0;

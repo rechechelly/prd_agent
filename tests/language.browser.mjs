@@ -23,6 +23,14 @@ test("switch interface language without translating file titles, text, or typed 
   assert.equal((await page.innerText("#workspaceSettings")).trim(), "Workspace settings");
   assert.equal(await page.locator("#agentContextInfo").count(), 0);
   assert.equal(await page.locator("#agentModel, #agentContextWindow, #attachContext, #askForm .send").count(), 4);
+  assert.match(await page.getAttribute("#attachContext", "title"), /CSV or TSV/);
+  assert.match(await page.getAttribute("#chatFiles", "accept"), /\.csv,\.tsv/);
+  await page.setInputFiles("#chatFiles", [
+    { name:"Sales.csv", mimeType:"text/csv", buffer:Buffer.from("id,price\n1,100") },
+    { name:"Users.tsv", mimeType:"text/tab-separated-values", buffer:Buffer.from("id\tname\n1\tUser") },
+  ]);
+  await page.locator("#references .ref").nth(1).waitFor({state:"attached"});
+  assert.match(await page.textContent("#references"), /Sales\.csv.*Users\.tsv/);
   await page.click("#workspaceSettings");
   await page.click("#agentSettings");
   await page.locator("#agentToolList dd").first().waitFor();

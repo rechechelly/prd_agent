@@ -641,7 +641,10 @@ function updateBoard() {
 let navigation = 0;
 async function openDoc(d, replace = false) {
   const attempt = ++navigation;
-  if (d?.id !== loadedDoc?.id) editor?.storage.transcription.pauseForNavigation();
+  if (d?.id !== loadedDoc?.id) {
+    editor?.storage.transcription.pauseForNavigation();
+    for (const video of $("editor").querySelectorAll("video")) video.pause();
+  }
   const loading = $("fileLoading");
   loading.hidden = !d?.deferred;
   if (d?.deferred) {

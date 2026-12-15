@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { createSession, defineDoc, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { fault } from "../storage.mjs";
+import { removeSessionOnline } from "../runtime/session-online.mjs";
 
 // One Pi database per workbench chat. A session-scoped document also survives
 // conversation forks. The queue is consumed in the same commit as pi.user.
@@ -93,6 +94,7 @@ export async function consumeQueued(tx, id) {
 export function removeTranscript(path) {
   return exclusive(path, async () => {
     if (writers.has(path)) fault("请先暂停正在运行的会话", 409);
+    await removeSessionOnline(path);
     for (const suffix of ["", "-wal", "-shm"]) await rm(path + suffix, { force: true });
   });
 }

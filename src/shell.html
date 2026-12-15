@@ -147,7 +147,7 @@
               </div>
               <section id="messageQueue" aria-label="待发送消息" hidden></section>
               <form id="askForm">
-                <input id="chatFiles" type="file" accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.doc,.docx,.xls,.xlsx" multiple hidden />
+                <input id="chatFiles" type="file" accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.csv,.tsv" multiple hidden />
                 <div id="composerGrip" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="调整输入框高度" aria-valuemin="62" title="拖动调整输入框高度"></div>
                 <div id="references"></div>
                 <div id="question" class="agentReply"></div>
@@ -160,7 +160,7 @@
                   <button
                     type="button"
                     id="attachContext"
-                    title="上传附件（图片、PDF、Word、Excel，每个最多 50 MB）"
+                    title="上传附件（图片、PDF、Word、Excel、CSV、TSV，每个最多 50 MB）"
                     aria-label="上传附件"
                   >
                     <i data-ico="clip"></i>
@@ -277,6 +277,12 @@
       id="file"
       type="file"
       accept="image/png,image/jpeg,image/webp,image/gif"
+      hidden
+    />
+    <input
+      id="videoFile"
+      type="file"
+      accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
       hidden
     />
     <div id="fileLoading" role="status" hidden></div>

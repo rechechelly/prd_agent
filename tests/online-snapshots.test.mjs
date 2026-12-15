@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createWorkbook } from "../shared/workbook.mjs";
+
+const root = await fs.mkdtemp(path.join(os.tmpdir(), "papersail-snapshot-"));
+process.env.XUYE_DATA = root;
+const { db } = await import("../server/storage.mjs");
+const { taskEnvironment, createStage } = await import("../server/runtime/task-environment.mjs");
+const { onlineWorkspace, contentVersion } = await import("../server/workspace/online-files.mjs");
+const { onlineSnapshots } = await import("../server/workspace/online-snapshots.mjs");
+const { onlineFileTools } = await import("../server/workspace/file-tools.mjs");
+const { onlineImages } = await import("../server/workspace/online-images.mjs");
+const { drawCanvasTool } = await import("../server/workspace/canvas-tools.mjs");
+const { onlineTableTool } = await import("../server/agent/table-tool.mjs");
+const { selectionScope } = await import("../server/agent/selection.mjs");
+const { selectionEditTool } = await import("../server/agent/selection-tool.mjs");
+after(async () => {
+  db.close();
+  await fs.rm(root, {recursive:true, force:true});
+});
+
+const page = {id:"page", title:"原型", type:"交互 HTML", html:"<p>before</p>"};
+const doc = {id:"doc", title:"正文", type:"文档", html:'<p>保留</p><img src="data:image/png;base64,AA==">',
+  outputs:[{ version:3, html:"<p>old</p>" }]};
+async function start(identity, scope) {
+  const stage = await createStage();
+  const {online, env, readImportFile} = await taskEnvironment(stage, {}, {mountForShell(){}}, false, identity);
+  const nodes = [page, doc, {id:"book", type:"表格", title:"工作簿", workbook:createWorkbook()}];
+  const workspace = onlineWorkspace(nodes, page.id, null, {images:onlineImages(), readImportFile});
+  workspace.snapshots = onlineSnapshots(online, workspace, scope);
+  const [write,read,edit,list] = onlineFileTools(workspace, scope);
+  return {workspace, online, write, read, edit, list, cwd:env.cwd, table:onlineTableTool(workspace),
+    contents: ({path:file}) => fs.readFile(path.resolve(env.cwd, file), "utf8")};
+}
+async function ok(tool, args) {
+  const result = await tool.execute(args);
+  assert.equal(result.isError, false, result.output[0].text);
+  return JSON.parse(result.output[0].text);
+}
+
+test("listing never mounts files, while references, historical reads and edits expose the correct revisions", async () => {
+  const {online,workspace,read,edit,list,contents} = await start("refs");
+  const files = await ok(list,{parent_id:null});
+  assert.equal(files.files.length,3);
+  assert.ok(files.files.every(file => !file.path));
+  assert.deepEqual(await online.list(),[]);
+  const refs = [{read_online_file:{id:"doc"}},{read_online_file:{id:"doc",version:3,file:"html"}}];
+  const current = await workspace.snapshots.prepare("page",refs);
+  assert.equal(await contents(current),page.html);
+  assert.equal(await contents(refs[0]),doc.html);
+  assert.equal(await contents(refs[1]),"<p>old</p>");
+  const [body, source] = await ok(read,{list:[{id:"doc"},{id:"page"}]});
+  assert.ok(body.content.includes("xuye-image:"));
+  assert.equal(contentVersion(body.content),refs[0].content_version);
+  assert.equal(source.content_version,contentVersion(page.html));
+  const change = await ok(edit,{id:"page",base_version:current.content_version,old_text:"before",new_text:"after"});
+  assert.equal(change.path,current.path);
+  assert.equal(change.content_version,contentVersion("<p>after</p>"));
+  assert.equal(await contents(current),"<p>after</p>");
+  assert.equal(page.html,"<p>before</p>");
+  const later = await start("refs");
+  await later.workspace.snapshots.prepare("page",[],workspace.snapshots.references());
+  assert.equal(await later.contents(current),page.html);
+  assert.equal(await contents(current),"<p>after</p>");
+  assert.equal(await later.contents(refs[1]),"<p>old</p>");
+});
+
+test("failed batches never reach the task view, successful creates and drawing edits refresh it", async () => {
+  const {online,workspace,write,contents} = await start("batch");
+  const canvas = {title:"流程",parent_id:null,type:"canvas"};
+  const failure = await write.execute({list:[canvas,{title:"bad",type:"document",parent_id:"missing"}]});
+  assert.ok(failure.isError);
+  assert.deepEqual(await online.list(),[]);
+  const [board,created] = await ok(write,{list:[canvas,{title:"文档",type:"document",content:"<p>OK</p>",parent_id:null}]});
+  assert.equal(await contents(created),"<p>OK</p>");
+  const draw = drawCanvasTool(workspace);
+  const drawn = await ok(draw,{id:board.id,elements:[{id:"box",type:"rectangle",x:0,y:0,width:90,height:80,text:"输入"}]});
+  assert.equal(drawn.path,board.path);
+  assert.equal(JSON.parse(await contents(board)).elements[0].id,"box");
+  await ok(draw,{id:board.id,remove:["box"]});
+  assert.deepEqual(JSON.parse(await contents(board)).elements,[]);
+});
+
+test("the same generated CSV feeds a workbook and a document, with no partial update on error", async () => {
+  const {workspace,cwd,contents,table} = await start("csv");
+  const refs = [{read_online_file:{id:"doc"}}];
+  const book = await workspace.snapshots.prepare("book",refs);
+  const before = await contents(book);
+  await fs.writeFile(path.join(cwd,"data.csv"),"渠道,收入\nAPI,180\n线上,120");
+  const source = {op:"import_file", path:"data.csv"};
+  const args = {id:"book",base_version:book.content_version,operations:[{...source,sheet:"Sheet1"}]};
+  const failure = await table.execute({...args,operations:[...args.operations,{...source,sheet:"missing"}]});
+  assert.ok(failure.isError);
+  assert.equal(await contents(book),before);
+  const change = await ok(table,args);
+  assert.equal(change.path,book.path);
+  assert.equal(change.content_version,contentVersion(await contents(book)));
+  assert.equal(JSON.parse(await contents(book)).sheets[0].cells.B2.value,180);
+  const edit = await ok(table,{id:"doc",base_version:refs[0].content_version,operations:[{...source,table:"new"}],
+    return_ranges:[{table:"new",range:"B2:B3"}]});
+  assert.equal(edit.path,refs[0].path);
+  assert.match(await contents(edit),/data:image\/png;base64,AA==[\s\S]*<table[\s\S]*线上/);
+  assert.equal(edit.content_version,workspace.read({id:"doc"}).content_version);
+});
+
+test("a selection never mounts the containing HTML and projection failures do not repeat committed edits", async () => {
+  const scope = selectionScope([{kind:"range",id:"page",start:3,end:9,text:"before",digest:contentVersion(page.html)}],"page",page);
+  const {workspace, online, contents} = await start("scope",scope);
+  const current = await workspace.snapshots.prepare("page",[]);
+  assert.equal(current.path_scope,"selection");
+  assert.equal(await contents(current),"before");
+  const edit = selectionEditTool(workspace,scope);
+  const receipt = await ok(edit,{id:"page",content:"after"});
+  assert.equal(await contents(receipt),"after");
+  online.put = async () => { throw Error("disk full"); };
+  const warning = await ok(edit,{id:"page",content:"final"});
+  assert.equal(warning.path,undefined);
+  assert.match(warning.path_warning,/unavailable/);
+  assert.equal(workspace.target("page").html,"<p>final</p>");
+  await assert.rejects(contents(receipt),{code:"ENOENT"});
+});

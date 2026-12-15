@@ -3,6 +3,7 @@ import { selectionScope } from "./selection.mjs";
 import { workbookReferences } from "./workbook-references.mjs";
 import { prepareReferences } from "./context.mjs";
 import { onlineImages } from "../workspace/online-images.mjs";
+import { onlineSnapshots } from "../workspace/online-snapshots.mjs";
 import { conversationFor } from "./conversation.mjs";
 import { createAgentTools, screenshotNote } from "./tools.mjs";
 import { runtimeModels } from "./model.mjs";
@@ -112,13 +113,15 @@ export async function runAgent(
         !(record?.status === "completed" && req.resumeFrom === record.requestId))
       fault("暂停状态已变化，请刷新会话后继续", 409);
     const continuing = !!bookmark && req.requestId === bookmark.requestId;
-    let saved;
+    let saved, previousStage;
     const stagedOwner = bookmark?.fileId || session.sourceId;
     if (continuing && stagedOwner !== ownerId) fault("继续请求时需要使用原文件", 409);
-    if (bookmark && stagedOwner === ownerId) {
-      keepStage = true;
-      stage = path.join(await fs.realpath(path.join(directory, "agent-work")), bookmark.stage);
-      saved = await readWorkspaceCheckpoint(stage, identity, bookmark);
+    if (bookmark) {
+      if (!/^run-[a-zA-Z0-9]{6}$/.test(bookmark.stage)) fault("无效的任务目录", 409);
+      previousStage = path.join(await fs.realpath(path.join(directory, "agent-work")), bookmark.stage);
+    }
+    if (previousStage && stagedOwner === ownerId) {
+      saved = await readWorkspaceCheckpoint(previousStage, identity, bookmark);
       doc = {
         ...doc,
         html: saved.baseHtml,
@@ -131,7 +134,10 @@ export async function runAgent(
       };
       if (continuing && saved.externalApi && !req.externalApi)
         req.externalApi = JSON.parse(unseal(saved.externalApi));
-    } else stage = await createStage();
+    }
+    // Only resuming the same request may reuse generated scripts and outputs.
+    keepStage = continuing;
+    stage = continuing ? previousStage : await createStage();
     const html = doc.html || "";
     let currentHtml = saved?.current ?? html;
     const images = onlineImages(), files = Object.create(null);
@@ -166,31 +172,6 @@ export async function runAgent(
     meter = requestTokenMeter(progress, priorTurn?.tokenUsage);
     const { models, deepseek } = runtimeModels(p, session.contextWindow, meter);
     const model = models.getModel("workspace", p.model);
-    const references = await prepareReferences(
-      docs,
-      [
-        ...earlierRefs.map((ref) => {
-          const selectedAgain =
-            ref.kind === "image" &&
-            (req.refs || []).some((r) => r.kind === "image" && r.id === ref.id);
-          return { ...ref, historyOnly: !selectedAgain };
-        }),
-        ...(req.refs || []),
-        ...(session?.messages || [])
-          .slice(0, req.editIndex ?? session?.messages?.length)
-          .flatMap((m) =>
-            (m.refsUsed || [])
-              .filter((r) => r.kind === "upload" || r.kind === "image")
-              .map((r) => ({ ...r, historyOnly: true })),
-          ),
-      ],
-      files, scope, model, images, sheetReferences,
-    );
-    const { env, inputs, mountSkills } = await taskEnvironment(stage, files, skillSet, !!saved);
-    network = await openTaskNetwork(stage, req.externalApi);
-    const toolCalls = continuing
-      ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
-      : [];
     const canvas = boardType(doc.type),
       drawing = { patch: saved?.drawing };
     const workspace = onlineWorkspace(
@@ -210,8 +191,32 @@ export async function runAgent(
           currentHtml = value;
         },
       },
-      { entries: saved?.entries, changes: saved?.changes, images },
+      { entries: saved?.entries, changes: saved?.changes, images, readImportFile: name => readImportFile(name) },
     );
+    const documents = saved ? workspace.effective() : docs;
+    const references = await prepareReferences(
+      documents,
+      [
+        ...(req.refs || []),
+        ...earlierRefs.map(ref => ({ ...ref, historyOnly: true })),
+        ...(session?.messages || [])
+          .slice(0, req.editIndex ?? session?.messages?.length)
+          .flatMap((m) =>
+            (m.refsUsed || [])
+              .filter((r) => r.kind === "upload" || r.kind === "image")
+              .map((r) => ({ ...r, historyOnly: true })),
+          ),
+      ],
+      files, scope, model, images, sheetReferences,
+    );
+    const { env, inputs, mountSkills, online, readImportFile } =
+      await taskEnvironment(stage, files, skillSet, continuing, identity);
+    network = await openTaskNetwork(stage, req.externalApi);
+    const toolCalls = continuing
+      ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
+      : [];
+    workspace.snapshots = onlineSnapshots(online, workspace, scope);
+    const currentFile = await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles);
     const hasFiles = () =>
       workspace.entries.length > 0 || workspace.changes.length > 0;
     const answerFragments = continuing ? saved.fragments : [];
@@ -221,6 +226,7 @@ export async function runAgent(
       baseHtml: doc.html || "", baseScene: canvas ? doc.scene : undefined,
     }, () => ({
       current: currentHtml,
+      onlineFiles: workspace.snapshots.references(),
       tableSelection: scope?.checkpoint?.(), appendedLength: scope?.appendedLength?.(),
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch,
       skills: [...skillSet.active], fragments: answerFragments,
@@ -248,10 +254,10 @@ export async function runAgent(
     const analysisSkill = catalog.skills.get("workbook-analysis");
     const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced || doc.type === "文档" && /<table\b/i.test(currentHtml)) &&
       /统计|汇总|计算|绩效|报价|比价|年表|公式|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|calculate|summari[sz]e|formula|totals?|revenue|commission|performance|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
-    const onlineAnalysis = isWorkbookAnalysis && !req.externalApi && !Object.keys(files).length &&
-      (!named || named === "workbook-analysis") && !/脚本|技能|命令行|附件|attachment|script|skill|python|bash|shell|node\b/i.test(req.question);
+    const usesTaskFiles = /导入|终端|脚本|技能|命令行|附件|import|csv|tsv|excel|xlsx?|attachment|script|skill|python|pandas|polars|duckdb|bash|shell|cli\b|node\b|npm|pip\d*\b/i.test(req.question);
+    const scopedImport = !!scope?.cells && (usesTaskFiles || references.hasTableUpload);
     const taskTools = createAgentTools({
-      onlineAnalysis,
+      scopedImport,
       workspace,
       imageTool: images.readTool(workspace, model),
       restoreImages: images.restoreHtml,
@@ -378,8 +384,8 @@ export async function runAgent(
         canvas,
         skills: skillSet.instructions,
         doc,
-        scoped: !!scope,
-        workbookReferenced, onlineAnalysis,
+        scoped: !!scope, scopedImport,
+        workbookReferenced,
         hasPictures: !!references.pictures.length,
         externalApi: req.externalApi,
       }),
@@ -408,8 +414,9 @@ export async function runAgent(
     }
     const content = agentInput({
       canvas,
+      currentFile,
       doc: doc.type === "表格" ? workspace.target(doc.id) : doc,
-      docs,
+      docs: documents,
       html: promptHtml,
       req,
       references,
@@ -544,6 +551,8 @@ export async function runAgent(
       }, ctx);
       associated = { ...next, submissionId: id };
       keepStage = admitted = true;
+      if (initial && previousStage && previousStage !== stage)
+        await fs.rm(previousStage, { recursive: true, force: true });
       return h.submission(id, ctx);
     }
     savePause = async () => {

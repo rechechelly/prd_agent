@@ -63,7 +63,7 @@ export function describeCells(entries, referenceEntries = entries) {
 }
 
 export function isCellEdit(op) {
-  return ["set_cells","fill_range","format_dates","calculate_column"].includes(op?.op) || isCellImageEdit(op?.op);
+  return ["set_cells","fill_range","format_dates","calculate_column","import_file"].includes(op?.op) || isCellImageEdit(op?.op);
 }
 
 function setCellText(cell, value) {
@@ -231,6 +231,8 @@ export function updateCells(entries, op, report = {}, referenceEntries = entries
     if (covered.has(cell)) continue;
     const node = selected.get(cell);
     if (!node || seen.has(node)) fault("目标单元格未选中、超出表格、重复或不是合并格的左上角：" + cell + "。请按当前表的实际行列核对坐标。");
+    if (op.op === "import_file" && Object.keys(mergedAttributes(node)).length)
+      fault(cell + " 是合并格，请先 unmerge_cells。");
     seen.add(node);
     if (fill && op.only_empty && (cellText(node).trim() || attr(node,"data-formula") || describeCellImages(node).length)) continue;
     const {align, calc, formula} = change;

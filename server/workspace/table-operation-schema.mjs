@@ -2,6 +2,16 @@ import { arr, int, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-s
 
 export const table = str({pattern:"^T[1-9]\\d*$", description:"Table ID in this document version, e.g. T1."});
 export const cell = str({pattern:"^[A-Z]{1,4}[1-9]\\d*$"});
+export function importOperation(destination) {
+  return obj({
+    op: oneOf(["import_file"]),
+    path: str({ pattern: "\\S", description: "Task-relative CSV, TSV, XLS or XLSX file. For uploads, use originalFile." }),
+    source_sheet: opt(str({ minLength: 1, description: "Excel source sheet name. Defaults to the first sheet." })),
+    source_range: opt(str({ minLength: 1, description: "Source rectangle such as A2:C100. Defaults to the used range." })),
+    ...destination,
+    cell: opt({ ...cell, description: "Destination top-left cell. Defaults to A1." }),
+  }, { description: "Overwrite a rectangle including blanks with values only. Excel formulas require cached values. Unmerge destination cells first." });
+}
 const column = str({pattern:"^[A-Z]{1,4}$"});
 const side = oneOf(["before","after"]);
 const count = opt(int({minimum:1}));

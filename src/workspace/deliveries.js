@@ -1,5 +1,5 @@
 import { ui } from "../i18n.js";
-import { boardType, generatedFiles, receivedDeliveryRuns, storedDocumentType } from "../../shared/workspace-files.mjs";
+import { boardType, generatedFiles, receivedDeliveryRuns, sameFileSlot, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { sceneVersion } from "../../shared/canvas-model.mjs";
 import { emptyHtml } from "./html-source";
 import { proposedScene } from "./board";
@@ -82,14 +82,7 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
     const f = projected.get(id);
     const before = all.get(id);
     const pathChanged = !before || before.title !== f.title || (before.parent || "") !== (f.parent || "");
-    if (
-      pathChanged && [...projected.values()].some(
-        (p) =>
-          p.id !== id &&
-          (p.parent || "") === (f.parent || "") &&
-          p.title === f.title,
-      )
-    )
+    if (pathChanged && [...projected.values()].some(p => p.id !== id && sameFileSlot(p, f)))
       throw Error(ui("目标位置有同名文件：") + f.title);
     const seen = new Set([id]);
     let parent = f.parent;

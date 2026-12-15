@@ -62,7 +62,7 @@ export function resizeImageColumn(editor, cell, width, tr) {
   setColumnWidths(tr, info.start, info.map, sizes);
 }
 
-export function installBlockTools(editor, chooseImage, quoteSelection, getFile, transcribe) {
+export function installBlockTools(editor, { chooseImage, chooseVideo, quoteSelection, getFile, transcribe }) {
   const root = editor.view.dom,
     overlay = document.createElement("div");
   overlay.className = "blockTools";
@@ -508,15 +508,12 @@ export function installBlockTools(editor, chooseImage, quoteSelection, getFile, 
       [ui("引用"), "toggleBlockquote"],
     ])
       action(name, name, () => focusLine()?.[cmd]().run(), menu);
-    action(
-      ui("插入图片"),
-      ui("图片"),
-      () => {
-        focusLine()?.run();
-        chooseImage();
-      },
-      menu,
-    );
+    for (const [name, label, choose] of [
+      [ui("插入图片"), ui("图片"), chooseImage],
+      [ui("插入视频"), ui("视频"), chooseVideo],
+    ]) {
+      action(name, label, () => { if (focusLine()?.run()) choose(); }, menu);
+    }
     action(
       ui("插入 Markdown"),
       "Markdown",

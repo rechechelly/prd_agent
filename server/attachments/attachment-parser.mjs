@@ -1,6 +1,14 @@
+import { decodeDelimited } from "../../shared/delimited.mjs";
+
 // Runs in a short-lived process so a slow parser cannot block the workspace.
 const limit = 2_000_000;
 async function parse(ext, bytes) {
+  if (ext === "csv" || ext === "tsv") {
+    const text = decodeDelimited(bytes);
+    if (text.includes("\0") || !text.trim()) throw Error("文件内容不是有效的分隔文本。");
+    // The original remains available in full for import and scripts.
+    return text.slice(0, 4000);
+  }
   const chunks = [];
   let size = 0;
   const append = (text) => {
@@ -54,9 +62,15 @@ async function parse(ext, bytes) {
     } else {
       const { default: XLSX } = await import("xlsx");
       const book = XLSX.read(bytes, { type: "buffer", cellFormula: true });
+      function appendSheetText(text) {
+        if (size + text.length + 1 > limit) return false;
+        append(text);
+        return true;
+      }
+      const preview = () => chunks.join("\n") + "\n[Text truncated. Use originalFile for the complete workbook.]";
       let populated = false;
       for (const name of book.SheetNames) {
-        append("工作表：" + name);
+        if (!appendSheetText("工作表：" + name)) return preview();
         const sheet = book.Sheets[name];
         const cells = Object.keys(sheet).filter((k) =>
           /^[A-Z]+[1-9]\d*$/.test(k),
@@ -73,7 +87,7 @@ async function parse(ext, bytes) {
             next = XLSX.utils.decode_cell(addr).r;
           if (cell.v == null && !cell.f) continue;
           if (row !== next && values.length) {
-            append(values.join("\t"));
+            if (!appendSheetText(values.join("\t"))) return preview();
             values = [];
           }
           row = next;
@@ -85,7 +99,7 @@ async function parse(ext, bytes) {
               (cell.f ? " [公式 =" + cell.f + "]" : ""),
           );
         }
-        if (values.length) append(values.join("\t"));
+        if (values.length && !appendSheetText(values.join("\t"))) return preview();
       }
       if (!populated) throw Error("工作簿中没有可读取的单元格。");
     }
@@ -93,19 +107,24 @@ async function parse(ext, bytes) {
   if (!chunks.length) throw Error("文件没有可提取的文字。");
   return chunks.join("\n");
 }
-process.once("message", async ({ ext, bytes }) => {
+process.once("message", async ({ ext, bytes, table }) => {
+  // Large results may need several writes to the IPC channel.
+  const send = message => process.send(message, () => process.disconnect());
   try {
-    process.send({ text: await parse(ext, bytes) });
+    if (table) {
+      const { readImportData } = await import("./table-parser.mjs");
+      send({ table: readImportData(ext, bytes, table) });
+      return;
+    }
+    send({ text: await parse(ext, bytes) });
   } catch (e) {
-    process.send({
+    send({
       error:
         e.name === "PasswordException"
           ? "PDF 已加密，请先解锁。"
-          : /^(解析后|文件内容|文件没有|PDF 没有|工作簿中)/.test(e.message)
+          : table || /^(解析后|文件内容|文件没有|PDF 没有|工作簿中)/.test(e.message)
             ? e.message
             : "无法解析文件，请检查格式、密码或文件完整性。",
     });
-  } finally {
-    process.disconnect();
   }
 });

@@ -1,6 +1,6 @@
 ---
 name: workbook-analysis
-description: Analyze online workbooks and document tables. Join by unique keys across sheets or files, calculate quotes, discounts, ratios and totals, write and verify formulas, or deliver grouped reports and pivot sheets.
+description: Analyze online workbooks and document tables. Import CSV or Excel data, join by unique keys across sheets or files, calculate quotes, discounts, ratios and totals, write and verify formulas, or deliver grouped reports and pivot sheets.
 ---
 
 # Workbook analysis
@@ -26,6 +26,18 @@ For January refund rates by region use a half-open date range.
 ```json
 {"id":"orders","sheet":"Sales","range":"A1:E80","query":{"where":[{"column":"A","op":"gte","value":"2026-01-01"},{"column":"A","op":"lt","value":"2026-02-01"}],"group_by":[{"column":"B"}],"metrics":[{"name":"Sales","op":"sum","column":"D"},{"name":"Refunds","op":"sum","column":"E"}],"calculated":[{"name":"Rate","op":"divide","left":"Refunds","right":"Sales","percent":true}]}}
 ```
+
+## Import processed data
+
+Use the online query tools directly when they cover the requested calculation. For custom processing in bash, open the latest read-only path supplied for the online file or the uploaded originalFile. Workbooks on disk contain JSON with formula source. Use return_ranges or read_online_file for calculated values. Write CSV, TSV, XLS or XLSX output in the task directory. Count the header when positioning totals after an import. Compare the destination keys and calculated totals against the source. Use the upload's originalFile directly for an unchanged import.
+
+Submit the task-relative path in edit_online_table operations. For a new workbook use the same operation in write_online_file on Sheet1. For example, import an Excel range and then calculate a live column.
+
+```json
+{"id":"report","base_version":"<content_version>","operations":[{"op":"import_file","path":"metrics.xlsx","source_sheet":"Trials","source_range":"A2:C20","sheet":"Sales","cell":"A2"},{"op":"fill_range","sheet":"Sales","range":"D2:D20","formula":"=B2*C2"}],"return_ranges":[{"sheet":"Sales","range":"A2:D3"}]}
+```
+
+The default source is the used range of the first sheet. The default destination starts at A1. An import overwrites the rectangle including blanks, so check the destination first. Imports copy values only. Excel formulas need cached values. Write live formulas separately. For document tables replace sheet with table, e.g. {"op":"import_file","path":"summary.csv","table":"T1","cell":"A2"}. Keep selected edits inside the selection. To append a new table use table:"new" at A1 with headers in the first row. For return_ranges or assertions use table:"new" if the call creates one table, or the final table ID (T1, T2, …) if it creates several. Make further edits in a later call.
 
 ## Deliver
 

@@ -5,6 +5,7 @@ import { formatCellValue } from "../../shared/workbook-format.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { coveredCellAnchor, intersectingMerges } from "../../shared/workbook-ranges.mjs";
 import { queryTable } from "./table-query.mjs";
+import { importOperation } from "./table-operation-schema.mjs";
 import {
   createWorkbook,
   workbookRange,
@@ -88,6 +89,7 @@ const entry = {
   style: opt(nullable(workbookCellStyle)),
 };
 export const workbookOperations = [
+  importOperation({ sheet }),
   obj({ op: oneOf(["copy_values"]), sheet, cell,
     source: obj({ id: opt(str({minLength:1})), sheet, range: str({minLength:1}) }),
   }, {description:"Copy a rectangle of values including blanks from source.id or this workbook to the top-left cell on sheet. Preserve destination formatting."}),
@@ -162,15 +164,6 @@ export function normalizeTableRequest(args) {
   return { ...args, operations };
 }
 
-export function worksheetErrors(args, errors) {
-  const match = /^\/operations\/(\d+)(?:\/|$)/.exec(errors[0]?.path ?? "");
-  const op = match && args?.operations?.[match[1]];
-  if (op?.table !== undefined) return;
-  const validator = worksheetValidators.get(op?.op);
-  if (!validator || validator.check(op)) return;
-  return validator.errors(op).map(error => ({ ...error, path: "/operations/" + match[1] + error.path }));
-}
-
 export function validateInitialOperations(operations) {
   for (const [i, op] of operations.entries()) {
     const validator = worksheetValidators.get(op.op);
@@ -201,7 +194,7 @@ export function describeWorkbookCells(book, projectFormula) {
     formatCellValue(XLSX.SSF.format, value, style, date1904), projectFormula);
 }
 
-export function readWorkbook(node, sheet, range, version, maxChars, reader) {
+export function readWorkbook(node, sheet, range, version, reader) {
   const book = node.workbook ?? createWorkbook();
   const meta = { id: node.id, title: node.title, type: node.type, content_version: version };
   if (!sheet) {
@@ -215,12 +208,9 @@ export function readWorkbook(node, sheet, range, version, maxChars, reader) {
   const describe = reader ?? describeWorkbookCells(book), cells = [];
   const merges = intersectingMerges(tab, box);
   const anchors = new Set(merges.map(range => range.split(":")[0]));
-  let size = JSON.stringify(merges).length;
   function add(address) {
     const cell = tab.cells[address];
     const entry = { address, ...describe(tab.id, address), ...(cell?.style && { style: cell.style }) };
-    size += JSON.stringify(entry).length;
-    if (size > maxChars) throw Error("单元格内容超出读取预算，请缩小 range");
     cells.push(entry);
   }
   for (let row = box.top; row <= box.bottom; row++) {

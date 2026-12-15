@@ -143,9 +143,7 @@ function rangeCells(grid, range) {
       entries.push({...entry, address:cellAddress(entry.row + 1,entry.column + 1), header:excerpt(grid.matrix[0][entry.column],100)});
     }
   }
-  const cells = describeCells(entries,tableEntries(grid));
-  if (JSON.stringify(cells).length > 30000) throw Error("选定范围内容过长，请缩小 range 或按字符读取原文");
-  return {cells,merges};
+  return { cells: describeCells(entries, tableEntries(grid)), merges };
 }
 
 function windowOf(map, offset, size) {
@@ -175,16 +173,17 @@ export function readDocumentTables(html, {table,range,block_offset=0,table_offse
   };
 }
 
-function newTable({headers,rows = []}) {
+function newTable({headers,rows = []}, typed = false) {
   if (!Array.isArray(headers) || !headers.length || !Array.isArray(rows) ||
       headers.length * (1 + rows.length) > maxTableSlots)
     throw Error("新表须有非空 headers，每行与表头等宽且表格大小在限制内");
   function row(values, tag) {
-    if (!Array.isArray(values) || values.length !== headers.length || values.some(v => typeof v !== "string"))
+    if (!Array.isArray(values) || values.length !== headers.length || (!typed && values.some(v => typeof v !== "string")))
       throw Error("每行须为与 headers 等宽的文字数组");
     return "<tr>" + values.map(value => {
-      const text = value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll("\n","<br>");
-      return "<" + tag + "><p>" + text + "</p></" + tag + ">";
+      const text = String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll("\n","<br>");
+      const type = typed && value != null ? ' data-cell-type="' + (typeof value === "string" ? "text" : typeof value) + '"' : "";
+      return "<" + tag + type + "><p>" + text + "</p></" + tag + ">";
     }).join("") + "</tr>";
   }
   return "<table><tbody>" + row(headers,"th") + rows.map(values => row(values,"td")).join("") + "</tbody></table>";
@@ -219,6 +218,44 @@ function renderStructure(state, html) {
   return patchSource(body, patches);
 }
 
+function importGrid(state, grid, { bottom, right }) {
+  if (bottom <= grid.height && right <= grid.width) return grid;
+  if (Math.max(bottom, grid.height) * Math.max(right, grid.width) > maxTableSlots)
+    throw Error("导入后表格过大，请缩小 source_range 或使用独立工作簿。");
+  state.originalAttrs ??= new Map(cellNodes(state.node).map(cell => [cell, JSON.stringify(cell.attrs)]));
+  // Grow at the outer edge only, keeping all existing cell addresses stable.
+  for (const [op, axis, target] of [["insert_columns", "width", right], ["insert_rows", "height", bottom]]) {
+    while (grid[axis] < target) {
+      const tail = grid.byNode.get(grid.matrix.at(-1)?.at(-1));
+      if (!tail) throw Error("无法扩展空表，请使用 table:new 新建表格。");
+      const cell = cellAddress(tail.row + 1, tail.column + 1);
+      const count = Math.min(10000, target - grid[axis]);
+      applyTableStructure(state.node, new Set(grid.byNode.keys()), { op, cell, count, side: "after" }, state.changed);
+      grid = tableGrid(state.node);
+    }
+  }
+  return grid;
+}
+
+// Operations address the input snapshot. Receipts and checks use final table
+// numbers, including insertions before existing tables and multiple appends.
+function reviewTables(tables, patches, states) {
+  const ordered = patches.filter(item => item.created);
+  if (!ordered.length) return tables;
+  for (const { node } of tables.values()) {
+    let parent = node;
+    while (parent && !states.get(parent)?.deleted) parent = parent.parentNode;
+    if (!parent) ordered.push({ start: node.sourceCodeLocation.startOffset, node });
+  }
+  const final = new Map();
+  for (const item of ordered.sort((a, b) => a.start - b.start)) {
+    const id = tableId(final.size);
+    if (item.created) item.created.table = id;
+    final.set(id, item);
+  }
+  return final;
+}
+
 export function editDocumentTables(html, operations, inspect) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供非空的表格操作数组");
   const {tables,blocks,appendAt} = documentIndex(html);
@@ -226,6 +263,14 @@ export function editDocumentTables(html, operations, inspect) {
   forEachTableOperation(operations, ({table, ...op}) => {
     const report = {op:op.op, ...(table && {table})};
     results.push(report);
+    if (op.op === "import_file") {
+      Object.assign(report, op.data.report);
+      if (table === "new") {
+        const [headers, ...rows] = op.data.rows;
+        patches.push({start:appendAt, end:appendAt, content:newTable({headers,rows}, true), created:report});
+        return;
+      }
+    }
     if (op.op === "create_table") {
       let at = appendAt;
       if (op.anchor) {
@@ -234,7 +279,7 @@ export function editDocumentTables(html, operations, inspect) {
         const loc = node.sourceCodeLocation;
         at = op.side === "before" ? loc.startOffset : loc.endOffset;
       } else if (op.side) throw Error("指定 side 时还需提供现有 B 或 T 编号作为 anchor");
-      patches.push({start:at,end:at,content:newTable(op)});
+      patches.push({start:at,end:at,content:newTable(op),created:report});
       return;
     }
     const {node} = required(tables, table, "表格");
@@ -247,7 +292,8 @@ export function editDocumentTables(html, operations, inspect) {
     }
     let entries, structuralEdit;
     if (isCellEdit(op)) {
-      entries = tableEntries(tableGrid(node));
+      const grid = tableGrid(node);
+      entries = tableEntries(op.op === "import_file" ? importGrid(state, grid, op.data.box) : grid);
       const changed = updateCells(entries, op, report, entries, state.audit);
       for (const cell of changed) state.changed.add(cell);
       report.changed ??= changed.size ?? changed.length;
@@ -277,11 +323,13 @@ export function editDocumentTables(html, operations, inspect) {
       }
     }
   }
+  const final = reviewTables(tables, patches, states);
   inspect?.(table => {
-    const { node } = required(tables, table, "表格");
+    const entry = required(final, table, "表格");
+    const node = entry.node ?? parseFragment(entry.content).childNodes[0];
     if (states.get(node)?.deleted) throw Error(table + " 已在本批操作中删除");
     const grid = tableGrid(node);
     return { id: table, name: table, cells: documentTableCells(tableEntries(grid)), grid };
-  }, formulaCount);
+  }, formulaCount, patches.filter(p => p.created).map(p => p.created.table));
   return {html:patchSource(html,patches),results};
 }

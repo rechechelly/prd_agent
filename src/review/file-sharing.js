@@ -13,7 +13,7 @@ export async function shareFile(doc) {
     await flush();
     let state = await api("share", { ...ref, lookup: true });
     dialog(ui("分享「") + title + "」",
-      `<label class="shareSetting"><span>${ui("开启链接分享")}</span><input type="checkbox" role="switch" id="shareEnabled"></label><input aria-label="${ui("分享链接")}" id="fileShareUrl" readonly>`,
+      `<label class="shareSetting"><span>${ui("开启链接分享")}</span><input type="checkbox" role="switch" id="shareEnabled"></label><input aria-label="${ui("分享链接")}" id="fileShareUrl" readonly>${doc.type === "文档" ? "<small>" + ui("关闭分享后，已有的图片和视频直链仍可访问。") + "</small>" : ""}`,
       () => {
         navigator.clipboard.writeText(state.url).then(() => toast(ui("链接已复制")))
           .catch(() => { $("fileShareUrl").select(); toast(ui("请复制选中的链接")); });

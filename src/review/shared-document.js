@@ -46,7 +46,7 @@ export function bindSharedDocument(frame, title, openImage, notice, openPrototyp
   const doc = frame.contentDocument, win = doc.defaultView;
   const listeners = new AbortController(), opts = { signal: listeners.signal };
   const style = doc.createElement("style");
-  style.textContent = 'img[src^="data:image/" i]{cursor:zoom-in}[data-xuye-selected]{outline:2px solid #7795eb!important;outline-offset:-2px;box-shadow:inset 0 0 0 9999px #5279ed21}';
+  style.textContent = 'img{cursor:zoom-in}[data-xuye-selected]{outline:2px solid #7795eb!important;outline-offset:-2px;box-shadow:inset 0 0 0 9999px #5279ed21}';
   doc.head.append(style);
   const bar = floatingToolbar(ui("单元格工具"));
   bar.classList.add("sharedCellTools");
@@ -142,7 +142,7 @@ export function bindSharedDocument(frame, title, openImage, notice, openPrototyp
       return;
     }
     const image = e.target.closest("img");
-    if (!image?.naturalWidth || !/^data:image\//i.test(image.currentSrc) || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+    if (!image?.naturalWidth || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     e.preventDefault();
     openImage(image);
   }, opts);

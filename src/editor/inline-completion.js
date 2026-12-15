@@ -64,6 +64,7 @@ async function requestCompletion(context, file, signal) {
 
 export function editorCompletion({ getFile, isActive, autoEnabled, markdown, status }) {
   const key = new PluginKey("inlineCompletion");
+  let skipAutoFor;
   let view, debounce, tab, controller, candidate, previous, composing = false, accepting = false;
   function reset() {
     clearTimeout(debounce);
@@ -240,6 +241,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     state: {
       init: () => DecorationSet.empty,
       apply(tr, current, old) {
+        if (tr.docChanged) skipAutoFor = tr.getMeta("skipAutoCompletion") ? tr.doc : undefined;
         return tr.getMeta(key) ?? (tr.docChanged || !tr.selection.eq(old.selection) ? DecorationSet.empty : current);
       },
     },
@@ -267,7 +269,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         if (!changed && selection.eq(old.selection)) return;
         const reschedule = debounce !== undefined;
         reset();
-        if (!accepting && (changed || reschedule)) schedule();
+        if (!accepting && doc !== skipAutoFor && (changed || reschedule)) schedule();
       }, destroy() { reset(); view = undefined; } };
     },
   });

@@ -19,6 +19,8 @@ import {
   updateFileShares,
 } from "./sharing/files.mjs";
 import { imageAttachment, uploadAttachment } from "./attachments/attachments.mjs";
+import { publicDocument, imageResource } from "./attachments/document-images.mjs";
+import { serveResource, uploadVideo } from "./attachments/resources.mjs";
 import http from "node:http";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
@@ -161,6 +163,11 @@ const server = http.createServer(async (req, res) => {
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
+    const resource = /^\/api\/resources\/([^/]+)$/.exec(p);
+    if (resource) {
+      if (!["GET", "HEAD"].includes(method)) fault("不支持此方法", 405);
+      return await serveResource(req, res, resource[1], url.searchParams.get("download") === "1");
+    }
     if (!["GET", "POST"].includes(method)) fault("不支持此方法", 405);
     if (
       method === "POST" &&
@@ -236,10 +243,17 @@ const server = http.createServer(async (req, res) => {
         return renderShare(data, key);
       if (kind !== "api/public") fault("无此页面", 404);
       if (method === "GET" && action === "events") return stream(res, key);
-      if (method === "GET" && !action) return send(res, data);
+      if (method === "GET" && !action) return send(res, await publicDocument(data, cookiePath));
       fault("无此页面", 404);
     }
     if (!auth) fault("请登录后再继续", 401);
+    if (p === "/api/images" && method === "POST") {
+      const id = await imageResource((await body(req))?.src);
+      if (!id) fault("图片格式无效", 415);
+      return send(res, { id });
+    }
+    if (p === "/api/videos" && method === "POST")
+      return send(res, await uploadVideo(req));
     const imageRoute = /^\/api\/attachments\/([a-f0-9]{64})$/.exec(p);
     if (imageRoute && method === "GET") {
       const image = imageAttachment(imageRoute[1]);

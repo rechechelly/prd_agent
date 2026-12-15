@@ -1,3 +1,6 @@
+import { resourceURL } from "../resource-link";
+import { createVideoPlayer } from "../video-player";
+import { VIDEO_ID_PATTERN } from "../../shared/document-video.mjs";
 import { initLanguage, ui } from "../i18n.js";
 import { installImageViewer } from "../workspace/image-viewer";
 import { bindSharedDocument } from "./shared-document";
@@ -31,9 +34,20 @@ function documentPage(content, part) {
     for (const link of links) link.setAttribute("href", "about:srcdoc" + link.getAttribute("href"));
     return (parsed.doctype ? "<!doctype html>" : "") + parsed.documentElement.outerHTML;
   }
+  for (const video of parsed.querySelectorAll("video")) {
+    const id = video.dataset.videoId;
+    if (!VIDEO_ID_PATTERN.test(id)) {
+      video.remove();
+      continue;
+    }
+    const clean = parsed.createElement("video");
+    clean.dataset.videoId = id;
+    video.replaceWith(clean);
+  }
   const policy = parsed.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+  const media = resourceURL("");
+  policy.content = `default-src 'none'; style-src 'unsafe-inline'; img-src data: ${media}; media-src ${media}; base-uri 'none'; form-action 'none'`;
   parsed.head.prepend(policy);
   if (part === "document" || (part === "prd" && !parsed.head.querySelector("style"))) {
     const style = parsed.createElement("style");
@@ -69,12 +83,17 @@ function show(nextPart) {
     sheetGrid = mountSpreadsheet($("publicSheet"), item.workbook, { readOnly: true });
     return;
   }
-  view.setAttribute("sandbox", documentView ? "allow-same-origin" : "allow-scripts allow-forms");
+  view.setAttribute("sandbox", documentView ? "allow-same-origin allow-downloads" : "allow-scripts allow-forms");
   if (documentView) {
     view.onload = () => {
       const doc = view.contentDocument;
       if (doc?.URL !== "about:srcdoc" || !doc.body) return;
       unbind?.();
+      for (const node of doc.querySelectorAll("video[data-video-id]")) {
+        const video = doc.createElement("video");
+        video.dataset.videoId = node.dataset.videoId;
+        node.replaceWith(createVideoPlayer(video, resourceURL(video.dataset.videoId)));
+      }
       unbind = bindSharedDocument(view, item.title, openImage, message => { $("err").textContent = message; },
         single ? null : () => show("html"));
     };

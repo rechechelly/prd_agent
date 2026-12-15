@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import test from "node:test";
+import { launchBrowser, savedWorkspace } from "./browser-workspace.mjs";
+
+// Exercise the real composer, queue, Agent route and Pi prompt. Only the provider is local.
+async function fixture(t, docs) {
+  const prompts = [];
+  const provider = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { messages } = JSON.parse(body);
+    const { content } = messages.findLast(message => message.role === "user");
+    const parts = Array.isArray(content) ? content : [{type: "text", text: content}];
+    prompts.push({ prompt: parts.find(part => part.type === "text").text,
+      images: parts.filter(part => part.type === "image_url").map(part => part.image_url.url) });
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    for (const delta of [{ role: "assistant", content: "已核验引用" + prompts.length }, {}]) {
+      res.write("data: " + JSON.stringify({ id: "fixture", model: "fixture", object: "chat.completion.chunk",
+        choices: [{ index: 0, delta, finish_reason: delta.content ? null : "stop" }] }) + "\n\n");
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  provider.listen(0, "127.0.0.1");
+  await once(provider, "listening");
+  t.after(() => { provider.closeAllConnections(); provider.close(); });
+  const browser = await launchBrowser(t);
+  const page = await savedWorkspace(t, browser, docs[0]);
+  const { revision } = await (await page.request.get("/api/workspace")).json();
+  for (const [endpoint, data] of [
+    ["workspace", { revision, data: { docs, folders: [], chats: [], completionEnabled: false } }],
+    ["providers/save", { name: "Local", base: "http://127.0.0.1:" + provider.address().port + "/v1",
+      apiKey: "local-fixture", models: ["fixture"] }],
+  ]) {
+    const response = await page.request.post("/api/" + endpoint, { data });
+    assert.ok(response.ok(), await response.text());
+  }
+  await page.reload();
+  const chips = page.locator("#references .ref");
+  async function quote(file) {
+    const row = page.locator(".tree-row").filter({ has: page.locator('[data-node="' + file.id + '"]') });
+    await row.hover();
+    await row.locator(".node-quote").click();
+    await chips.filter({ hasText: file.title }).waitFor();
+  }
+  async function send(file, question) {
+    const previous = prompts.length;
+    await page.locator("#question .ProseMirror").fill(question);
+    const [response] = await Promise.all([page.waitForResponse(r =>
+      r.url().endsWith("/api/agent") && r.request().postDataJSON()?.mode === "chat"),
+      page.locator("#askForm .send").click()]);
+    const input = response.request().postDataJSON();
+    assert.equal(input.doc, file.id);
+    assert.equal(input.question, question);
+    assert.ok(response.ok(), await response.text());
+    await page.locator("#conversation").getByText("已核验引用" + (previous + 1)).waitFor();
+    assert.equal(prompts.length, previous + 1);
+    assert.equal(await chips.count(), 0);
+    const {prompt, images} = prompts.at(-1);
+    assert.ok(prompt.includes("User: " + question));
+    const refs = JSON.parse(prompt.match(/^References: (.+)$/m)[1]);
+    return { sent: input.refs, refs, images };
+  }
+  return { page, chips, quote, send };
+}
+
+test("多文件引用与选区通过 Agent 队列到达模型", { timeout: 60000 }, async t => {
+  const doc = { id: randomUUID(), title: "订阅需求", type: "文档",
+    html: "<p>退款规则</p><table><tr><td>第一张表</td></tr></table><p>按渠道展示</p>" +
+      "<table><tr><td>渠道</td><td>实付</td></tr><tr><td>网页</td><td>725</td></tr></table><p>保留结尾</p>" };
+  const book = { id: randomUUID(), title: "订单台账", type: "表格", workbook: { sheets: [
+    { id: "orders", name: "订单", cells: { A1: { value: "渠道" }, B1: { value: "金额" }, A2: { value: "网页" },
+      B2: { value: 725 }, C2: { formula: "=B2*2" }, D2: { value: "未引用字段" } } },
+    { id: "refunds", name: "退款", cells: { A1: { value: "已退" }, B2: { value: 87 } } },
+  ] } };
+  const html = { id: randomUUID(), title: "退款原型.html", type: "交互 HTML", html: "<button>确认退款</button>" };
+  const board = { id: randomUUID(), title: "退款流程", type: "画布", scene: [
+    { id: "state", type: "text", text: "待审批", x: 20, y: 20, width: 120, height: 36, version: 1, versionNonce: 4 },
+  ] };
+  const image = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+  const screenshot = { id: randomUUID(), title: "审批截图", type: "文档",
+    html: '<p>截图</p><img src="' + image + '" alt="审批示意" width="80" height="60"><p>结束</p>' };
+  const { page, chips, quote, send } = await fixture(t, [doc, book, html, board, screenshot]);
+  const editor = page.locator("#editor .ProseMirror");
+  const table = editor.locator("table").nth(1);
+  const cellTools = page.getByRole("toolbar", { name: "单元格工具" });
+  await t.test("目录引用、去重与移除，四种在线文件的引用内容和读取路径", async () => {
+    for (const file of [doc, html, book, board, book]) await quote(file);
+    assert.equal(await chips.count(), 4);
+    await chips.filter({ hasText: board.title }).click();
+    assert.equal(await chips.count(), 3);
+    await quote(board);
+    const { refs, sent } = await send(doc, "对照这些材料说明退款流程");
+    const ids = [doc, html, book, board].map(file => file.id);
+    assert.deepEqual(sent.map(r => r.id), ids);
+    assert.deepEqual(refs.map(r => r.read_online_file.id), ids);
+    assert.deepEqual(refs.map(r => r.type), ["document", "html", "spreadsheet", "canvas"]);
+    assert.equal(refs[0].content, doc.html);
+    assert.equal(refs[1].content, html.html);
+    assert.match(refs[2].content, /订单.*退款/);
+    assert.match(refs[3].content, /待审批/);
+    for (const ref of refs) assert.ok(ref.path.startsWith("../online/" + ref.read_online_file.id));
+  });
+  await t.test("正文划词工具可替换先前选区，只引用最后一次所选片段", async () => {
+    for (const text of ["退款规则", "按渠道展示"]) {
+      await editor.getByText(text, { exact: true }).click({clickCount: 3});
+      await page.getByRole("toolbar", {name: "选中文字样式"}).getByText("问 Agent").click();
+      await chips.filter({hasText: text}).waitFor();
+    }
+    assert.equal(await chips.count(), 1);
+    const { sent, refs } = await send(doc, "解释所选文字");
+    assert.equal(sent.length, 1);
+    assert.equal(doc.html.slice(sent[0].start, sent[0].end), "按渠道展示");
+    assert.equal(refs[0].whole_blocks, true);
+    assert.equal(refs[0].fragment, "<p>按渠道展示</p>");
+  });
+  await t.test("文档单元格与整表提问，第二张表不串到第一张", async () => {
+    const value = table.getByText("725", {exact: true});
+    await value.click();
+    await cellTools.getByText("问 Agent").click();
+    await chips.filter({ hasText: "B2" }).waitFor();
+    const one = await send(doc, "说明当前单元格的值");
+    assert.equal(one.sent[0].tableIndex, 1);
+    assert.equal(one.refs[0].table, "T2");
+    assert.deepEqual(JSON.parse(one.refs[0].fragment).map(c => [c.cell, c.header, c.text]), [["B2", "实付", "725"]]);
+    await value.hover();
+    await page.getByRole("button", { name: "选中全部单元格" }).click();
+    await cellTools.getByText("问 Agent").click();
+    await chips.filter({ hasText: "A1" }).waitFor();
+    const all = await send(doc, "复核整张表");
+    assert.equal(all.refs[0].table, "T2");
+    assert.deepEqual(JSON.parse(all.refs[0].fragment).map(c => c.cell), ["A1", "B1", "A2", "B2"]);
+  });
+  await t.test("工作簿点选公式、拖选范围、跨 Sheet 同地址，保留独立引用", async () => {
+    await page.goto("/qa/" + book.id);
+    const ask = page.getByRole("toolbar", { name: "选区工具" }).getByText("问 Agent");
+    const cell = address => page.locator('.ss-cell[data-cell="' + address + '"]');
+    await cell("C2").click();
+    await ask.click();
+    await chips.filter({hasText: "C2"}).waitFor();
+    await cell("A1").hover();
+    await page.mouse.down();
+    await cell("B2").hover();
+    await page.mouse.up();
+    await ask.click();
+    await chips.filter({hasText: "A1:B2"}).waitFor();
+    await page.getByRole("tab", { name: "退款", exact: true }).click();
+    await cell("B2").click();
+    await ask.click();
+    await chips.filter({hasText: "退款"}).waitFor();
+    const {refs, sent} = await send(book, "解释这两张工作表的数值差异");
+    assert.deepEqual(sent.map(r => [r.sheet, r.ranges]), [["orders", ["C2","A1:B2"]],["refunds", ["B2"]]]);
+    assert.deepEqual(refs.map(r => r.content_version), sent.map(r => r.version));
+    assert.deepEqual(refs.map(r => r.sheet_name), ["订单","退款"]);
+    assert.deepEqual(refs.map(r => r.cells.find(c => c.address === "B2").value), [725,87]);
+    const formula = refs[0].cells.find(c => c.address === "C2");
+    assert.equal(formula.formula, "=B2*2");
+    assert.equal(formula.value, 1450);
+    assert.equal(refs[0].cells.length, 5);
+  });
+  await t.test("HTML 源码选区的起止位置与片段", async () => {
+    await page.goto("/qa/" + html.id);
+    await page.locator("#sourceMode").click();
+    const code = page.locator("#htmlInput");
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.getByRole("toolbar", {name: "所选源码"}).getByText("问 Agent").click();
+    await chips.first().waitFor();
+    const {refs} = await send(html, "说明这个按钮的作用");
+    assert.equal(refs[0].fragment, html.html);
+    assert.deepEqual([refs[0].start, refs[0].end], [0,html.html.length]);
+  });
+  await t.test("画布会话接收目录拖入的 HTML 和按钮引用的文档", async () => {
+    await page.goto("/qa/" + board.id);
+    await page.locator("#boardPage .excalidraw").waitFor();
+    await quote(doc);
+    await page.locator('[data-node="' + html.id + '"]').dragTo(page.locator("#question .ProseMirror"));
+    await chips.filter({hasText: html.title}).waitFor();
+    const {refs} = await send(board, "核对画布与需求和页面的差异");
+    assert.deepEqual(refs.map(r => r.read_online_file.id), [doc.id, html.id]);
+    assert.deepEqual(refs.map(r => r.content), [doc.html, html.html]);
+  });
+  await t.test("文档图片选区对应正确的图像 ID 和模型图片参数", async () => {
+    await page.goto("/qa/" + screenshot.id);
+    // An unmodified click opens the image viewer instead of keeping the selection.
+    await editor.locator("img").click({ modifiers: ["Alt"] });
+    await page.getByRole("toolbar", {name: "选中文字样式"}).getByText("问 Agent").click();
+    await chips.filter({hasText: "审批示意"}).waitFor();
+    const { sent, refs, images } = await send(screenshot, "检查这张图片");
+    assert.deepEqual(refs[0].image_ids, sent[0].imageIds);
+    assert.ok(refs[0].fragment.includes(sent[0].imageIds[0]));
+    assert.deepEqual(images, [image]);
+  });
+});

@@ -30,7 +30,7 @@ async function publicAddress(hostname) {
   const { address } = await lookup(hostname, { family: 4 });
   if (!privateRanges.check(address)) return address;
   // Retry public package registries over authenticated DNS if split DNS supplies a private address.
-  if (["pypi.org", "files.pythonhosted.org"].includes(hostname)) {
+  if (["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"].includes(hostname)) {
     const result = await fetch(
       "https://1.1.1.1/dns-query?type=A&name=" + hostname,
       {

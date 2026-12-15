@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { directory } from "../storage.mjs";
 import { managedSkillDirectory } from "../skills.mjs";
@@ -6,25 +7,38 @@ import { fileURLToPath } from "node:url";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { FileError, ok, err } from "@earendil-works/pi-durable/env";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
+import { sessionOnline } from "./session-online.mjs";
+import { readTaskImport } from "./file-tools.mjs";
+
+export const packageDirectory = path.join(realpathSync(directory), "agent-packages");
+const pythonPackages = path.join(packageDirectory, "python");
+const nodePrefix = path.join(packageDirectory, "node");
+const nodeModules = path.join(nodePrefix, "lib", "node_modules");
 
 export function taskBash(network) {
   return createBashTool({
     prepare(execution) {
       execution.inheritEnv = false;
       execution.env = {
-        PATH:
-          path.join(execution.cwd, ".python-packages", "bin") +
-          ":/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+        PATH: [
+          path.resolve(execution.cwd, "../inputs/bin"),
+          "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin",
+          path.join(pythonPackages, "bin"), path.join(nodePrefix, "bin"),
+        ].join(path.delimiter),
         PIP_NO_INPUT: "1",
         HOME: execution.cwd,
-        PIP_TARGET: path.join(execution.cwd, ".python-packages"),
-        PYTHONPATH: path.join(execution.cwd, ".python-packages"),
+        PIP_TARGET: pythonPackages,
+        PYTHONPATH: pythonPackages,
         PIP_DISABLE_PIP_VERSION_CHECK: "1",
+        npm_config_prefix: nodePrefix,
+        npm_config_global: "true",
+        NODE_PATH: nodeModules,
         ...(process.platform === "darwin" && {
           PIP_USE_DEPRECATED: "legacy-certs",
         }),
         ...network,
         TASK_WORKSPACE_SKILLS: managedSkillDirectory,
+        TASK_PACKAGES: packageDirectory,
         TMPDIR: execution.cwd,
         LANG: "en_US.UTF-8",
       };
@@ -51,9 +65,10 @@ export async function createStage() {
   return fs.mkdtemp(path.join(await fs.realpath(parent), "run-"));
 }
 
-export async function taskEnvironment(stage, files, skills, resumed = false) {
+export async function taskEnvironment(stage, files, skills, resumed = false, identity) {
   const work = path.join(stage, "work"),
     inputs = path.join(stage, "inputs");
+  const online = await sessionOnline(stage, identity);
   await fs.mkdir(work, { recursive: resumed });
   await fs.mkdir(path.join(inputs, "skills"), { recursive: true });
   for (const [name, data] of Object.entries(files)) {
@@ -75,10 +90,15 @@ export async function taskEnvironment(stage, files, skills, resumed = false) {
       path.join(inputs, "network.py"),
     );
   }
-  // The stable alias lives in protected inputs; its target is the sole writable
-  // directory shared by tasks in this workspace. Other workspaces use their own XUYE_DATA.
-  await fs.mkdir(managedSkillDirectory, { recursive: true, mode: 0o700 });
-  if (!(await fs.lstat(managedSkillDirectory)).isDirectory()) throw Error("工作区技能需要存放在独立目录中");
+  // Only these workspace directories survive task cleanup. The host never
+  // imports packages installed by an agent or follows links inside them.
+  for (const dir of [managedSkillDirectory, packageDirectory]) {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    if (!(await fs.lstat(dir)).isDirectory()) throw Error("工作区技能和依赖需要存放在独立目录中");
+  }
+  const bin = path.join(inputs, "bin");
+  await fs.mkdir(bin, { recursive: true });
+  await fs.writeFile(path.join(bin, "pip"), '#!/bin/sh\nexec python3 -m pip "$@"\n', { mode: 0o700 });
   const agentDirectory = path.join(inputs, ".agents");
   await fs.mkdir(agentDirectory, { recursive: true });
   async function mountLink(target, link) {
@@ -89,6 +109,8 @@ export async function taskEnvironment(stage, files, skills, resumed = false) {
   }
   await mountLink(managedSkillDirectory, path.join(agentDirectory, "skills"));
   await mountLink(agentDirectory, path.join(work, ".agents"));
+  // ESM resolution walks parent directories and ignores NODE_PATH.
+  await mountLink(nodeModules, path.join(stage, "node_modules"));
   if (!resumed)
     await fs.symlink(path.join(inputs, "skills"), path.join(work, "skills"));
   const env = new TaskEnvironment({
@@ -106,5 +128,6 @@ export async function taskEnvironment(stage, files, skills, resumed = false) {
     }
   }
   await mountSkills();
-  return { env, inputs, mountSkills };
+  const readImportFile = name => readTaskImport(work, inputs, files, name);
+  return { env, inputs, mountSkills, online, readImportFile };
 }

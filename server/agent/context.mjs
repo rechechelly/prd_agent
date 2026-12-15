@@ -62,7 +62,7 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
         originalFile = key + "." + title.split(".").at(-1).toLowerCase();
         files[originalFile] = () => attachmentBytes(ref.id);
       }
-      file = key + ".txt";
+      file = originalFile && /\.(csv|tsv)$/.test(originalFile) ? originalFile : key + ".txt";
     } else if (ref.kind === "file") {
       const source = resolveFile(docs, ref);
       if (!source) fault("引用的文件已删除，请移除引用后重试", 409);
@@ -88,13 +88,14 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       list.push({ title, content });
       continue;
     }
-    files[file] = content;
-    const reference = { title, file, ...(originalFile && { originalFile }) };
+    if (file !== originalFile) files[file] = content;
+    const reference = { title, file, ...(originalFile && { originalFile }), ...(ref.historyOnly && { historyOnly: true }) };
     if (!ref.historyOnly && content.length <= remaining) {
-      reference.content = content;
+      reference[file === originalFile ? "preview" : "content"] = content;
       remaining -= content.length;
     }
     list.push(reference);
   }
-  return { list, pictures };
+  const hasTableUpload = list.some(ref => !ref.historyOnly && /\.(?:csv|tsv|xlsx?)$/i.test(ref.originalFile));
+  return { list, pictures, hasTableUpload };
 }

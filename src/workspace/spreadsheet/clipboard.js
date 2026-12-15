@@ -3,7 +3,7 @@ import { address, ROWS, COLS } from "./geometry";
 import { paintCell } from "./cell-format";
 import { translateFormula, cellFromText } from "../../../shared/workbook.mjs";
 
-import { parseDelimited, quoteField } from "./delimited";
+import { parseDelimited, quoteField } from "../../../shared/delimited.mjs";
 
 import { checkSize, selectedChanges } from "./ranges";
 
@@ -13,7 +13,7 @@ function tsv(input) {
   parseDelimited(input, "\t", (cells) => {
     checkSize(matrix.length + 1, cells.length);
     matrix.push(cells.map(cellFromText));
-  });
+  }, ui);
   return matrix;
 }
 

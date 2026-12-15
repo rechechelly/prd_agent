@@ -115,7 +115,12 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
   });
   assert.ok(initialized.ok(), await initialized.text());
 
-  const work = onlineWorkspace([owner, file], owner.id);
+  const work = onlineWorkspace([owner, file], owner.id, null, {
+    readImportFile(name) {
+      assert.equal(name, "codes.csv");
+      return Buffer.from("来源编号\n001\n002");
+    },
+  });
   const read = onlineFileTools(work).find(tool => tool.name === "read_online_file");
   const edit = onlineTableTool(work);
   const meta = await toolResult(read, {id: file.id});
@@ -123,11 +128,15 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
   assert.equal(meta.content_version, baseVersion);
   const oneCell = await toolResult(edit, {id: file.id, base_version: meta.content_version,
     operations: [{op: "set_cells", sheet, cells: [{cell: "C1", value: "核验状态"}]}]});
-  const fill = [{op: "fill_range", sheet, range: "C2:C" + rows, value: "已核验"}];
+  const fill = [
+    {op: "import_file", sheet, cell: "D1", path: "codes.csv"},
+    {op: "fill_range", sheet, range: "C2:C" + rows, value: "已核验"},
+  ];
   const stale = await edit.execute({id: file.id, base_version: baseVersion, operations: fill});
   assert.equal(stale.isError, true);
   assert.match(stale.output[0].text, /版本/);
   const updated = await toolResult(edit, {id: file.id, base_version: oneCell.content_version, operations: fill});
+  assert.equal(updated.reports.at(-1).range, "D1:D3");
   assert.equal(updated.sample.at(-1).value, "已核验");
   const last = await toolResult(read, {id: file.id, sheet, range: "C" + rows});
   assert.equal(last.cells[0].value, "已核验");
@@ -154,6 +163,7 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
     await page.waitForFunction(() => !document.querySelector("#adoptAgentEdit").disabled);
     assert.equal(await cell("C1").textContent(), "核验状态");
     assert.equal(await cell("C2").textContent(), "已核验");
+    assert.equal(await cell("D2").textContent(), "001");
     const address = page.locator(".ss-address");
     await address.fill("C" + rows);
     await address.press("Enter");
@@ -167,6 +177,7 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
     await cell("A1").waitFor();
     assert.equal(await bar.isHidden(), true);
     assert.equal(await cell("C1").textContent(), keep ? "核验状态" : "");
+    assert.equal(await cell("D2").textContent(), keep ? "001" : "");
     const persisted = savedFile();
     assert.equal(hash(persisted.workbook), keep ? updated.content_version : baseVersion);
     assert.ok(!persisted.externalReviews?.length);

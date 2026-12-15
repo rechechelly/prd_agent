@@ -1,0 +1,63 @@
+.document-video-player {
+  max-width: 100%;
+  overflow: hidden;
+  margin: 14px 0;
+  border: 1px solid #e1e2ec;
+  border-radius: 10px;
+  background: #fafaff;
+  color: #52536a;
+  font: 13px/1.4 system-ui, sans-serif;
+  user-select: none;
+}
+.document-video-player.ProseMirror-selectednode {
+  outline: 2px solid #6855c6;
+}
+.document-video-player video {
+  display: block;
+  width: 100%;
+  max-height: min(70vh, 720px);
+  background: #11121a;
+}
+.document-video-player [role="status"] {
+  padding: 10px 12px 0;
+}
+.video-actions, .video-actions :is(label, button, a) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.video-actions {
+  flex-wrap: wrap;
+  padding: 5px 10px;
+}
+.video-actions label {
+  margin-right: auto;
+}
+.video-actions :is(button, a, select) {
+  min-height: 30px;
+  background: transparent;
+  padding: 3px 6px;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.video-actions select {
+  background: white;
+  border: 1px solid #ddddea;
+}
+.video-actions :is(button, a, select):hover {
+  background: #eeebff;
+  color: #5440b2;
+}
+.video-actions .video-delete:hover {
+  background: #fce9eb;
+  color: #ad2d3d;
+}
+.video-actions :is(i, svg) {
+  display: block;
+  width: 16px;
+  height: 16px;
+}

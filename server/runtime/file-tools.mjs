@@ -14,24 +14,49 @@ const exec = promisify(execFile);
 const helper = fileURLToPath(new URL("./task-files.py", import.meta.url));
 const maxFileBytes = 32 * 1024 * 1024;
 
-export function taskFileTools(work, inputs) {
-  // The native tools work on private snapshots. Only the descriptor-relative transfer
-  // touches shell-writable paths, including when scripts run concurrently with Pi.
-  const stage = path.dirname(work);
-  async function transfer(action, root, name, temp, signal, byteLimit, digest) {
-    const args = ["-I", helper, action, root, name, temp, String(byteLimit)];
-    if (digest !== undefined) args.push(digest);
-    try {
-      const { stdout } = await exec("python3", args, { signal });
-      return stdout.trim();
-    } catch (error) {
-      throw Error(error.stderr?.trim() || error.message);
-    }
+// Only the descriptor-relative transfer touches shell-writable paths, including
+// when scripts run concurrently with Pi or a table import.
+async function transfer(action, root, name, temp, signal, byteLimit, digest) {
+  const args = ["-I", helper, action, root, name, temp, String(byteLimit)];
+  if (digest !== undefined) args.push(digest);
+  try {
+    const { stdout } = await exec("python3", args, { signal });
+    return stdout.trim();
+  } catch (error) {
+    throw Error(error.stderr?.trim() || error.message);
   }
+}
+
+export async function readTaskImport(work, inputs, files, name) {
+  if (typeof name !== "string" || !name || name.includes("\0"))
+    throw Error("请指定本次任务中的文件路径");
+  const absolute = path.resolve(work, name);
+  const attachment = path.dirname(absolute) === inputs && Object.hasOwn(files, path.basename(absolute));
+  const root = attachment ? inputs : work;
+  const relative = path.relative(root, absolute);
+  if (!relative || relative.startsWith("../") || relative === ".." || (!attachment && name.split("/").includes("..")))
+    throw Error("只允许导入本次任务中的文件或附件");
+  const temp = await fs.mkdtemp(path.join(path.dirname(work), "import-"));
+  try {
+    const snapshot = path.join(temp, "data");
+    const digest = await transfer("snapshot", root, relative, snapshot, undefined, maxAttachmentBytes);
+    if (digest === "missing") throw Error("未找到本次任务中的文件，请检查 path");
+    return await fs.readFile(snapshot);
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true });
+  }
+}
+
+export function taskFileTools(work, inputs) {
+  const stage = path.dirname(work), online = path.join(stage, "online");
   function location(name, writing) {
     if (typeof name !== "string" || name.includes("\0") || name.split("/").includes(".."))
       throw Error("请使用任务目录内的路径");
     const relative = path.relative(work, path.resolve(work, name));
+    if (path.dirname(name) === online) {
+      if (writing) throw Error("在线文件为只读，请通过在线编辑工具修改");
+      return [online, path.basename(name)];
+    }
     if (!relative || relative.startsWith("../") || relative === "..") throw Error("路径超出本次任务目录");
     if (relative.startsWith(".agents/skills/"))
       return [managedSkillDirectory, relative.slice(".agents/skills/".length)];
@@ -48,6 +73,11 @@ export function taskFileTools(work, inputs) {
     async function snapshot(file) {
       if (!snapshots.has(file)) {
         const [root, name] = location(file, writing);
+        // Host-published snapshots are immutable and can be read in place.
+        if (root === online) {
+          if (!(await fs.lstat(file)).isFile()) throw Error("无效的在线文件");
+          return { temp: file };
+        }
         const temp = path.join(tempDir, String(snapshots.size));
         const digest = await transfer("snapshot", root, name, temp, signal, writing ? maxFileBytes : maxAttachmentBytes);
         snapshots.set(file, { root, name, temp, digest });

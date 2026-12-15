@@ -1,0 +1,104 @@
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { directory } from "../storage.mjs";
+
+const sha256 = data => createHash("sha256").update(data).digest("hex");
+const cacheFor = key => path.join(directory, "agent-online", key);
+const removeTree = folder => fs.rm(folder, { recursive: true, force: true });
+
+function checkName(name) {
+  if (typeof name !== "string" || !name || name.startsWith(".") || /[\/\\\x00-\x1f]/.test(name))
+    throw Error("在线文件需要有效的文件名");
+}
+
+// Only hardlink current, authorized files into the sandbox. Neither the cache nor an
+// earlier task's set of files is mounted. The host serializes tasks per session.
+export async function sessionOnline(stage, identity) {
+  const view = path.join(stage, "online");
+  const key = identity && sha256(identity);
+  if (key) {
+    const owner = path.join(stage, ".session");
+    try { await fs.writeFile(owner, key, { flag: "wx" }); }
+    catch (error) {
+      if (error.code !== "EEXIST" || await fs.readFile(owner, "utf8") !== key)
+        throw Error("任务目录和当前会话不匹配");
+    }
+  }
+  await removeTree(view);
+  await fs.mkdir(view, { mode: 0o700 });
+  if (!key) return;
+  const cache = cacheFor(key);
+  await fs.mkdir(cache, { recursive: true, mode: 0o700 });
+  const mounted = new Map();
+  let pending = Promise.resolve();
+  function enqueue(operation) {
+    const result = pending.then(operation);
+    pending = result.catch(() => {});
+    return result;
+  }
+
+  async function put(name, content, digest = sha256(content)) {
+    checkName(name);
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw Error("在线文件版本无效");
+    const relative = "../online/" + name;
+    if (mounted.get(name) === digest) return relative;
+    const folder = path.join(cache, name);
+    const file = path.join(folder, digest);
+    const temp = path.join(stage, randomUUID());
+    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    try {
+      const files = await fs.readdir(folder, { withFileTypes: true });
+      const current = files.find(item => item.name === digest);
+      if (!current) {
+        await fs.writeFile(temp, content, { flag: "wx", mode: 0o400 });
+        await fs.rename(temp, file);
+      } else if (!current.isFile()) throw Error("无效的在线文件缓存");
+      await fs.link(file, temp);
+      await fs.rename(temp, path.join(view, name));
+      mounted.set(name, digest);
+      for (const previous of files)
+        if (previous !== current) await fs.unlink(path.join(folder, previous.name));
+    } finally {
+      await fs.rm(temp, { force: true });
+    }
+    return relative;
+  }
+
+  async function remove(name) {
+    checkName(name);
+    mounted.delete(name);
+    await fs.rm(path.join(view, name), { force: true });
+    await removeTree(path.join(cache, name));
+  }
+
+  return {
+    put: (...args) => enqueue(() => put(...args)),
+    list: () => enqueue(() => fs.readdir(cache)),
+    remove: name => enqueue(() => remove(name)),
+    clear: () => enqueue(async () => {
+      for (const name of await fs.readdir(cache)) await remove(name);
+    }),
+  };
+}
+
+// Only host-created markers outside the task's mounts establish stage ownership.
+export async function removeSessionOnline(identity) {
+  const key = sha256(identity);
+  await removeTree(cacheFor(key));
+  const parent = path.join(directory, "agent-work");
+  const entries = await fs.readdir(parent, { withFileTypes: true }).catch(error => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !/^run-[a-zA-Z0-9]{6}$/.test(entry.name)) continue;
+    const stage = path.join(parent, entry.name);
+    try {
+      if (await fs.readFile(path.join(stage, ".session"), "utf8") === key)
+        await removeTree(stage);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+}

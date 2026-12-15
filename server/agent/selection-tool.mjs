@@ -5,6 +5,7 @@ import { contentVersion } from "../workspace/online-files.mjs";
 
 export function selectionEditTool(workspace, scope) {
   return defineOnlineTool({
+    workspace,
     name:"edit_online_file",
     description:"Replace the selected fragment in file id with complete content. Preserve markup and tables. To edit table data, ask for a cell selection. Use format:markdown for whole blocks. For new paragraphs or lists after the selected block pass append:true, format:markdown and content.",
     parameters:obj({id:str(), content:str(), ...(scope.canAppend && {append:opt(bool()), format:documentFormat})}),

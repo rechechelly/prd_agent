@@ -65,7 +65,7 @@ function formulaHint(book, formula, error) {
   return hints.join("");
 }
 
-export function evaluateWorkbook(book, sheet, evaluate, maxChars) {
+export function evaluateWorkbook(book, sheet, evaluate) {
   if (new Set(evaluate.map(x => x.name)).size !== evaluate.length) throw Error("evaluate 中的 name 不能重复");
   const { values, describe } = calculation(book, evaluate.map(item => ({ ...item, sheet })));
   const results = values.map(({ value, error }, i) => ({ name: evaluate[i].name, value, ...(error && { error }) }));
@@ -75,7 +75,6 @@ export function evaluateWorkbook(book, sheet, evaluate, maxChars) {
     const hint = formulaHint(book, evaluate[firstError].formula, item.error);
     if (hint) item.hint = hint;
   }
-  if (JSON.stringify(results).length > maxChars) throw Error("计算结果过长，请减少 evaluate 项数");
   return { results, describe };
 }
 

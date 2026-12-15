@@ -12,6 +12,7 @@ import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import { $ } from "../shared";
 import { DocumentImage, insertDocumentImage, pasteDocumentImages } from "./document-image";
+import { DocumentVideo, insertDocumentVideo, transferDocumentVideo } from "./document-video";
 import { installBlockTools } from "./block-tools";
 import { installDocumentOutline } from "./document-outline";
 import { createTranscription } from "./transcription";
@@ -45,6 +46,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
       DocumentCellStatistics,
       TableRulers,
       TableKit.configure({ table: { resizable: true } }),
+      DocumentVideo,
       DocumentImage.configure({
         allowBase64: true,
         resize: {
@@ -63,9 +65,14 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
     ],
     editorProps: {
       attributes: { "aria-label": ui("文档正文") },
+      handleDrop: (view, event) => {
+        const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        return !!target && transferDocumentVideo(editor, getFile, event.dataTransfer, target.pos);
+      },
       handlePaste: (_, event, slice) => {
         const data = event.clipboardData;
         if (!data) return false;
+        if (transferDocumentVideo(editor, getFile, data)) return true;
         const files = Array.from(data.files).filter(file => file.type.startsWith("image/"));
         if (data.getData("text/html") && slice.size) {
           const owner = getFile();
@@ -90,7 +97,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
           !e.isComposing &&
           ["Backspace", "Delete"].includes(e.key) &&
           selection instanceof NodeSelection &&
-          selection.node.type.name === "image" &&
+          ["image", "video"].includes(selection.node.type.name) &&
           !view.dom.querySelector(".marqueeSelected")
         ) {
           view.dispatch(
@@ -104,7 +111,13 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
     onUpdate: ({ editor }) => onChange(editor),
   });
   transcription.attach(editor);
-  installBlockTools(editor, () => $("file").click(), quoteSelection, getFile, () => transcription.insert());
+  installBlockTools(editor, {
+    chooseImage: () => $("file").click(),
+    chooseVideo: () => insertDocumentVideo(editor, getFile),
+    quoteSelection,
+    getFile,
+    transcribe: () => transcription.insert(),
+  });
   installDocumentOutline(editor.view.dom);
   $("file").onchange = (e) => {
     addImage(e.target.files[0]);

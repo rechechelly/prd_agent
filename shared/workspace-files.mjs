@@ -14,6 +14,10 @@ export function storedDocumentType(type) {
   if (type == null || type === "文档" || type === "需求文档" || type === "备忘录")
     return onlineFileTypes.document;
 }
+export function sameFileSlot(a, b) {
+  return (a.parent || "") === (b.parent || "") && a.title === b.title &&
+    (storedDocumentType(a.type) ?? a.type) === (storedDocumentType(b.type) ?? b.type);
+}
 export function receivedDeliveryRuns(file) {
   const runs = file?.workspaceChangeRuns ?? [];
   return file?.workspaceChangeRun && !runs.includes(file.workspaceChangeRun)

@@ -35,12 +35,14 @@
 - **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表的已用范围、两侧表头、光标行和附近的非空样例。当前行从 C5 向右可写，第 6 行起各列可写。有选区时只在选区内预览。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。关闭自动补全仍可双按 Tab。
 - **HTML** 是单文件原型。Raw Text 支持双击选中当前源码行，提供语法高亮、划词悬浮工具栏和行内代码补全，与文档共用补全开关、模型和快捷键。Agent 提议的源码修改可在渲染模式下预览。可以逐处保留或放弃修改。
 - **原型画布**支持编辑图形和连线。打开画布的「素材库」即可使用内置的 24 个图标，自己导入的素材按工作区保存在当前浏览器。Agent 通过文件 ID 定位画布，修改内容可在工作台预览。
-- **Agent 对话**默认携带当前文件上下文。“给这个页面加字段”“继续写这一节”等请求优先在当前文件上提出修改。需要独立交付时，可以明确要求创建新的 PRD、HTML 或画布。对话可以粘贴图片，或点击回形针一次上传多个图片、PDF、Word、Excel 附件。在文件目录点击文件旁的引用按钮或将文件拖入对话，可将其作为当前会话的引用。外部 API 的请求地址和要求可直接写在消息中。工具执行详情可展开查看。正在处理时仍可发送消息，待发送队列显示在输入框上方。默认按发送顺序执行。点击任一条的「立即发送」会中断当前执行，保留工具记录并优先处理该条消息。其余消息保持原有顺序。若产生待采纳修改，处理后队列继续。
+- **Agent 对话**默认携带当前文件上下文。“给这个页面加字段”“继续写这一节”等请求优先在当前文件上提出修改。需要独立交付时，可以明确要求创建新的 PRD、HTML 或画布。对话可以粘贴图片，或点击回形针一次上传多个图片、PDF、Word、Excel、CSV、TSV 附件。在文件目录点击文件旁的引用按钮或将文件拖入对话，可将其作为当前会话的引用。外部 API 的请求地址和要求可直接写在消息中。工具执行详情可展开查看。正在处理时仍可发送消息，待发送队列显示在输入框上方。默认按发送顺序执行。点击任一条的「立即发送」会中断当前执行，保留工具记录并优先处理该条消息。其余消息保持原有顺序。若产生待采纳修改，处理后队列继续。
+- **批量导入**时可以直接告诉 Agent「把附件里的 API 调用记录按请求 ID 去重，按模型汇总调用量和费用，明细写入工作簿，汇总表追加到周报末尾」。Agent 可以用脚本处理原件，再把结果导入工作表或文档表格。核对预览后点击 Keep 采纳。
 - **划词提问**支持文档正文和 HTML 的 Raw Text。选中文字后点击选区旁的「问 Agent」，或将选区拖入助手，输入框会显示选区摘要。服务端核对源文件版本和字符区间，修改建议只应用到这段选区。
 - **会话**关联发起文件和每轮新建、编辑的文件。从产物打开助手会看到最近使用的关联会话。双击标签可重命名。在历史按钮下方可以选择会话或从所有关联文件中删除它。点击提问或回复旁的分支按钮，可继承截至该条消息的上下文和文件关联。每个分支拥有独立队列和后续执行记录。输入或粘贴 Markdown 后，标题、列表和代码块直接在输入框中排版，可以继续编辑。按 Shift+Enter 换行，按 Enter 发送。拖动输入框上边缘可调整高度。
 - **上下文窗口**按会话保存。将鼠标移到模型名称右侧的圆环，或用键盘聚焦它，可以查看已用标记数和总量。点击圆环可调整大小，下次发送消息时生效。切换模型沿用当前会话的设置，新分支继承创建时的窗口大小。
 - **文件地址**采用 `/{账号}/{文件 UUID}`。账号首页默认打开目录中的首份文档，目录切换、刷新、前进和后退都使用文件地址。启动时仅传目录与会话索引，正文、画布和对应会话在打开文件时读取。
-- **分享**使用相同的文件地址。所有者登录后编辑，访客在开启分享时可只读查看内容。私有文件引导访客登录。旧版已发出的分享链接继续使用原来的开关。关闭立即撤销链接访问，重新开启可继续使用原链接。
+- **文档视频**可从行首「+」选择，也可粘贴或拖入。单个视频最多 128 MiB，支持 MP4、WebM 和 MOV。点击视频可播放，支持跳转、音量调节、0.5–2 倍速、复制链接和下载。播放能力取决于浏览器支持的编码。
+- **分享**使用相同的文件地址。所有者登录后编辑，访客在开启分享时可只读查看。关闭分享会撤销文档、工作簿、HTML 和画布的访客访问。图片和视频直链独立有效，拿到直链的人在关闭文件分享后仍可访问和下载资源。请谨慎分发包含敏感内容的链接。
 - **技能**在「工作区设置 → Agent 工具与技能」管理。仓库附带 `prd-writing` 和 `workbook-analysis`，分别用于图文 PRD 与原型交付、表格分析。用户可导入其他技能包。
 
 ## 代码结构和二次开发
@@ -59,6 +61,7 @@
 | 工具清单、参数与执行 | [shared/agent-catalog.mjs](shared/agent-catalog.mjs) 的描述和 [server/agent/tools.mjs](server/agent/tools.mjs) 的注册。在线文件的工具参数见 `server/workspace/file-tools.mjs`，目录解析和读写逻辑见 `server/workspace/online-files.mjs`，画布操作见 `server/workspace/canvas-tools.mjs` |
 | 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[skills/prd-writing/SKILL.md](skills/prd-writing/SKILL.md) |
 | 图片、附件和临时任务目录 | `server/agent/context.mjs`、`server/attachments/attachment-parser.mjs`、`server/runtime/task-environment.mjs` |
+| 在线文件快照与表格导入 | [online-snapshots.mjs](server/workspace/online-snapshots.mjs) 生成文件内容，[session-online.mjs](server/runtime/session-online.mjs) 管理会话缓存和任务目录，[table-import.mjs](server/workspace/table-import.mjs) 处理导入范围与目标单元格 |
 | 会话续接、持久化记录和流式展示 | `server/agent/queue.mjs`、`src/chat/chat-queue.js`、`server/agent/conversation.mjs`、`server/agent/history.mjs`、`server/agent/stream.mjs`、`src/chat/chat-trace.js` |
 | 语音草稿、录音和识别 | `src/editor/transcription/` 管理临时装饰层、面板、音频采集和实时连接；`server/asr/` 管理加密配置及语音流代理；`src/workspace/speech-providers.js` 提供配置界面。 |
 | 供应商存储、选择与管理界面 | `server/models/providers.mjs`、`server/models/routes.mjs`、`src/workspace/providers.js` |
@@ -96,6 +99,47 @@
 两类表格共用 [xlcalc](https://github.com/drakosha/xlcalc) 公式引擎。工作簿中的公式可以引用其他工作表；文档中的公式按当前表的坐标计算。`formula_status:"ok"` 表示算式可求值。业务上是否选对期间、范围或分母，需要对照源数据核算。显示小数位由单元格数字格式决定。
 
 跨表读取时，`query.lookup.key` 与 `foreign_key` 分别取主表和关联表的唯一表头（例如 `"@编号"`），也可传对应的实际列字母。返回值附两端文件 ID、范围以及解析出的匹配列。
+
+### 会话快照和任务文件
+
+- `list_online_files({parent_id:null})` 分页列出目录元数据，包含文件 ID、父节点、名称、类型和深度。列目录不生成文件，也不返回 `path`。创建文件时，同一父节点下的同类型文件名须唯一。
+- 当前文件、在线引用和在线工具读写结果可提供只读 `path`。每个会话独立缓存快照，同一文件修改后刷新原路径。任务只能访问本轮提供的快照。文档划词或单元格限定编辑时，`path_scope:"selection"` 表示路径只含选区。只读操作不会生成待审修改，自动补全也不创建 Agent 任务目录。
+- Bash 从本次任务的工作目录启动。用本轮返回的相对路径直接检查最新快照，把脚本与结果写在工作目录。文档和 HTML 快照保留内嵌图片，工作簿是 JSON，画布是含 `elements` 的 JSON。在线写入使用在线工具和最新的 `content_version`，不要从磁盘文件自行推算版本。收到 `path_warning` 时停用旧路径，通过 `read_online_file` 核对结果，避免重复提交。
+- 继续暂停的任务时可复用工作文件。新任务有独立工作目录。需要长期保留的结果应在本次任务中通过在线工具提交，供用户审阅。
+- Bash 中的 `pip install` 和 `npm install` 默认将依赖装入工作区共享目录。同一工作区的后续任务也能使用这些包和命令。升级依赖会影响其他会话，建议固定重要依赖的版本。
+
+### 从任务文件批量导入表格
+
+上传 CSV、TSV、XLS 或 XLSX 后，直接导入时把附件的 `originalFile` 传给 `path`。若需要清洗、去重或汇总，可用 Python 处理原件，再传本次任务中生成的文件路径。每个文件最多 50 MB。导入使用文件字节，聊天中的截短预览不影响数据行数。
+
+假设 `usage.xlsx` 的「调用量」表第一行是表头，A 至 C 列依次为模型、用量、单价。用 `edit_online_table` 将 12 行明细导入已有工作表「费用」，保留目标表头，同批填充费用公式并返回前两行。将示例中的 ID 和版本替换为目标文件的实际值。
+
+```json
+{
+  "id": "工作簿ID",
+  "base_version": "最新的content_version",
+  "operations": [
+    {"op":"import_file","path":"usage.xlsx","source_sheet":"调用量","source_range":"A2:C13","sheet":"费用","cell":"A2"},
+    {"op":"fill_range","sheet":"费用","range":"D2:D13","formula":"=B2*C2"}
+  ],
+  "return_ranges": [{"sheet":"费用","range":"A2:D3"}]
+}
+```
+
+文档表格用 `table` 定位。以下请求将 `summary.csv` 连同首行表头追加到文档末尾。同批只新建一张表时，`return_ranges` 和 `assertions` 也可用 `table:"new"`。新建多张时，用最终表号核验。继续编辑新表时，在下一次调用中使用最新版本和表号。
+
+```json
+{
+  "id": "文档ID",
+  "base_version": "最新的content_version",
+  "operations": [{"op":"import_file","path":"summary.csv","table":"new"}],
+  "return_ranges": [{"table":"new","range":"A1"}]
+}
+```
+
+- `source_sheet` 仅用于 Excel，默认第一张工作表。`source_range` 指定源文件的矩形，省略时导入整个 CSV、TSV 或 Excel 工作表的已用区域。导入只复制值。Excel 日期转为日期时间文本，公式需有已保存的计算结果，缺失时先重算并保存。CSV 和 TSV 中以 `=` 开头的文本保留原样。
+- 目标左上角 `cell` 默认是 `A1`。导入会覆盖目标矩形内的旧值，源文件中的空白单元格也会清空对应的目标单元格。遇到合并格先拆分。工作簿单批最多修改 20 万格，大表可分段指定 `source_range` 和对应的目标 `cell`。新工作簿可在 `write_online_file` 的 `operations` 中直接导入到 `Sheet1`。
+- 更新已有文档表格可用 `{"op":"import_file","path":"summary.csv","table":"T1","source_range":"A2:C5","cell":"A2"}`，表格可向右或向下扩展。限定为文档单元格选区的任务只能写入选区内，无法追加新表。新表导入从 `A1` 开始。
 
 ### 一次写入并核算
 
@@ -169,7 +213,7 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 | 工具 | 一次调用可以完成的操作 |
 | --- | --- |
-| `read_online_file` | 文档正文和 HTML 源码可用 `search` 按关键词定位，返回原文片段、行号和字符偏移。多个关键词可用一次 `list` 查找，已知区段可用 `offset`、`limit` 读取。文档内表格用 `view:"tables"`。工作簿用 `sheet`、`range` 读格值和公式，加 `query` 读取汇总、排名与占比 |
+| `read_online_file` | 文档和 HTML 只传 `id` 返回完整正文或源码，无工具字符上限。局部修改可用 `search` 定位，或用 `list` 批量搜索。`offset` 和 `limit` 按 UTF-16 代码单元计数，起点默认 0，省略长度时读到末尾。文档内表格用 `view:"tables"`。工作簿只传 `id` 返回工作表概览，用 `sheet`、`range` 读取单元格，加 `query` 读取汇总、排名和占比 |
 | `read_online_image` | 用所属文件的 `id` 和正文里的 `image_id` 读取内嵌原图 |
 | `write_online_file` | 用 `list` 创建多份文件，每项提供 `parent_id`、单个文件名 `title`、`type` 和可选正文 `content`。返回顺序与输入一致 |
 | `draw_online_canvas` | 用 `elements` 和 `remove` 一次提交同一画布的节点、连线和删除。涉及多个画布时使用 `list`，每项带画布 `id` |
@@ -245,7 +289,9 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 | POST `api/agent/queue` | 按 `doc`、`chatId` 获取队列（`list`）、追加消息（`add`）或将指定 `requestId` 移至队首（`prioritize`）。队列保存在 Pi Durable 会话文档中，出队与提交用户输入共用一次事务。 |
 | POST `api/agent/pause`、GET `api/agent/history` | 以 `doc` 和 `chatId` 定位会话，暂停携带对应 `attemptId`，历史支持通过 `tool` 查询工具明细 |
 | GET `api/agent-catalog`、POST `api/skills/import`、POST `api/skills/delete`、GET `api/skills/export` | 工具与技能目录、技能包导入导出 |
-| POST `api/attachments?name=…` | 上传图片、PDF、Word 或 Excel 原件，每个文件最多 50 MB。每次提问所附图片合计最多 50 MB |
+| POST `api/attachments?name=…` | 上传图片、PDF、Word、Excel、CSV 或 TSV 原件，每个文件最多 50 MB。每次提问所附图片合计最多 50 MB |
+| POST `api/videos`、POST `api/images` | 登录后分别上传原始视频字节或提交内嵌图片的 `{src}`，返回资源 ID |
+| GET 或 HEAD `api/resources/{id}` | 凭直链访问图片或视频，支持单段 Range 请求。加 `?download=1` 下载原文件 |
 | POST `api/share`、GET `s/{token}` | 发送 `{doc,lookup:true}` 查询状态，`{doc,enabled:true/false}` 开关链接。可指定 `file` 和 `version`。公开评审数据位于 `api/public/{token}` |
 
 ## 本地验证

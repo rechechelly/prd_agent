@@ -1,5 +1,6 @@
 import { english, ui } from "../i18n.js";
 import { decorate } from "../icons";
+import { copyResourceButton } from "../resource-link";
 import markup from "./image-viewer.html";
 import "./image-viewer.css";
 
@@ -27,6 +28,8 @@ export function installImageViewer() {
   const preview = stage.querySelector("img");
   const smaller = $("imageZoomOut"), larger = $("imageZoomIn"), size = $("imageSize");
   const rotate = $("imageRotate"), download = $("imageDownload"), status = $("imageDownloadStatus");
+  const copy = copyResourceButton(ui("复制图片链接"), () => preview.src);
+  download.before(copy);
   let zoom = null, turns = 0, scale = 1, minimum = 0.1, pending;
   let drag;
 
@@ -146,6 +149,8 @@ export function installImageViewer() {
     turns = 0;
     preview.alt = image.alt || "";
     preview.src = image.currentSrc || image.src;
+    copy.hidden = !/^https?:$/.test(location.protocol) ||
+      !/^(data:image\/(?:png|jpeg|webp|gif);base64,|https?:.*\/api\/resources\/[0-9a-f]{64}$)/i.test(preview.src);
     dialog.showModal();
     download.disabled = false;
     render();

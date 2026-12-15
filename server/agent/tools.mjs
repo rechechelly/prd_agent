@@ -46,12 +46,12 @@ export function createAgentTools({
   network,
   compactTool,
   env,
-  onlineAnalysis = false,
+  scopedImport = false,
 }) {
   const availableTools = [
     ...onlineFileTools(workspace, scope),
     imageTool,
-    ...taskFileTools(env.cwd, inputs).filter(tool => !onlineAnalysis || tool.name === "read"),
+    ...taskFileTools(env.cwd, inputs),
     onlineBatchTool(workspace, {
       name: "embed_view_screenshots",
       description: toolDescriptions.embed_view_screenshots,
@@ -90,13 +90,14 @@ export function createAgentTools({
         return instructions;
       },
     }),
-    ...(!onlineAnalysis ? [taskBash(network.vars)] : []),
+    taskBash(network.vars),
     drawCanvasTool(workspace),
     compactTool,
   ];
   if (!scope) return [...availableTools, onlineTableTool(workspace)];
   const scopedTools = availableTools.filter(tool =>
-    ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name)
+    ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name) ||
+    (scopedImport && scope.cells && ["bash", "write", "edit"].includes(tool.name))
   );
   scopedTools.push(scope.cells ? onlineTableTool(workspace, scope) : selectionEditTool(workspace, scope));
   return scopedTools;
