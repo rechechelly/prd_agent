@@ -326,11 +326,19 @@ test("工作表交互与 XLSX 往返（Chromium）", async t => {
     assert.equal(await cell("C2").evaluate(el => el.style.borderBottom), "");
 
     await cell("C2").click();
-    const padding = await cell("C2").evaluate(el => parseFloat(getComputedStyle(el).paddingRight));
+    // Selection redraws replace the grid nodes. Measure live cells in the same frame.
+    await page.waitForSelector('[data-cell="C2"][aria-selected="true"]');
+    const padding = await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.querySelector('[data-cell="C2"]')).paddingRight));
+    assert.ok(Number.isFinite(padding));
     await toolbar.getByRole("button", {name: "增加缩进"}).click();
     await page.waitForFunction(p => parseFloat(getComputedStyle(document.querySelector('[data-cell="C2"]')).paddingRight) > p, padding);
     await cell("D2").click();
-    assert.equal(await cell("D2").evaluate(el => el.offsetWidth), await cell("D1").evaluate(el => el.offsetWidth));
+    await page.waitForSelector('[data-cell="D2"][aria-selected="true"]');
+    const [headerWidth, cellWidth] = await page.evaluate(() =>
+      ["D1", "D2"].map(key => document.querySelector('[data-cell="' + key + '"]').offsetWidth));
+    assert.ok(headerWidth > 0);
+    assert.equal(cellWidth, headerWidth);
     await toolbar.getByRole("button", {name:"增加缩进"}).click();
     await address.fill("C2:D2");
     await address.press("Enter");

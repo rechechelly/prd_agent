@@ -138,6 +138,11 @@ test("shell reads stage snapshots and cannot write, relink, or access another se
     assert.equal(stdout, "preview");
     assert.equal((await first.readImportFile("result.csv")).toString().trim(), "status,preview");
     assert.equal(await fs.readFile(path.join(first.stage, "online/page.html"), "utf8"), "preview");
+    await first.online.put("page.html", "revised");
+    const check = () => promisify(execFile)(first.env.shellPath,
+      ["-c", "cat copy.html ../online/page.html"], { cwd: first.env.cwd, env });
+    const checks = await Promise.all([check(), check()]);
+    for (const result of checks) assert.equal(result.stdout, "previewrevised");
   } catch (error) {
     if (process.platform === "linux" && /bwrap: .*namespace/.test(error.stderr)) return t.skip(error.stderr);
     throw error;
