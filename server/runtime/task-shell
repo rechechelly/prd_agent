@@ -2,6 +2,9 @@
 # Pi starts this launcher with -c. Enter a task-local OS sandbox, then exec Bash.
 set -eu
 work=$(pwd -P)
+# A socket on stdin can make Bash source ~/.bashrc instead of BASH_ENV.
+export BASH_ENV=../inputs/task-bash-init
+set -- --norc "$@"
 case "$(/usr/bin/uname -s)" in
   Darwin)
     exec /usr/bin/sandbox-exec -D PROXY="localhost:$TASK_PROXY_PORT" -D WORK="$work" -D INPUTS="${work%/*}/inputs" -D ONLINE="${work%/*}/online" -D SKILLS="$TASK_WORKSPACE_SKILLS" -D PACKAGES="$TASK_PACKAGES" -p '

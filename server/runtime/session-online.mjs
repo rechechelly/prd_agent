@@ -5,6 +5,7 @@ import { directory } from "../storage.mjs";
 
 const sha256 = data => createHash("sha256").update(data).digest("hex");
 const cacheFor = key => path.join(directory, "agent-online", key);
+export const sessionCache = identity => cacheFor(sha256(identity));
 const removeTree = folder => fs.rm(folder, { recursive: true, force: true });
 
 function checkName(name) {
@@ -41,7 +42,7 @@ export async function sessionOnline(stage, identity) {
   async function put(name, content, digest = sha256(content)) {
     checkName(name);
     if (!/^[a-f0-9]{64}$/.test(digest)) throw Error("在线文件版本无效");
-    const snapshot = path.join(view, name);
+    const snapshot = "../online/" + name;
     if (mounted.get(name) === digest) return snapshot;
     const folder = path.join(cache, name);
     const file = path.join(folder, digest);
@@ -51,11 +52,15 @@ export async function sessionOnline(stage, identity) {
       const files = await fs.readdir(folder, { withFileTypes: true });
       const current = files.find(item => item.name === digest);
       if (!current) {
-        await fs.writeFile(temp, content, { flag: "wx", mode: 0o400 });
-        await fs.rename(temp, file);
+        try { await fs.link(path.join(cache, ".turns", digest), file); }
+        catch (error) {
+          if (error.code !== "ENOENT") throw error;
+          await fs.writeFile(temp, content, { flag: "wx", mode: 0o400 });
+          await fs.rename(temp, file);
+        }
       } else if (!current.isFile()) throw Error("无效的在线文件缓存");
       await fs.link(file, temp);
-      await fs.rename(temp, snapshot);
+      await fs.rename(temp, path.join(view, name));
       mounted.set(name, digest);
       for (const previous of files)
         if (previous !== current) await fs.unlink(path.join(folder, previous.name));
@@ -74,15 +79,14 @@ export async function sessionOnline(stage, identity) {
 
   return {
     put: (...args) => enqueue(() => put(...args)),
-    list: () => enqueue(() => fs.readdir(cache)),
+    list: () => enqueue(async () => (await fs.readdir(cache)).filter(name => !name.startsWith("."))),
     remove: name => enqueue(() => remove(name)),
     clear: () => enqueue(async () => {
-      for (const name of await fs.readdir(cache)) await remove(name);
+      for (const name of await fs.readdir(cache)) if (!name.startsWith(".")) await remove(name);
     }),
   };
 }
 
-// Only host-created markers outside the task's mounts establish stage ownership.
 export async function removeSessionOnline(identity) {
   const key = sha256(identity);
   await removeTree(cacheFor(key));

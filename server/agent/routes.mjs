@@ -5,7 +5,7 @@ import { fault, faultBody } from "../storage.mjs";
 import { recordWorkspaceFiles } from "../workspace/generation-log.mjs";
 import { workspaceRow } from "../workspace/state.mjs";
 import { relatedFiles, targetsFile } from "../../shared/chat-sessions.mjs";
-import { agentHistory, transcriptPath } from "./history.mjs";
+import { agentHistory, sessionStore, transcriptPath } from "./history.mjs";
 import { messageQueue } from "./queue.mjs";
 import { pauseAgent, recoverableRequest, runAgent, runningRequest } from "./run.mjs";
 import { agentStream } from "./stream.mjs";
@@ -116,6 +116,9 @@ export async function agentRoute(url, req, res, files, chats, input) {
       const stored = await recoverableRequest(store);
       if (stored?.requestId !== input.requestId) fault("消息队列已更新", 409, "queue_changed");
     }
+    // Deletion can win while the queue is being read, before runAgent claims the session.
+    const current = workspaceRow().data?.chats.find(s => s.id === session.id);
+    if (!current || sessionStore(current) !== store) fault("会话不存在，请刷新工作区", 409);
   }
   if (input.editIndex !== undefined) {
     if (!Number.isSafeInteger(input.editIndex) || input.editIndex < 0 || input.editIndex >= session.messages.length)

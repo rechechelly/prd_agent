@@ -3,6 +3,7 @@ import { createWorkbook } from "../../shared/workbook.mjs";
 import { contentVersion } from "./online-files.mjs";
 import { maskImages } from "./online-images.mjs";
 import { effectiveCanvas } from "./canvas-tools.mjs";
+import { recordSnapshots } from "./fork-snapshots.mjs";
 
 // Only IDs from the resolved workspace reach this point. Legacy IDs may contain
 // punctuation or differ only in case on a case-insensitive filesystem.
@@ -14,9 +15,8 @@ function snapshotName({ id, version, file }, node, selection) {
   return key + (boardType(node.type) ? ".canvas.json" : ".html");
 }
 
-// The session cache is a projection, never a source for edits or recovery.
-// Rebuild the task's read-only view from the current workspace and Pi checkpoint.
-export function onlineSnapshots(online, workspace, scope) {
+// Rebuild each task view from the effective workspace and authorized references.
+export function onlineSnapshots(online, workspace, scope, selections) {
   const mounted = new Map();
 
   async function expose({ id, version, file }) {
@@ -42,9 +42,17 @@ export function onlineSnapshots(online, workspace, scope) {
       if (selection || projected !== body) revision = contentVersion(projected);
     }
     const digest = contentVersion(body);
-    let path;
+    const alias = !scope && version === undefined && selections?.get(id);
+    let path, fragment;
     try {
       path = await online.put(name, body, digest);
+      if (alias) {
+        const key = snapshotName(ref, node, alias.selection);
+        if (alias.digest === digest) {
+          await online.put(key, await alias.read(), alias.selection.digest);
+          fragment = alias.selection;
+        } else if (previous?.selection) await online.remove(key);
+      }
     } catch {
       // A storage failure must not turn a committed edit into a retry (e.g.
       // inserting the same rows twice). Withdraw the previous path instead.
@@ -54,7 +62,7 @@ export function onlineSnapshots(online, workspace, scope) {
         path_warning: "Snapshot unavailable. Ignore previous paths. Use read_online_file for this version. Do not repeat the edit." };
     }
     const info = { path, content_version: revision ?? digest, ...(selection && { path_scope: "selection" }) };
-    mounted.set(name, { ref, info, source, drawing: node.drawing });
+    mounted.set(name, { ref, info, digest, source, selection: fragment, drawing: node.drawing });
     return info;
   }
 
@@ -81,5 +89,9 @@ export function onlineSnapshots(online, workspace, scope) {
     return typeof result === "string" ? { id, status: result, ...info } : { ...result, ...info };
   }
 
-  return { prepare, receipt, references: () => [...mounted.values()].map(item => item.ref) };
+  return {
+    prepare, receipt,
+    references: () => [...mounted.values()].map(item => item.ref),
+    record: (identity, entry, completed = true) => recordSnapshots(identity, entry, mounted, workspace, completed),
+  };
 }

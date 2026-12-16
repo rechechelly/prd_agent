@@ -23,7 +23,9 @@ const { onlineWorkspace, contentVersion } = await import("../server/workspace/on
 test("the default skills and task instructions use English across file types", () => {
   const skills = skillRuntime(discoverSkills());
   for (const name of ["prd-writing", "workbook-analysis"]) {
-    assert.doesNotMatch(skills.load(name), /\p{Script=Han}/u);
+    const instructions = skills.load(name);
+    assert.doesNotMatch(instructions, /\p{Script=Han}/u);
+    assert.match(instructions, /\.\.\/online\//);
   }
   for (const [key, type] of Object.entries(onlineFileTypes)) {
     const doc = { id: "id", title: "Trial", type, scene: [] };
@@ -31,6 +33,7 @@ test("the default skills and task instructions use English across file types", (
     for (const scoped of [false, true]) {
       const instructions = agentInstructions({ doc, canvas, scoped, skills: skills.instructions, hasPictures: true });
       assert.match(instructions, /language of the latest user request/);
+      assert.match(instructions, /\.\.\/online\//);
       assert.doesNotMatch(instructions + continuationInput(false, scoped)[0].text, /\p{Script=Han}/u);
     }
     const [input] = agentInput({doc, docs: [doc], canvas, html: "", images: [], req: {question: "Read"},
@@ -53,8 +56,9 @@ test("history restores questions and sheet selections from both prompt formats",
   assert.deepEqual(userInput("旧版\n引用：" + JSON.stringify([ref]) + "\n用户：" + question), expected);
 });
 
-test("Agent prompts pass through paths and versions only for prepared snapshots", async () => {
-  const online = await sessionOnline(await mkdtemp(path.join(directory, "stage-")), "prompt");
+test("Agent prompts pass through task-relative paths and versions only for prepared snapshots", async () => {
+  const stage = await mkdtemp(path.join(directory, "stage-"));
+  const online = await sessionOnline(stage, "prompt");
   const page = { id:"ref", type:"交互 HTML", html:"<p>Reference</p>" };
   for (const type of ["文档", "表格", "交互 HTML", "原型画布"]) {
     const doc = { id:"current", title:"Trial", type, scene:[], html:"<p>Sample</p>" };
@@ -71,8 +75,9 @@ test("Agent prompts pass through paths and versions only for prepared snapshots"
     const text = prompt(currentFile);
     const [reference] = JSON.parse(/References: (.*)/.exec(text)[1]);
     for (const file of [current(text), reference]) {
-      assert.ok(path.isAbsolute(file.path));
-      assert.equal(file.content_version,contentVersion(await readFile(file.path,"utf8")));
+      assert.match(file.path, /^\.\.\/online\/[^/]+$/);
+      const snapshot = await readFile(path.resolve(stage, "work", file.path), "utf8");
+      assert.equal(file.content_version, contentVersion(snapshot));
     }
     assert.equal(current(text).path, currentFile.path);
     assert.equal(reference.path, ref.path);

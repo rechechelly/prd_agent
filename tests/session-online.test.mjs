@@ -30,31 +30,34 @@ test("session cache reuses immutable bytes but each task mounts only its own req
   const identity = path.join(directory, "a.sqlite");
   const first = await start(identity);
   const file = await first.online.put("page.html", "one");
-  assert.equal(file, path.join(first.stage, "online", "page.html"));
+  assert.equal(file, "../online/page.html");
+  const firstFile = path.resolve(first.env.cwd, file);
   assert.equal(await first.online.put("page.html", "one"), file);
   await first.online.put("history.html", "archived");
   await fs.writeFile(path.join(first.env.cwd, "scratch"), "secret");
-  const inode = (await fs.stat(file)).ino;
+  const inode = (await fs.stat(firstFile)).ino;
   await cleanup(first.stage);
 
   const next = await start(identity);
-  assert.equal(existsSync(file), false);
+  assert.equal(existsSync(firstFile), false);
   assert.deepEqual(await fs.readdir(path.join(next.stage, "online")), []);
   assert.equal(existsSync(path.join(next.env.cwd, "scratch")), false);
   assert.deepEqual((await next.online.list()).sort(), ["history.html", "page.html"]);
-  const snapshot = await next.online.put("page.html", "one");
-  assert.notEqual(snapshot, file);
+  assert.equal(await next.online.put("page.html", "one"), file);
+  const snapshot = path.resolve(next.env.cwd, file);
+  assert.notEqual(snapshot, firstFile);
   assert.equal((await fs.stat(snapshot)).ino, inode);
   assert.deepEqual(await fs.readdir(path.dirname(snapshot)), ["page.html"]);
   const handle = await fs.open(snapshot);
-  assert.equal(await next.online.put("page.html", "two"), snapshot);
+  assert.equal(await next.online.put("page.html", "two"), file);
   assert.equal(await handle.readFile("utf8"), "one");
   await handle.close();
   assert.equal(await fs.readFile(snapshot, "utf8"), "two");
 
   const other = await start(path.join(directory, "b.sqlite"));
   assert.deepEqual(await other.online.list(), []);
-  const otherFile = await other.online.put("page.html", "other");
+  assert.equal(await other.online.put("page.html", "other"), file);
+  const otherFile = path.resolve(other.env.cwd, file);
   assert.notEqual(otherFile, snapshot);
   await assert.rejects(taskEnvironment(other.stage, {}, skills, true, identity));
   assert.equal(await fs.readFile(otherFile, "utf8"), "other");
@@ -62,7 +65,7 @@ test("session cache reuses immutable bytes but each task mounts only its own req
   const resumed = await taskEnvironment(next.stage, {}, skills, true, identity);
   assert.equal(existsSync(snapshot), false);
   assert.equal(await fs.readFile(path.join(next.env.cwd, "paused"), "utf8"), "resume");
-  assert.equal(await resumed.online.put("page.html", "two"), snapshot);
+  assert.equal(await resumed.online.put("page.html", "two"), file);
   await removeTranscript(identity);
   assert.equal(existsSync(next.stage), false);
   assert.deepEqual(await (await start(identity)).online.list(), []);
@@ -86,9 +89,12 @@ test("native tools can read published snapshots, never edit them or follow alias
   assert.ok((await call(read, { path: "../.session" })).isError);
   await fs.symlink(file, path.join(env.cwd, "alias"));
   assert.ok((await call(write, { path: "alias", content: "oops" })).isError);
-  assert.equal(await fs.readFile(file, "utf8"), "<i>已修改</i>");
+  assert.equal(await fs.readFile(path.resolve(env.cwd, file), "utf8"), "<i>已修改</i>");
   const other = await start("native-other");
-  assert.ok((await call(read, { path: await other.online.put("page.html", "private") })).isError);
+  assert.equal(await other.online.put("page.html", "private"), file);
+  assert.equal((await call(read, { path: file })).output[0].text, "<i>已修改</i>");
+  assert.ok((await call(read, { path: path.resolve(other.env.cwd, file) })).isError);
+  assert.ok((await call(read, { path: "../online/../.session" })).isError);
   assert.ok(!(await call(write, { path: "scratch.csv", content: "product,price" })).isError);
   assert.equal(await fs.readFile(path.join(env.cwd, "scratch.csv"), "utf8"), "product,price");
 });
@@ -114,41 +120,54 @@ test("imports accept generated files and original attachments and reject host pa
   }
 });
 
-test("shell uses the same absolute snapshot after cd without write or cross-session access", async t => {
+test("shell keeps relative snapshots anchored and isolates files across sessions", async t => {
   if (process.platform !== "darwin" && !existsSync("/usr/bin/bwrap"))
     return t.skip("requires macOS sandbox-exec or Linux bubblewrap");
   const first = await start("bash-a"), second = await start("bash-b");
   const file = await first.online.put("page.html", "preview");
-  assert.ok(path.isAbsolute(file));
+  assert.equal(file, "../online/page.html");
+  assert.equal(await second.online.put("page.html", "private"), file);
   const env = {
     TASK_PROXY_PORT: "18745", TASK_PROXY_SOCKET: path.join(first.inputs, "test.sock"),
     TASK_PACKAGES: packageDirectory,
     TASK_WORKSPACE_SKILLS: managedSkillDirectory, SNAPSHOT: file,
-    OTHER_FILE: await second.online.put("page.html", "private"),
+    OTHER_FILE: path.resolve(second.env.cwd, file),
+    OTHER_WORK: second.env.cwd,
   };
   const command = `
     set -e
-    mkdir testenv
-    cd testenv
-    cp "$SNAPSHOT" copy.html
-    cat copy.html
+    initial=$(pwd -P)
+    mkdir testenv online
+    echo wrong > online/page.html
+    if cd testenv || cd .. || cd /tmp || pushd testenv || popd; then exit 10; fi
+    if builtin cd testenv || builtin pushd testenv; then exit 16; fi
+    test "$(pwd -P)" = "$initial"
+    cp "$SNAPSHOT" testenv/copy.html
+    /bin/bash -c 'cd testenv && cat copy.html'
+    test "$(pwd -P)" = "$initial"
     python3 -c 'import mimetypes; mimetypes.init()'
-    python3 -c 'import csv, sys; csv.writer(open("result.csv", "w")).writerow(["status", open(sys.argv[1]).read()])' "$SNAPSHOT"
+    python3 -c 'import csv, sys; csv.writer(open("testenv/result.csv", "w")).writerow(["status", open(sys.argv[1]).read()])' "$SNAPSHOT"
     if (echo changed > "$SNAPSHOT") 2>/dev/null; then exit 11; fi
     if ln "$SNAPSHOT" link.html 2>/dev/null; then exit 12; fi
     ln -s "$SNAPSHOT" alias.html
     if (echo changed > alias.html) 2>/dev/null; then exit 13; fi
     if cat "$OTHER_FILE" 2>/dev/null; then exit 14; fi
-    if cat ../../.session 2>/dev/null; then exit 15; fi
+    if cat ../.session 2>/dev/null; then exit 15; fi
+    if (echo changed > "$OTHER_WORK/leak") 2>/dev/null; then exit 17; fi
+    mkdir -p .agents/skills/fixture
+    printf '# Test' > .agents/skills/fixture/SKILL.md
   `;
   try {
-    const { stdout } = await promisify(execFile)(first.env.shellPath, ["-c", command], { cwd: first.env.cwd, env });
+    const { stdout, stderr } = await promisify(execFile)(first.env.shellPath, ["-c", command], { cwd: first.env.cwd, env });
     assert.equal(stdout, "preview");
+    assert.match(stderr, /working directory is fixed/);
+    assert.equal(existsSync(path.join(second.env.cwd, "leak")), false);
+    assert.equal(await fs.readFile(path.join(second.env.cwd, ".agents/skills/fixture/SKILL.md"), "utf8"), "# Test");
     assert.equal((await first.readImportFile("testenv/result.csv")).toString().trim(), "status,preview");
-    assert.equal(await fs.readFile(file, "utf8"), "preview");
+    assert.equal(await fs.readFile(path.resolve(first.env.cwd, file), "utf8"), "preview");
     assert.equal(await first.online.put("page.html", "revised"), file);
     const check = () => promisify(execFile)(first.env.shellPath,
-      ["-c", 'cd testenv && cat copy.html "$SNAPSHOT"'], { cwd: first.env.cwd, env });
+      ["-c", 'cat testenv/copy.html "$SNAPSHOT"'], { cwd: first.env.cwd, env });
     const checks = await Promise.all([check(), check()]);
     for (const result of checks) assert.equal(result.stdout, "previewrevised");
   } catch (error) {
@@ -157,31 +176,30 @@ test("shell uses the same absolute snapshot after cd without write or cross-sess
   }
 });
 
-test("macOS Bash explains heredoc permission failures and reads snapshots from the working directory",
-  {skip:process.platform !== "darwin"}, async () => {
-    const { env, online } = await start("heredoc");
-    const file = await online.put("data.csv", "label,count\nA,17\nB,25\n");
-    const bash = taskBash({ TASK_PROXY_PORT:"18745", SNAPSHOT:file });
-    async function run(command) {
-      let text = "";
-      const api = { env, output(chunk) { text += chunk; }, retainedOutput: () => ({ text, truncated:false }) };
-      return bash.execute({ command, timeout:10 }, api, {});
-    }
-    const script = `python3 - <<'PY'
+test("Bash tool explains rejected cd and runs heredocs from the working directory", async t => {
+  if (process.platform !== "darwin" && !existsSync("/usr/bin/bwrap"))
+    return t.skip("requires macOS sandbox-exec or Linux bubblewrap");
+  const { env, online, inputs } = await start("heredoc");
+  const file = await online.put("data.csv", "label,count\nA,17\nB,25\n");
+  const bash = taskBash({ TASK_PROXY_PORT: "18745", TASK_PROXY_SOCKET: path.join(inputs, "test.sock"), SNAPSHOT: file });
+  async function run(command) {
+    let text = "";
+    const api = { env, output(chunk) { text += chunk; }, retainedOutput: () => ({ text, truncated: false }) };
+    return bash.execute({ command, timeout: 10 }, api, {});
+  }
+  const script = `python3 - <<'PY'
 import csv, os
 with open(os.environ["SNAPSHOT"]) as rows:
     print(sum(int(row["count"]) for row in csv.DictReader(rows)))
 PY`;
-    const failed = await run('cd "$(dirname "$SNAPSHOT")" && ' + script);
-    assert.ok(failed.isError);
-    assert.notEqual(failed.structuredOutput.exitCode, 0);
-    assert.match(failed.structuredOutput.output, /cannot create temp file for here document/);
-    assert.equal(failed.diagnostics.at(-1).code, "heredoc_directory");
-    assert.match(failed.diagnostics.at(-1).message, /initial working directory.*absolute path/);
-    const retry = await run('[[ -n "$BASH_VERSION" ]] && ' + script);
-    assert.equal(retry.structuredOutput.exitCode, 0);
-    assert.equal(retry.structuredOutput.output.trim(), "42");
-    const denied = await run('echo changed > "$SNAPSHOT"');
-    assert.ok(denied.isError);
-    assert.ok(!denied.diagnostics.some(d => d.code === "heredoc_directory"));
-  });
+  const failed = await run('cd "$(dirname "$SNAPSHOT")" && ' + script);
+  if (process.platform === "linux" && /bwrap: .*namespace/.test(failed.structuredOutput.output)) return t.skip(failed.structuredOutput.output);
+  assert.ok(failed.isError);
+  assert.notEqual(failed.structuredOutput.exitCode, 0);
+  assert.match(failed.structuredOutput.output, /working directory is fixed/);
+  const retry = await run('[[ -n "$BASH_VERSION" ]] && ' + script);
+  assert.equal(retry.structuredOutput.exitCode, 0);
+  assert.equal(retry.structuredOutput.output.trim(), "42");
+  const denied = await run('echo changed > "$SNAPSHOT"');
+  assert.ok(denied.isError);
+});

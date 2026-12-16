@@ -4,6 +4,8 @@ import { workbookReferences } from "./workbook-references.mjs";
 import { prepareReferences } from "./context.mjs";
 import { onlineImages } from "../workspace/online-images.mjs";
 import { onlineSnapshots } from "../workspace/online-snapshots.mjs";
+import { forkDrafts } from "../workspace/fork-snapshots.mjs";
+import { effectiveCanvas } from "../workspace/canvas-tools.mjs";
 import { conversationFor } from "./conversation.mjs";
 import { createAgentTools, screenshotNote } from "./tools.mjs";
 import { runtimeModels } from "./model.mjs";
@@ -138,7 +140,13 @@ export async function runAgent(
     // Only resuming the same request may reuse generated scripts and outputs.
     keepStage = continuing;
     stage = continuing ? previousStage : await createStage();
-    const html = doc.html || "";
+    // Explicit selections are bound to the saved revision the user selected.
+    const scoped = req.refs?.some(ref => ref.kind === "range");
+    const { drafts, refs: inherited, selections } = scoped ? { drafts: new Map(), refs: [] } : await forkDrafts(identity, docs);
+    for (const ref of req.refs || []) if (ref.kind === "sheet_range") drafts.delete(ref.id);
+    if (saved) for (const id of drafts.keys()) if (!saved.inheritedIds.includes(id)) drafts.delete(id);
+    const inheritedFile = drafts.get(ownerId);
+    const html = inheritedFile?.html ?? doc.html ?? "";
     let currentHtml = saved?.current ?? html;
     const images = onlineImages(), files = Object.create(null);
     let scope, sheetReferences;
@@ -173,7 +181,7 @@ export async function runAgent(
     const { models, deepseek } = runtimeModels(p, session.contextWindow, meter);
     const model = models.getModel("workspace", p.model);
     const canvas = boardType(doc.type),
-      drawing = { patch: saved?.drawing };
+      drawing = { patch: saved?.drawing, touched: saved?.drawingTouched ?? !!saved?.drawing };
     const workspace = onlineWorkspace(
       docs,
       ownerId,
@@ -181,9 +189,10 @@ export async function runAgent(
         baseHtml: html,
         read: () => ({
           html: currentHtml,
-          ...(canvas && { scene: doc.scene, drawing: drawing.patch }),
+          ...(canvas && { scene: doc.scene, drawing: drawing.touched ? drawing.patch : inheritedFile?.drawing }),
         }),
         writeDrawing: (patch) => {
+          drawing.touched = true;
           drawing.patch = patch;
         },
         write(value) {
@@ -191,9 +200,10 @@ export async function runAgent(
           currentHtml = value;
         },
       },
-      { entries: saved?.entries, changes: saved?.changes, images, readImportFile: name => readImportFile(name) },
+      { entries: saved?.entries, changes: saved?.changes, images, drafts, readImportFile: name => readImportFile(name) },
     );
-    const documents = saved ? workspace.effective() : docs;
+    const documents = saved || drafts.size ? workspace.effective().map(node =>
+      node.drawing ? { ...node, scene: [...effectiveCanvas(node).values()] } : node) : docs;
     const references = await prepareReferences(
       documents,
       [
@@ -215,8 +225,8 @@ export async function runAgent(
     const toolCalls = continuing
       ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
       : [];
-    workspace.snapshots = onlineSnapshots(online, workspace, scope);
-    const currentFile = await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles);
+    workspace.snapshots = onlineSnapshots(online, workspace, scope, selections);
+    const currentFile = await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles ?? inherited);
     const hasFiles = () =>
       workspace.entries.length > 0 || workspace.changes.length > 0;
     const answerFragments = continuing ? saved.fragments : [];
@@ -226,9 +236,9 @@ export async function runAgent(
       baseHtml: doc.html || "", baseScene: canvas ? doc.scene : undefined,
     }, () => ({
       current: currentHtml,
-      onlineFiles: workspace.snapshots.references(),
+      onlineFiles: workspace.snapshots.references(), inheritedIds: workspace.inheritedIds,
       tableSelection: scope?.checkpoint?.(), appendedLength: scope?.appendedLength?.(),
-      entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch,
+      entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch, drawingTouched: drawing.touched,
       skills: [...skillSet.active], fragments: answerFragments,
     }));
     let compactRequest;
@@ -415,7 +425,7 @@ export async function runAgent(
     const content = agentInput({
       canvas,
       currentFile,
-      doc: doc.type === "表格" ? workspace.target(doc.id) : doc,
+      doc: canvas || doc.type === "表格" ? documents.find(node => node.id === ownerId) : doc,
       docs: documents,
       html: promptHtml,
       req,
@@ -551,6 +561,8 @@ export async function runAgent(
       }, ctx);
       associated = { ...next, submissionId: id };
       keepStage = admitted = true;
+      if (initial && !continuing)
+        await workspace.snapshots.record(identity, submittedUserEntry(identity, requestId), false);
       if (initial && previousStage && previousStage !== stage)
         await fs.rm(previousStage, { recursive: true, force: true });
       return h.submission(id, ctx);
@@ -728,6 +740,7 @@ export async function runAgent(
       (drawing.patch
         ? "画布修改已生成，可在左侧预览后采用。"
         : "已生成正文修改，可预览后采用。");
+    const proposed = currentHtml !== html && currentHtml !== (doc.html || "") ? currentHtml : null;
     const out = {
       answer,
       userEntry: submittedUserEntry(identity, requestId),
@@ -747,10 +760,10 @@ export async function runAgent(
         canvasBase: sceneVersion(doc.scene),
       }),
       toolCalls,
-      proposed:
-        currentHtml !== html ? currentHtml : null,
-      ...(currentHtml !== html && { base: doc.html || "" }),
+      proposed,
+      ...(proposed !== null && { base: doc.html || "" }),
     };
+    await workspace.snapshots.record(identity, out.answerEntry);
     // A lost HTTP response can be retrieved by request ID without re-executing the model.
     await root.commit(async tx => {
       (await tx.doc(WorkspaceAnswer)).result = JSON.parse(JSON.stringify(out));

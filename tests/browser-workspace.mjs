@@ -19,8 +19,9 @@ export async function launchBrowser(t) {
   return browser;
 }
 
-export async function savedWorkspace(t, browser, file) {
+export async function savedWorkspace(t, browser, file, onDirectory) {
   const data = await mkdtemp(path.join(tmpdir(), "xuye-workspace-"));
+  onDirectory?.(data);
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
   await once(probe, "listening");

@@ -91,7 +91,7 @@ export function historyPopover(entries, select, remove, busy) {
     del.disabled = busy(session);
     del.onclick = () => {
       pop.hidePopover();
-      confirmDelete(ui("删除「") + title.textContent + ui("」？所有关联文件都会移除这条会话。"), () => remove(session));
+      confirmDelete(ui("删除「") + title.textContent + ui("」？将从所有关联文件中移除这条会话，并清除会话的临时文件。"), () => remove(session));
     };
     row.append(item, del);
     list.append(row);

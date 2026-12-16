@@ -1,0 +1,10 @@
+# Keep the agent's top-level shell in work/. Child scripts manage their own cwd.
+unset BASH_ENV
+enable -n cd pushd popd enable
+cd() {
+  printf '%s\n' 'The task working directory is fixed. Use paths relative to it, e.g. ../online/<name> or results/output.csv.' >&2
+  return 1
+}
+pushd() { cd; }
+popd() { cd; }
+readonly -f cd pushd popd

@@ -33,8 +33,8 @@ async function start(identity, scope) {
   workspace.snapshots = onlineSnapshots(online, workspace, scope);
   const [write,read,edit,list] = onlineFileTools(workspace, scope);
   async function contents({path:file}) {
-    assert.equal(path.dirname(file), path.join(stage, "online"));
-    return fs.readFile(file, "utf8");
+    assert.equal(path.dirname(file), "../online");
+    return fs.readFile(path.resolve(env.cwd, file), "utf8");
   }
   return {workspace, online, write, read, edit, list, cwd:env.cwd, table:onlineTableTool(workspace), contents};
 }
@@ -68,11 +68,11 @@ test("listing never mounts files, while references, historical reads and edits e
   assert.equal(page.html,"<p>before</p>");
   const later = await start("refs");
   const latest = await later.workspace.snapshots.prepare("page",[],workspace.snapshots.references());
-  assert.notEqual(latest.path,current.path);
+  assert.equal(latest.path,current.path);
   assert.equal(await later.contents(latest),page.html);
   assert.equal(await contents(current),"<p>after</p>");
   const historical = await ok(later.read,refs[1].read_online_file);
-  assert.notEqual(historical.path,refs[1].path);
+  assert.equal(historical.path,refs[1].path);
   assert.equal(await later.contents(historical),"<p>old</p>");
 });
 

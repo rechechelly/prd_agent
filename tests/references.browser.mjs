@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import test from "node:test";
@@ -10,6 +10,7 @@ import { launchBrowser, savedWorkspace } from "./browser-workspace.mjs";
 // Exercise the real composer, queue, Agent route and Pi prompt. Only the provider is local.
 async function fixture(t, docs) {
   const prompts = [];
+  let directory;
   const provider = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -19,10 +20,11 @@ async function fixture(t, docs) {
     const prompt = parts.find(part => part.type === "text").text;
     const current = JSON.parse(prompt.match(/^Current online file: (.+)$/m)[1]);
     const refs = JSON.parse(prompt.match(/^References: (.+)$/m)[1]);
-    // The task's files are removed as soon as this response completes.
-    const missing = [current, ...refs].filter(({path: file}) =>
-      !file || !path.isAbsolute(file) || !statSync(file, {throwIfNoEntry:false})?.isFile());
-    prompts.push({ prompt, refs, missing,
+    const work = path.join(directory,"agent-work");
+    const active = readdirSync(work).some(stage => [current, ...refs].every(({path:file}) =>
+      file && path.dirname(file) === "../online" &&
+      statSync(path.resolve(work,stage,"work",file), {throwIfNoEntry:false})?.isFile()));
+    prompts.push({ prompt, active, refs,
       images: parts.filter(part => part.type === "image_url").map(part => part.image_url.url) });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const delta of [{ role: "assistant", content: "已核验引用" + prompts.length }, {}]) {
@@ -35,7 +37,7 @@ async function fixture(t, docs) {
   await once(provider, "listening");
   t.after(() => { provider.closeAllConnections(); provider.close(); });
   const browser = await launchBrowser(t);
-  const page = await savedWorkspace(t, browser, docs[0]);
+  const page = await savedWorkspace(t, browser, docs[0], dir => { directory = dir; });
   const { revision } = await (await page.request.get("/api/workspace")).json();
   for (const [endpoint, data] of [
     ["workspace", { revision, data: { docs, folders: [], chats: [], completionEnabled: false } }],
@@ -67,9 +69,9 @@ async function fixture(t, docs) {
     await page.locator("#conversation").getByText("已核验引用" + (previous + 1)).waitFor();
     assert.equal(prompts.length, previous + 1);
     assert.equal(await chips.count(), 0);
-    const {prompt, refs, images, missing} = prompts.at(-1);
+    const {prompt, active, refs, images} = prompts.at(-1);
     assert.ok(prompt.includes("User: " + question));
-    assert.deepEqual(missing, []);
+    assert.ok(active, "current file and references must resolve in the same task");
     return { sent: input.refs, refs, images };
   }
   return { page, chips, quote, send };

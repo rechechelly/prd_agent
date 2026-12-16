@@ -7,6 +7,7 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { fault } from "../storage.mjs";
 import { removeTranscript } from "./queue.mjs";
+import { forkSnapshots } from "../workspace/fork-snapshots.mjs";
 import { agentHistory, transcriptPath, sessionStore } from "./history.mjs";
 import { DEFAULT_CONTEXT_WINDOW } from "../../shared/chat-sessions.mjs";
 
@@ -39,7 +40,7 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
     const t = turns.findLast(t => (m.requestId && t.requestId === m.requestId) || (m.answerEntry && t.lastAssistant === m.answerEntry));
     m.userEntry ??= t?.entry;
     m.answerEntry ??= t?.answerEntry;
-    // A branch inherits conversation context, not a second actionable review.
+    // The branch gets its own draft. Review actions still belong to the original reply.
     delete m.proposed; delete m.canvasPatch; delete m.canvasBase; delete m.base;
     delete m.resolved;
     delete m.reviewChoices; delete m.reviewCurrent;
@@ -84,6 +85,7 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
       const conversation = await dst.conversation(branch.conversationId, ctx);
       branch.messages[index].contextTokens = estimateContextTokens(await conversation.context(ctx)).tokens;
     } finally { await dst.close(ctx); }
+    await forkSnapshots(path, sessionStore(branch), ids, cutoff);
     for (const m of branch.messages) {
       m.userEntry = ids.get(m.userEntry);
       m.answerEntry = ids.get(m.answerEntry);

@@ -11,7 +11,7 @@ Determine whether the user wants an answer, an update, a report document or a ne
 
 - Use the supplied sheet IDs, dimensions and first_row. Get document table IDs via read_online_file({id,view:"tables"}). Batch missing ranges in read_online_file.list using {id,sheet,range} for workbooks or {id,table,range} for document tables.
 - Match cells by address. Use content for a literal. A formula includes its source in content and its result in value, e.g. {"address":"C3","content":"=A3+B3","value":5}. Preserve zero and false. Report errors such as #VALUE! at the affected address.
-- For large analyses, pass the latest absolute path to the read-only online snapshot directly to your script, even after cd. For uploads use originalFile relative to the task directory. Workbook JSON snapshots store formula source. Use any available workbook sample. Read specific cells only for missing results. Match keys, units, statuses and date boundaries across files. Distinguish no records from zero.
+- For large analyses, run scripts from the task's initial working directory without cd. Pass this task's read-only snapshot path (e.g. ../online/orders.workbook.json) or the upload's originalFile. Use read_online_file({id}) for a missing snapshot. Edits refresh the same path. Track revisions by content_version. Workbook JSON snapshots store formula source. Use any available workbook sample. Read specific cells only for missing results. Match keys, units, statuses and date boundaries across files. Distinguish no records from zero.
 
 ## Create a summary sheet with live formulas
 

@@ -66,7 +66,7 @@ function keepNetChange(change) {
 }
 
 // File IDs identify nodes even when siblings or files in different folders share a title.
-export function onlineWorkspace(nodes, currentId, current, { entries = [], changes = [], images, readImportFile } = {}) {
+export function onlineWorkspace(nodes, currentId, current, { entries = [], changes = [], images, readImportFile, drafts } = {}) {
   const currentBaseHtml = current?.baseHtml ?? current?.read().html;
   changes = changes.filter(keepNetChange);
   function projectNode(node) {
@@ -78,13 +78,14 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
   // A batch sees its own earlier writes. Publish its draft only after every item succeeds.
   async function transaction(apply) {
     const pending = {};
+    const batchDrafts = drafts && new Map(drafts);
     const draft = onlineWorkspace(nodes, currentId, current && {
       baseHtml: currentBaseHtml,
       read: () => ({ ...current.read(), ...pending }),
       write: html => { pending.html = html; },
       ...(current.writeDrawing && { writeDrawing: drawing => { pending.drawing = drawing; } }),
     }, {
-      images, readImportFile,
+      images, readImportFile, drafts: batchDrafts,
       entries: entries.map(entry => ({ ...entry })),
       changes: changes.map(change => ({ ...change, base: { ...change.base } })),
     });
@@ -93,11 +94,13 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     if (Object.hasOwn(pending, "drawing")) current.writeDrawing(pending.drawing);
     entries = draft.entries;
     changes = draft.changes;
+    drafts = batchDrafts;
     return result;
   }
   function effective() {
     return [...nodes, ...entries].map((n) => ({
       ...n,
+      ...drafts?.get(n.id),
       ...(n.id === currentId && current?.read()),
       ...changes.find((c) => c.id === n.id),
     }));
@@ -129,6 +132,9 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     }
     if (update.html !== undefined) item.base.html ??= original.html || "";
     if (update.workbook) item.base.workbook ??= original.workbook ?? createWorkbook();
+    // A revert can remove the net change entirely. Don't let the inherited
+    // value resurface underneath it, even when the restored value is empty.
+    if (update.html !== undefined || update.workbook || Object.hasOwn(update, "drawing")) drafts?.delete(node.id);
     Object.assign(item, update);
     if (Object.hasOwn(update, "drawing")) {
       if (update.drawing) item.base.scene ??= sceneVersion(original.scene);
@@ -509,6 +515,8 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     get deliveryFiles() { return entries.map(workbookDeliveryChange); },
     get changes() { return changes; },
     get deliveryChanges() { return changes.map(workbookDeliveryChange); },
+    get inheritedIds() { return [...(drafts?.keys() ?? [])]; },
+    original: id => nodes.find(node => node.id === id),
     effective, target, source, readTarget, readImportFile, saveDrawing, read, list, create, editWorkbook, transaction,
     edit: args => applyEdit(args, preserveDocumentTables),
     async saveDocumentHtml(id, base_version, content) {

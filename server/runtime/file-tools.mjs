@@ -50,13 +50,11 @@ export async function readTaskImport(work, inputs, files, name) {
 export function taskFileTools(work, inputs) {
   const stage = path.dirname(work), online = path.join(stage, "online");
   function location(name, writing) {
-    if (typeof name !== "string" || name.includes("\0") || name.split("/").includes(".."))
-      throw Error("请使用任务目录内的路径");
-    const relative = path.relative(work, path.resolve(work, name));
     if (path.dirname(name) === online) {
       if (writing) throw Error("在线文件为只读，请通过在线编辑工具修改");
       return [online, path.basename(name)];
     }
+    const relative = path.relative(work, name);
     if (!relative || relative.startsWith("../") || relative === "..") throw Error("路径超出本次任务目录");
     if (relative.startsWith(".agents/skills/"))
       return [managedSkillDirectory, relative.slice(".agents/skills/".length)];
@@ -87,6 +85,11 @@ export function taskFileTools(work, inputs) {
     return {
       id: host.id,
       async absolutePath(file, context) {
+        // Validate before Pi normalizes away parent segments. Only the current
+        // task's direct snapshot names may start outside the working directory.
+        if (typeof file !== "string" || file.includes("\0") ||
+            (file.split("/").includes("..") && path.dirname(file) !== "../online"))
+          throw Error("请使用任务目录内的路径");
         const absolute = getOrThrow(await host.absolutePath(file, context));
         location(absolute, writing);
         return ok(absolute);

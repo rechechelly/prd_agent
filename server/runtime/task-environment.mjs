@@ -44,20 +44,9 @@ export function taskBash(network) {
       };
     },
   });
-  if (process.platform !== "darwin") return bash;
-
-  // macOS Bash 3.2 can fall back to the current directory for heredoc files even with TMPDIR set.
-  const hint = "Run heredocs from the initial working directory or save a script there. Use the supplied absolute path for online files.";
-  const denied = /cannot create temp file for here document: (?:Operation not permitted|Permission denied|Read-only file system)/;
   return {
     ...bash,
-    description: bash.description + " " + hint,
-    async execute(args, api, context) {
-      const result = await bash.execute(args, api, context);
-      if (!result.isError || !denied.test(result.structuredOutput?.output)) return result;
-      const diagnostic = { severity: "warn", code: "heredoc_directory", message: hint };
-      return { ...result, diagnostics: [...(result.diagnostics ?? []), diagnostic] };
-    },
+    description: bash.description + " The working directory is fixed for this task. Use relative paths directly, including read-only ../online/<name> snapshots. cd, pushd and popd are unavailable.",
   };
 }
 
@@ -98,6 +87,7 @@ export async function taskEnvironment(stage, files, skills, resumed = false, ide
       if (!resumed || error.code !== "EEXIST") throw error;
     }
   }
+  await fs.copyFile(new URL("./task-bash-init", import.meta.url), path.join(inputs, "task-bash-init"));
   if (process.platform === "linux") {
     await fs.mkdir(path.join(stage, "tmp"), { recursive: true, mode: 0o700 });
     await fs.copyFile(

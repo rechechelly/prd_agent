@@ -1,16 +1,19 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import http from "node:http";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import fs from "node:fs/promises";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "papersail-agent-task-"));
 process.env.XUYE_DATA = directory;
 const { db } = await import("../server/storage.mjs");
-const { runAgent } = await import("../server/agent/run.mjs");
+const { runAgent, isSessionRunning } = await import("../server/agent/run.mjs");
+const { sessionStore, pausedRequest, agentHistory } = await import("../server/agent/history.mjs");
+const { forkSession } = await import("../server/agent/branches.mjs");
+const { messageQueue, removeTranscript } = await import("../server/agent/queue.mjs");
 const { contentVersion } = await import("../server/workspace/online-files.mjs");
 const work = path.join(directory, "agent-work");
 after(async () => {
@@ -37,10 +40,12 @@ function promptText(messages) {
   return typeof content === "string" ? content : content[0].text;
 }
 
-for (const resume of [true,false]) test(resume
-  ? "resuming a paused request restores previously read files, edits and generated inputs"
-  : "following a paused request opens a clean work directory with the latest referenced draft",
-  {timeout:15000}, async t => {
+for (const [action, title] of [
+  ["resume", "resuming a paused request restores previously read files, edits and generated inputs"],
+  ["follow", "following a paused request opens a clean work directory with the latest referenced draft"],
+  ["delete", "deleting a paused chat clears its task directory and queue but preserves its fork"],
+]) test(title, {timeout:15000}, async t => {
+    const resume = action === "resume";
     const doc = {id:randomUUID(),type:"文档",title:"Current",html:"<p>current</p>"};
     const other = {id:randomUUID(),type:"交互 HTML",title:"Reference",html:"<p>old</p>"};
     const data = {doc,docs:[doc,other],session:{id:randomUUID(),sourceId:doc.id,messages:[],contextWindow:200000}};
@@ -75,15 +80,36 @@ for (const resume of [true,false]) test(resume
     const [stage] = await fs.readdir(work);
     assert.equal(await fs.readFile(path.join(work,stage,"work","scratch.csv"),"utf8"),"A,B\n1,2");
     const current = JSON.parse(/^Current online file: (.*)$/m.exec(promptText(requests[0]))[1]);
-    assert.ok(path.isAbsolute(current.path));
-    assert.equal(await fs.readFile(current.path,"utf8"),doc.html);
+    const cwd = path.join(work, stage, "work");
+    assert.equal(current.path, "../online/" + doc.id + ".html");
+    assert.equal(await fs.readFile(path.resolve(cwd, current.path),"utf8"),doc.html);
     const [read,edit] = requests[1].filter(m => m.role === "tool").slice(0,2).map(m => JSON.parse(m.content));
     draftPath = edit.path;
-    assert.ok(path.isAbsolute(draftPath));
+    assert.equal(draftPath,"../online/" + other.id + ".html");
     assert.equal(read.path,draftPath);
-    assert.equal(draftPath,await fs.realpath(path.join(work,stage,"online",other.id + ".html")));
-    assert.equal(await fs.readFile(draftPath,"utf8"),"<p>draft</p>");
-    await fs.unlink(draftPath);
+    assert.equal(await fs.readFile(path.resolve(cwd,draftPath),"utf8"),"<p>draft</p>");
+    if (action === "delete") {
+      const store = sessionStore(data.session);
+      await messageQueue(store, "add", { requestId: randomUUID(), question: "Later" });
+      const bookmark = pausedRequest(store);
+      assert.equal(bookmark.stage, stage);
+      const [turn] = agentHistory(doc.id, data.session.id).turns;
+      const branch = await forkSession(data.session, -1, "user", turn.entry, doc.id);
+      const branchStore = sessionStore(branch);
+      assert.deepEqual(await messageQueue(branchStore), []);
+      assert.equal(pausedRequest(branchStore), undefined);
+      const otherStage = await fs.mkdtemp(path.join(work, "run-"));
+      await fs.writeFile(path.join(otherStage, bookmark.snapshot), "keep");
+      await removeTranscript(store);
+      assert.equal(existsSync(store), false);
+      assert.deepEqual(await messageQueue(store), []);
+      assert.equal(existsSync(path.join(work, stage)), false);
+      assert.ok(existsSync(branchStore));
+      assert.equal(agentHistory(doc.id, branch.id).turns[0].q, req.question);
+      assert.equal(await fs.readFile(path.join(otherStage, bookmark.snapshot), "utf8"), "keep");
+      return;
+    }
+    await fs.unlink(path.resolve(cwd,draftPath));
     const next = {...req, requestId:resume ? req.requestId : randomUUID(), resumeFrom:req.requestId,
       attemptId:randomUUID(), question:"Check",refs:[{kind:"file",id:other.id}]};
     let observed;
@@ -104,7 +130,141 @@ for (const resume of [true,false]) test(resume
     if (!resume) {
       assert.equal(reference.content,"<p>draft</p>");
       assert.equal(reference.content_version,contentVersion(reference.content));
-      assert.ok(path.isAbsolute(reference.path));
-      assert.notEqual(reference.path,draftPath);
+      assert.equal(reference.path,draftPath);
     }
   });
+
+test("a queued request cannot recreate the transcript or cache after deletion", async () => {
+  const { agentRoute } = await import("../server/agent/routes.mjs");
+  const { saveProvider } = await import("../server/models/providers.mjs");
+  const { replaceWorkspace, invalidateWorkspace } = await import("../server/workspace/state.mjs");
+  saveProvider({ name: "test", apiKey: "local", base: "http://127.0.0.1:1/v1", models: ["test"] });
+  const doc = { id: randomUUID(), type: "文档", title: "Keep", html: "<p>keep</p>" };
+  const session = { id: randomUUID(), sourceId: doc.id, messages: [] };
+  const state = { docs: [doc], folders: [], chats: [session] };
+  replaceWorkspace(1, state);
+  invalidateWorkspace();
+  const store = sessionStore(session), requestId = randomUUID();
+  const cache = path.join(directory, "agent-online", createHash("sha256").update(store).digest("hex"));
+  await messageQueue(store, "add", { doc: doc.id, question: "Queued", refs: [], requestId });
+  const pending = agentRoute(new URL("http://localhost/api/agent"), { method: "POST", headers: {} }, {},
+    state.docs, state.chats, { mode: "chat", doc: doc.id, chatId: session.id, queued: true, requestId });
+  const rejected = assert.rejects(pending, { status: 409 });
+  assert.equal(isSessionRunning(session), false);
+  replaceWorkspace(2, { ...state, chats: [] });
+  invalidateWorkspace();
+  await removeTranscript(store);
+  await rejected;
+  assert.equal(existsSync(store), false);
+  assert.equal(existsSync(cache), false);
+});
+
+test("forks inherit the selected turn's file version and stay independent after the parent is deleted", {timeout:15000}, async t => {
+  const { sessionCache } = await import("../server/runtime/session-online.mjs");
+  const doc = {id:randomUUID(), type:"文档", title:"Original", html:"<p>original</p>"};
+  const currentPath = "../online/" + doc.id + ".html";
+  const source = { id: randomUUID(), sourceId: doc.id, messages: [], contextWindow: 200000 };
+  const provider = { name:"test", model:"test", secret:"local" };
+  const requests = [];
+  const version = word => contentVersion("<p>" + word + "</p>");
+  const server = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { messages } = JSON.parse(body);
+    if (messages.at(-1).role === "tool") return respond(res);
+    const text = promptText(messages);
+    const meta = JSON.parse(/^Current online file: (.*)$/m.exec(text)[1]);
+    requests.push(meta);
+    const question = text.split("User: ").at(-1);
+    if (question === "inspect") return respond(res,[["read",{path:currentPath}]]);
+    const from = question === "branch" ? "draft" : "original";
+    respond(res,[["edit_online_file",{id:doc.id,base_version:version(from),old_text:from,new_text:question}]]);
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  provider.base = "http://127.0.0.1:" + server.address().port + "/v1";
+  async function run(session,question) {
+    const requestId = randomUUID();
+    const result = await runAgent({doc,docs:[doc],session},
+      { requestId, question, doc:doc.id, mode:"chat", refs:[] },provider,{signal:t.signal});
+    session.conversationId = result.conversationId;
+    session.messages.push({requestId, q:question, ...result});
+    return result;
+  }
+  const first = await run(source,"draft");
+  assert.equal(first.proposed,"<p>draft</p>");
+  await run(source,"later");
+  const user = await forkSession(source,0,"user");
+  const branch = await forkSession(source,0,"assistant");
+  const sibling = await forkSession(source,0,"assistant");
+  assert.equal(branch.messages[0].proposed,undefined);
+  assert.ok(existsSync(path.join(sessionCache(sessionStore(branch)), ".turns", version("draft"))));
+  assert.ok(!existsSync(path.join(sessionCache(sessionStore(branch)), ".turns", version("later"))));
+  await removeTranscript(sessionStore(source));
+  await run(user,"inspect");
+  assert.equal(requests.at(-1).content_version,version("original"));
+  const change = await run(branch,"branch");
+  assert.equal(requests.at(-1).content_version,version("draft"));
+  assert.equal(change.base,doc.html);
+  assert.equal(change.proposed,"<p>branch</p>");
+  const nested = await forkSession(branch,1,"assistant");
+  await removeTranscript(sessionStore(branch));
+  const inspect = await run(nested,"inspect");
+  assert.equal(inspect.proposed,null);
+  assert.equal(requests.at(-1).content_version,version("branch"));
+  await run(sibling,"inspect");
+  assert.equal(requests.at(-1).content_version,version("draft"));
+  doc.html = "<p>newer</p>";
+  await run(sibling,"inspect");
+  assert.equal(requests.at(-1).content_version,version("newer"));
+  assert.ok(requests.every(meta => meta.path === currentPath));
+});
+
+test("forked canvas references and restored secondary files agree across a pause", {timeout:15000}, async t => {
+  const doc = {id:randomUUID(), type:"文档", title:"Doc", html:"<p>Doc</p>"};
+  const page = {id:randomUUID(), type:"交互 HTML", title:"Page", html:"<p>saved</p>"};
+  const board = {id:randomUUID(), type:"画布", title:"Diagram", scene:[]};
+  const docs = [doc, page, board];
+  const source = {id:randomUUID(), sourceId:doc.id, messages:[], contextWindow:200000};
+  const controller = new AbortController();
+  const requests = [];
+  const server = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const {messages} = JSON.parse(body);
+    requests.push(messages);
+    switch (requests.length) {
+      case 1: return respond(res,[
+        ["draw_online_canvas",{id:board.id,elements:[{id:"start", type:"rectangle", text:"Draft box", x:0,y:0,width:150,height:70}]}],
+        ["edit_online_file",{id:page.id,old_text:"saved",new_text:"draft"}],
+      ]);
+      case 3: return respond(res,[["edit_online_file",{id:page.id,old_text:"draft",new_text:"saved"}]]);
+      case 4: return controller.abort();
+      case 5: return respond(res,[
+        ["read",{path:"../online/" + page.id + ".html"}],
+        ["read",{path:"../online/" + board.id + ".canvas.json"}],
+      ]);
+      default: return respond(res);
+    }
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const provider = {name:"test",model:"test",secret:"local",base:"http://127.0.0.1:" + server.address().port + "/v1"};
+  const req = {mode:"chat",doc:doc.id,question:"Draft",refs:[],requestId:randomUUID()};
+  const result = await runAgent({doc, docs,session:source},req,provider,{signal:t.signal});
+  source.messages.push({requestId:req.requestId,q:req.question,...result});
+  source.conversationId = result.conversationId;
+  const session = await forkSession(source,0,"assistant");
+  const follow = {...req,question:"Revert",refs:[{kind:"file",id:board.id}],requestId:randomUUID()};
+  const paused = await runAgent({doc,docs,session},follow,provider,{signal:AbortSignal.any([controller.signal,t.signal])});
+  assert.equal(paused.status,"paused");
+  const [reference] = JSON.parse(/^References: (.*)$/m.exec(promptText(requests[2]))[1]);
+  assert.match(reference.content,/Draft box/);
+  await removeTranscript(sessionStore(source));
+  const resumed = await runAgent({doc,docs,session},{...follow,resumeFrom:follow.requestId,attemptId:randomUUID()},provider,{signal:t.signal});
+  const toolResults = requests.at(-1).filter(m => m.role === "tool").slice(-2).map(m => m.content);
+  assert.equal(toolResults[0],page.html);
+  assert.equal(contentVersion(toolResults[1]),reference.content_version);
+  assert.match(toolResults[1],/Draft box/);
+  assert.equal(resumed.workspaceChanges,undefined);
+});
