@@ -56,6 +56,11 @@ export function activeTableSnapshot(input) {
     cells[key] = field.text;
     targets.push({key,text:field.text,append:field.append === true});
   }
+  // The tool replaces a whole cell. Derive both sides only from its validated original text.
+  const offset = input.cursor?.blockOffset, text = cells[focus.cursor];
+  if (!selection && aliases.get(focus.cursor) === input.cursor?.target && text && !focus.currentCell.formula &&
+      Number.isSafeInteger(offset) && offset >= 0 && offset <= text.length)
+    focus.caret = {left:text.slice(0,offset).slice(-160),right:text.slice(offset,offset+160)};
   const observed = {...cells};
   const complete = input.cellContext?.truncated === false && !focus.omittedCells &&
     !Object.values(focus.cells).some(entry => entry.clipped);

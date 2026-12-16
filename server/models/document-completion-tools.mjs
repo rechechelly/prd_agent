@@ -39,10 +39,12 @@ function completionTool(input) {
       parameters:obj({id,operations:arr(union([set,...fills,formatDatesOperation,...rows]))})};
   }
   const code = typeof input.codeLanguage === "string";
+  const hasTables = !code && (input.table || input.tables?.length || input.referenceTables?.length);
   return {name:"edit_online_file",
     description:"Preview replacements and insertions across editable targets. An empty old_text inserts according to append. Use an empty list for no change. " +
-      (code ? "Match the source language." : "Use Markdown and pipe tables. Edit later tables and prose together. Use {{value}} with calc for numeric summaries."),
-    parameters:obj({id,list:arr(code ? change : documentChange,{maxItems:maxCompletionChanges})})};
+      (code ? "Match the source language." : hasTables ? "Use Markdown and pipe tables. Edit later tables and prose together. Use {{value}} with calc for numeric summaries." :
+        "For insertions new_text contains only the missing fragment, excluding all existing text on both sides."),
+    parameters:obj({id,list:arr(hasTables ? documentChange : change,{maxItems:maxCompletionChanges})})};
 }
 
 export function documentCompletionTools(input) {

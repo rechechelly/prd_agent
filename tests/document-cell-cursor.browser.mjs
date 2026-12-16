@@ -149,3 +149,24 @@ test("空表可按引言补全，双 Tab 换一版不采纳前一版，同值公
   assert.equal(await at(5).textContent(),"15");
   assert.equal(await at(5).getAttribute("data-formula"),"=B2*5");
 });
+
+test("单元格中间补全携带光标两侧的原文，采纳保留左右两端", async t => {
+  const page = await savedWorkspace(t, await launchBrowser(t));
+  const file = {id:randomUUID(),type:"文档",title:"退款时效",
+    html:"<p>企业版退款在 3 天内完成。</p>"+table(["版本","时效","说明","企业版","需在天内完成","","","",""])};
+  const { complete } = await mockCompletionProvider(t,page,[file]);
+  const cell = page.getByRole("textbox",{name:"文档正文"}).locator("td").nth(1);
+  await cell.click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  const {input} = await complete({operations:[{op:"set_cells",table:"T1",cells:[{cell:"B2",value:"需在3天内完成"}]}]});
+  assert.equal(input.cellContext.cursor,"B2");
+  assert.deepEqual(input.cellContext.caret,{left:"需在",right:"天内完成"});
+  assert.equal(input.cellContext.leadIn,"企业版退款在 3 天内完成。");
+  await cell.locator(".completionAddition").waitFor();
+  await page.keyboard.press("Tab");
+  await cell.locator(".completionAddition").waitFor({state:"detached"});
+  assert.equal(await cell.textContent(),"需在3天内完成");
+  assert.match(await savedDocument(page,file.id),/需在3天内完成/);
+});

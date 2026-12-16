@@ -167,7 +167,12 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     "<tr><td>总计</td><td></td><td></td><td></td><td></td><td></td></tr></table>" + metricTable };
   const mixed = { id:randomUUID(), title:"图文混排", type:"文档", html:"<p>经营简报。</p>" +
     thumbnail.repeat(2) + metricTable.repeat(2) + thumbnail + metricTable + thumbnail + "<p>销售额下降说明增长。</p>" };
-  await post("workspace", { revision: 0, data: { docs: [doc, source, costs, report, book, mixed, totals, bills], folders: [], chats: [], completionEnabled: false } });
+  const goal = "同一台设备只能登记一次";
+  const sections = {id:randomUUID(), title:"设备登记", type:"文档", html:
+    "<h2>1. 目标</h2>" + thumbnail + "<ol><li><p>选择设备</p></li><li><p>检查状态</p></li><li><p>" +
+    goal + "</p></li></ol><h2>2. 登记表</h2>" + thumbnail.repeat(2) +
+    "<p>弹框说明</p><ol><li><p>设备厂商</p></li><li><p>设备型号</p></li><li><p>设备编号</p></li></ol>"};
+  await post("workspace", { revision: 0, data: { docs: [doc, source, costs, report, book, mixed, totals, bills, sections], folders: [], chats: [], completionEnabled: false } });
   const prose = page.getByRole("textbox", { name: "文档正文" });
   const code = page.locator("#htmlInput");
   const toggle = page.locator("#completionToggle");
@@ -253,7 +258,8 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     await caret(prose, last, last.length);
     const { input, trigger } = await complete(edit("建议在月底核对账单。"), () => page.keyboard.insertText("另："));
     assert.equal(trigger, "auto");
-    assert.ok(input.before.includes("[Image]"));
+    assert.ok(!input.before.includes("[Image]"));
+    assert.deepEqual(input.structure.mediaBefore, ["image"]);
     assert.deepEqual(calls.at(-1).images, [image]);
     assert.ok(!JSON.stringify(input).includes(image));
     await accept(prose);
@@ -570,10 +576,100 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     assert.equal(html.match(/<img\b/g)?.length,4);
     assert.equal(html.match(/<table\b/g)?.length,3);
   });
+  await t.test("列表末尾识别下一节，拦截复述并保留正常编辑和媒体", async () => {
+    await page.goto("/qa/"+sections.id);
+    await prose.getByText(goal).waitFor();
+    await caret(prose,goal,goal.length);
+    const original = await saved(sections.id);
+    const {input,result} = await complete(edit("2. 登记表\n[Image] [Image]\n弹框说明\n- 设备厂商\n- 设备型号"));
+    assert.equal(input.structure.itemIndex,3);
+    assert.equal(input.structure.currentHeading,"1. 目标");
+    assert.equal(input.structure.nextHeading,"2. 登记表");
+    assert.equal(input.structure.atSectionEnd,true);
+    assert.deepEqual(input.structure.mediaAfter,["image","image"]);
+    assert.equal(input.recentEdits,undefined);
+    assert.match(input.after,/弹框说明/);
+    assert.doesNotMatch(input.after,/\[Image\]/);
+    await noPreview(prose,result);
+    await noPreview(prose,(await complete(edit("## 2. 登记表"))).result);
+    assert.equal(await saved(sections.id),original);
+    await complete(edit("。"));
+    await accept(prose);
+    const html = await saved(sections.id);
+    assert.ok(html.includes(goal+"。"));
+    assert.equal(html.match(/<img\b/g)?.length,3);
+    assert.equal(html.match(/2\. 登记表/g)?.length,1);
+  });
+  await t.test("连续编辑保留字段规律，双 Tab 换一版不会重复，取消后可以重新请求", async () => {
+    const suffix = "：自动带出，不可修改。";
+    for (const field of ["设备厂商","设备型号"]) {
+      await caret(prose,field,field.length);
+      await page.keyboard.insertText(suffix);
+    }
+    await caret(prose,"设备编号",4);
+    const {input} = await complete(edit("设备编号"+suffix));
+    assert.deepEqual(input.recentEdits, ["设备厂商","设备型号"].map(before=>({before,after:before+suffix})));
+    const added = prose.locator(".completionAddition");
+    await added.waitFor();
+    assert.equal(await added.textContent(),suffix);
+    const again = await complete(edit(suffix));
+    assert.ok(again.input.previousSuggestion);
+    await added.waitFor({state:"detached"});
+    assert.equal(await page.locator("#completionToggle").textContent(),"暂无可采纳的补全");
+    await complete(edit("：只读。"));
+    await added.waitFor();
+    await page.keyboard.press("Escape");
+    await added.waitFor({state:"detached"});
+    await complete(edit("：只读。"));
+    await accept(prose);
+    assert.ok((await saved(sections.id)).includes("设备编号：只读。"));
+  });
+  await t.test("删除的句子留在本地，原位置不直接恢复它", async () => {
+    const text = "设备编号：只读。";
+    await caret(prose,text,text.length);
+    await prose.evaluate(() => {
+      const s = getSelection();
+      s.extend(s.anchorNode,s.anchorOffset-4);
+    });
+    await page.keyboard.press("Backspace");
+    const {input} = await complete(edit("：只读。"));
+    assert.deepEqual(input.recentEdits.at(-1),{deleted:true,after:"设备编号"});
+    assert.ok(!JSON.stringify(input).includes("设备编号：只读。"));
+    await prose.locator(".completionPending").waitFor({state:"detached"});
+    assert.equal(await prose.locator(".completionAddition").count(),0);
+    await complete(edit("：必填。"));
+    await accept(prose);
+    assert.ok((await saved(sections.id)).includes("设备编号：必填。"));
+  });
   for (const {input, tools, choice, parallel} of calls) {
     const names = tools.map(tool => tool.function.name);
     assert.deepEqual(names, [input.cellContext ? "edit_online_table" : "edit_online_file"]);
     assert.equal(choice,"required");
     assert.equal(parallel,false);
   }
+});
+
+test("长 HTML 补全在截断后仍识别脚本，保留右移运算符和光标外的代码", async t => {
+  const {page,post,expect,saved,calls} = await fixture(t);
+  const html = "<!doctype html><script>/* hidden-prefix " + "x".repeat(3800) +
+    " */\nfunction ok(a,b,x){return (a<b>1))}</script>";
+  const file = {id:randomUUID(),title:"demo.html",type:"交互 HTML",html};
+  await post("workspace",{revision:0,data:{docs:[file],folders:[],chats:[],completionEnabled:false}});
+  await page.goto("/qa/"+file.id);
+  await page.locator("#sourceMode").click();
+  const code = page.locator("#htmlInput");
+  await code.waitFor();
+  await caret(code,"a<b",3);
+  const request = expect(edit(" && (x>"));
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const input = await request;
+  assert.match(calls.at(-1).system,/JavaScript expression/);
+  assert.doesNotMatch(JSON.stringify(input),/hidden-prefix/);
+  assert.equal(input.before.length,3500);
+  const mark = code.locator(".completionAddition").first();
+  await mark.waitFor();
+  await page.keyboard.press("Tab");
+  await mark.waitFor({state:"detached"});
+  assert.equal(await saved(file.id),html.replace("a<b>1", "a<b && (x>>1"));
 });

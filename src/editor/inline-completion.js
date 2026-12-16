@@ -4,6 +4,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tip
 import { CellSelection, cellAround, selectedRect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { editOnlineFileBody } from "../../shared/online-file-edit.mjs";
+import { htmlRawMode } from "../../shared/html-completion-context.mjs";
 import { fallbackCompletion } from "../../shared/completion-fallback.mjs";
 import { targetEdits } from "../../shared/completion-targets.mjs";
 import { api, online } from "../service";
@@ -11,10 +12,10 @@ import { selectedModel } from "../workspace/providers";
 import { toast } from "../shared";
 import { blockPathAt, completionSuffix, documentCompletionRange, forwardTargets, resolveCellTargets } from "./completion-range";
 import { completionImages } from "./completion-images";
+import { createCompletionHistory } from "./completion-history";
+import { proseStructure } from "./completion-structure";
 import { showCompletionIndicator } from "./completion-indicator";
 import { previewCellEdits, previewTables } from "./completion-tables";
-
-const contextLeaf = node => node.type.name === "image" ? "[Image]" : "\n";
 
 // Tab's browser default can't be replayed after waiting for the second key.
 function normalTab(view, event) {
@@ -64,7 +65,8 @@ async function requestCompletion(context, file, signal) {
 
 export function editorCompletion({ getFile, isActive, autoEnabled, markdown, status }) {
   const key = new PluginKey("inlineCompletion");
-  let skipAutoFor;
+  const history = markdown && createCompletionHistory();
+  let skipAutoFor, historyFile, dismissed;
   let view, debounce, tab, controller, candidate, previous, composing = false, accepting = false;
   function reset() {
     clearTimeout(debounce);
@@ -83,8 +85,15 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     return isActive() && view?.hasFocus() && view.editable && !view.composing && !composing &&
       !!completionPoint(view.state.selection);
   }
+  function dismiss(replacing) {
+    if (candidate?.signature) {
+      dismissed = {signature:candidate.signature, replacing, pos:view.state.selection.from};
+    }
+  }
   async function generate(manual) {
     debounce = undefined;
+    if (manual) dismiss(true);
+    const rejected = dismissed?.pos === view.state.selection.from ? dismissed : undefined;
     const last = manual ? candidate?.suggestion || previous : undefined;
     clear();
     if (!eligible()) return;
@@ -97,6 +106,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const suffix = gap ? {text:""} : completionSuffix($from);
     const code = !!$from.parent.type.spec.code && !cellAround($from);
     const offset = $from.parentOffset, block = $from.parent;
+    const codeLanguage = code ? (markdown ? block.attrs.language || "" : "html") : undefined;
     const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
     const ends = offset === block.content.size || (code && block.textBetween(offset, offset + 1) === "\n");
     const {targets, table, tables, tableSpans, documentLayout, cellContext, referenceTables} = code ?
@@ -106,8 +116,19 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       cellContext.selection = {top:rect.top+1,bottom:rect.bottom,left:rect.left+1,right:rect.right};
     }
     const cursor = {position:from, blockOffset:offset, target:targets.find(t => t.start + (t.caretOffset || 0) === from)?.key};
+    const prose = !code && !cellContext;
+    const structure = prose ? proseStructure($from) : undefined;
+    const leaf = side => node => {
+      if (structure && (node.type.name === "image" || node.type.name === "video")) {
+        const media = structure[side] ??= [];
+        if (media.length < 12) media.push(node.type.name);
+      }
+      return "\n";
+    };
+    const recentEdits = prose && historyFile === fileId ? history?.recent() : undefined;
     if (code) {
       const text = block.textContent;
+      if (offset > 3500 && /^html$/i.test(codeLanguage)) cursor.rawMode = htmlRawMode(text,offset);
       let line = 1, start = 0;
       for (let newline = text.indexOf("\n"); newline >= 0 && newline < offset; newline = text.indexOf("\n", start)) {
         start = newline + 1;
@@ -118,15 +139,16 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const context = {
       cursor,
       structureTables: cellContext ? tableSpans?.filter(t => t.complete).map(t => t.id) : undefined,
-      before: cellContext ? "" : base.textBetween(Math.max(0, from - 3501), from, "\n", contextLeaf).slice(-3500),
+      structure, recentEdits:recentEdits?.length ? recentEdits : undefined,
+      before: cellContext ? "" : base.textBetween(Math.max(0, from - 3501), from, "\n", leaf("mediaBefore")).slice(-3500),
       after: cellContext ? "" : suffix.boundary === "image" ? suffix.text :
-        base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", contextLeaf).slice(0, 1000),
+        base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", leaf("mediaAfter")).slice(0, 1000),
       table, tables, cellContext, referenceTables, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
       boundary: gap ? ($from.nodeBefore?.type.name || $from.nodeAfter?.type.name) : suffix.boundary,
       editableAfter: suffix.text, blockPath: blockPathAt($from),
       cursorAt: gap ? "empty" : starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
       atFileEnd: Selection.atEnd(base).from === from,
-      codeLanguage: code ? (markdown ? $from.parent.attrs.language || "" : "html") : undefined,
+      codeLanguage,
       modelId: selectedModel("completion"), previous: last, trigger:manual ? "manual" : "auto",
     };
     if (!context.before.trim() && !context.after.trim() && !table && !tables && !referenceTables?.length) {
@@ -155,9 +177,18 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       const applicable = cellContext ? changes.filter(edit => byKey.has(edit.target)) : changes;
       const matches = targetEdits(editTargets, applicable, context.before, cellContext ? editTargets.length : undefined).map(edit => {
         const {start} = byKey.get(edit.target);
-        return { start: start + edit.from, end: start + edit.to, content: edit.content };
-      });
+        return { start: start + edit.from, end: start + edit.to, content: edit.content, target:edit.target };
+      }).filter(edit => !(prose && edit.start === from && edit.end === from && history?.restoresDeletion(from, edit.content)));
       const typedEdits = cellEdits.filter(edit => byKey.has(edit.target));
+      const signature = prose && matches.length && !operations?.length && !typedEdits.length &&
+        matches.every(edit => /^(L\d+|p\d+|pAfter)$/.test(edit.target))
+        ? JSON.stringify(matches.map(({start,end,content}) => [start,end,content.trim()])) : undefined;
+      // Esc cancels the preview. A later explicit request can recover it.
+      // Double Tab on a visible suggestion requests a different suggestion.
+      if (signature && signature === rejected?.signature && (!manual || rejected.replacing)) {
+        status(manual ? ui("暂无可采纳的补全") : "");
+        return;
+      }
       const decorations = [];
       const edits = matches.sort((a,b) => a.start - b.start).flatMap(({ start, end, content: value }) => {
         if (start < end)
@@ -188,7 +219,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       });
       const end = tr.mapping.map(edits.reduce((end, edit) => Math.max(end, edit.range.to), from));
       tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
-      candidate = { suggestion: cellContext ? {operations,changes,cellEdits} : changes, tr, current };
+      candidate = { suggestion: cellContext ? {operations,changes,cellEdits} : changes, tr, current, signature };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
       status((source === "local" ? ui("本地 · ") : "") + (edits.length > 1 ? ui("Tab 采纳 ") + edits.length + ui(" 处") : ui("Tab 采纳")), reason);
     } catch (e) {
@@ -214,7 +245,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
   function keydown(_, event) {
     // A delayed single Tab is replayed through the remaining editor keymaps.
     if (event.defaultPrevented) return false;
-    if (event.key === "Escape") { clear(); return false; }
+    if (event.key === "Escape") { dismiss(false); clear(); return false; }
     if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing || !eligible()) {
       clearTimeout(tab);
       tab = undefined;
@@ -239,9 +270,22 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
   const plugin = new Plugin({
     key,
     state: {
-      init: () => DecorationSet.empty,
+      init() {
+        history?.clear();
+        dismissed = undefined;
+        return DecorationSet.empty;
+      },
       apply(tr, current, old) {
-        if (tr.docChanged) skipAutoFor = tr.getMeta("skipAutoCompletion") ? tr.doc : undefined;
+        if (tr.docChanged) {
+          skipAutoFor = tr.getMeta("skipAutoCompletion") ? tr.doc : undefined;
+          dismissed = undefined;
+          if (history && online) {
+            const id = getFile()?.id;
+            if (historyFile !== id || tr.getMeta("preventUpdate")) history.clear();
+            historyFile = id;
+            if (id && !accepting && view?.hasFocus() && isActive()) history.record(tr);
+          }
+        }
         return tr.getMeta(key) ?? (tr.docChanged || !tr.selection.eq(old.selection) ? DecorationSet.empty : current);
       },
     },

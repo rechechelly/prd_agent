@@ -2,6 +2,7 @@ import { maxCompletionChanges, targetEdits } from "../../shared/completion-targe
 import { calculateCell, calculateReferences, missingAmountInputs, parseAmount } from "./table-calculation.mjs";
 import { completionDateEdits } from "./table-dates.mjs";
 import { proseAnchor } from "./document-completion-tools.mjs";
+import { isProseEcho, missingFragment } from "./prose-overlap.mjs";
 
 // Some models put a first-person account of their context limits inside an edit.
 // Require both the self-description and a reference to generating a completion.
@@ -37,7 +38,7 @@ function proposedChanges(proposals, targets, grid, input) {
   const summaries = proposals.filter(edit => edit.calc && (edit.target === "pAfter" ||
     input.referenceTables?.length && proseAnchor(edit.target,input)));
   const summaryTargets = new Set(summaries.map(edit => edit.target));
-  const changes = proposals.map(change => {
+  let changes = proposals.map(change => {
     const target = change?.target;
     const calculation = change.calc;
     if (change?.missing && grid && grid.cells[target]) return null;
@@ -61,7 +62,10 @@ function proposedChanges(proposals, targets, grid, input) {
         return null;
       }
     }
-    const {old_text, new_text} = change;
+    const {old_text} = change;
+    const new_text = !old_text && !calculation && typeof input.codeLanguage !== "string" &&
+      (target === "L1" || target === "p1") && !fields.get(target)?.append
+      ? missingFragment(change.new_text, String(input.before || "")) : change.new_text;
     // A numbered prefix at a paragraph's leading caret would turn its existing text into a list.
     const insideParagraph = (target === "L1" || target === "p1") && !old_text && input.cursorAt === "start" &&
       typeof input.codeLanguage !== "string" && input.blockPath === "paragraph" && /^\S/.test(fields.get(target)?.text || "");
@@ -69,6 +73,15 @@ function proposedChanges(proposals, targets, grid, input) {
       ? new_text.replace(/^\d{1,9}[.)][ \t]+(?=\S)/, "") : new_text};
   }).filter(Boolean);
   const resolved = targetEdits(targets, changes, input.before, input.cellContext ? targets.length : undefined);
+  if (!input.cellContext && typeof input.codeLanguage !== "string") {
+    const echoes = new Set();
+    for (const {target, content, from, to} of resolved) {
+      if (proseAnchor(target,input) && !summaryTargets.has(target) &&
+          isProseEcho(content,input,fields.get(target).text.slice(from,to),target === "L1" || target === "p1"))
+        echoes.add(target);
+    }
+    if (echoes.size) changes = changes.filter(edit => !echoes.has(edit.target));
+  }
   if (!resolved.length && !summaries.length) return;
   if (summaries.length && incompleteCalculation) {
     const independent = changes.filter(change => !summaryTargets.has(change.target));

@@ -145,15 +145,14 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
           redraw: () => redraw(),
           apply,
           move: () => adjust(0, 1),
-          snapshot: () =>
-            !stopped &&
-            document.activeElement === gridEl && {
-              book,
-              sheet,
-              value,
-              cursor: address(a.row, a.column),
-              range: selection().ranges.join(","),
-            },
+          snapshot: () => {
+            if (stopped || document.activeElement !== gridEl) return;
+            // Completion runs forward through the selection, independent of drag direction.
+            const { top, left } = secondary.reduce((first, area) =>
+              area.top < first.top || (area.top === first.top && area.left < first.left) ? area : first,
+              selectionBounds(a, b));
+            return { book, sheet, value, geo, cursor: address(top, left), range: selection().ranges.join(",") };
+          },
         })
       : undefined;
   function redraw(scrollTo, announce = false) {

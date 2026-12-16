@@ -57,10 +57,17 @@ test("文档图文、视频和表格混排时按光标位置补全", { timeout:6
       prose.locator(":scope > p").filter({hasText:/^$/});
     await paragraph.waitFor();
     assert.equal(await paragraph.textContent(), before+after);
-    await paragraph.click();
-    await paragraph.evaluate((el, offset) => {
-      getSelection().collapse(el.textContent ? el.firstChild : el, offset);
+    // Click the actual text boundary. Moving a synthetic selection immediately
+    // after focusing can race the editor's restoration of its previous caret.
+    await paragraph.scrollIntoViewIfNeeded();
+    const point = await paragraph.evaluate((el, offset) => {
+      const range = document.createRange();
+      range.setStart(el.textContent ? el.firstChild : el, offset);
+      range.collapse(true);
+      const box = range.getBoundingClientRect(), fallback = el.getBoundingClientRect();
+      return box.height ? {x:box.left+1, y:box.top+box.height/2} : {x:fallback.left+1,y:fallback.top+fallback.height/2};
     }, before.length);
+    await page.mouse.click(point.x,point.y);
     const propose = input => [{ target:input.cursor.target, old_text:replace, new_text:add }];
     const { input, tools, images:sent, trigger } = await complete(propose);
     assert.equal(trigger, "manual");

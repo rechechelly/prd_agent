@@ -1,7 +1,32 @@
 import { ui, english } from "../../i18n.js";
+import { cellIndices } from "../../../shared/table-cells.mjs";
 import { workbookCompletionContext, workbookCompletionEdits } from "../../../shared/table-completion-context.mjs";
+import { coveredCellAnchor } from "../../../shared/workbook-ranges.mjs";
 import { applyWorkbookOperations, cellText, workbookValues } from "../../../shared/workbook.mjs";
 import { formatValue } from "./cell-format";
+
+// Keep the previous tool arguments compact even when a fill expands to thousands of cells.
+function previousSuggestion(reply) {
+  const sample = {};
+  let remaining = 3000;
+  for (const key of ["fills", "cellEdits"]) {
+    for (const item of reply[key] ?? []) {
+      remaining -= JSON.stringify(item).length + 1;
+      if (remaining < 0) return { ...sample, truncated: true };
+      (sample[key] ??= []).push(item);
+    }
+  }
+  return sample;
+}
+
+function visibleEdits(edits, { sheet, geo }) {
+  if (!geo.visible && !geo.hiddenRows.size && !geo.hiddenCols.size && !sheet.merges?.length) return edits;
+  return edits.filter(({ address }) => {
+    const { row, column } = cellIndices(address);
+    return !geo.hiddenRows.has(row) && !geo.hiddenCols.has(column) && geo.rank(row) != null &&
+      !coveredCellAnchor(sheet, address);
+  });
+}
 
 export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw, apply, move }) {
   let debounce,
@@ -37,6 +62,7 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
     );
   }
   async function generate(manual) {
+    const previous = manual && candidate && current(candidate.base) ? candidate.previous : undefined;
     clear();
     const base = snapshot();
     if (!base || (!manual && !autoEnabled?.())) return;
@@ -45,12 +71,14 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
       const workbookContext = workbookCompletionContext(base.book, base.sheet.id, base.cursor, base.range.split(","), base.value);
       if (!manual && !Object.keys(workbookContext.cells).length) return;
       tell(ui("正在补全…"));
-      const reply = await request({ trigger: manual ? "manual" : "auto", workbookContext }, token.signal);
+      const reply = await request({ trigger: manual ? "manual" : "auto", workbookContext, previous }, token.signal);
       if (token.signal.aborted || !current(base)) return;
-      const edits = reply?.sheet === base.sheet.id ?
-        await workbookCompletionEdits(workbookContext, base.sheet.cells, reply, token.signal) : undefined;
+      const expanded = reply?.sheet === base.sheet.id ?
+        await workbookCompletionEdits(workbookContext, base.sheet.cells, reply, token.signal) : [];
       if (token.signal.aborted || !current(base)) return;
-      if (!edits?.length) {
+      // Filter after expansion so relative formulas keep their original row and column offsets.
+      const edits = visibleEdits(expanded, base);
+      if (!edits.length) {
         tell(manual ? ui("暂无可采纳的补全") : "");
         return;
       }
@@ -66,12 +94,12 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
       }
       const value = workbookValues(next);
       // The virtual grid requests displays for visible cells, even when a fill spans many rows.
-      candidate = { base, next, cells:{
+      candidate = { base, next, previous:previousSuggestion(reply), cells:{
         has:address => changed.has(address),
         get(address) {
           if (!changed.has(address)) return;
-          const cell = after.cells[address];
-          return {raw:cellText(cell), style:cell?.style, display:formatValue(value(after.id,address),cell?.style,!!next.date1904)};
+          const cell = after.cells[address], result = value(after.id,address);
+          return {raw:cellText(cell), style:cell?.style, value:result, display:formatValue(result,cell?.style,!!next.date1904)};
         },
       }};
       redraw();
@@ -84,7 +112,7 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
   }
   function schedule() {
     clear();
-    if (autoEnabled?.() && snapshot()) debounce = setTimeout(() => generate(false), 800);
+    if (autoEnabled?.() && snapshot()) debounce = setTimeout(() => generate(false), 600);
   }
   function singleTab() {
     if (tab === undefined) return;

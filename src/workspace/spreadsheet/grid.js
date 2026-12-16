@@ -170,7 +170,7 @@ export function createGrid(el, events, readOnly) {
       cell.setAttribute("aria-selected", String(selected));
       const proposal = view.proposals?.get(key);
       const shownStyle = proposal ? proposal.style : style;
-      paintCell(cell, shownStyle, view.value(sheet.id, key));
+      paintCell(cell, shownStyle, proposal ? proposal.value : view.value(sheet.id, key));
       const delta = view.reviewDelta?.(sheet, row, column);
       if (delta) {
         cell.dataset.inlineDelta = delta.kind;
