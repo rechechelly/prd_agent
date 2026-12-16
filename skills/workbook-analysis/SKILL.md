@@ -11,7 +11,7 @@ Determine whether the user wants an answer, an update, a report document or a ne
 
 - Use the supplied sheet IDs, dimensions and first_row. Get document table IDs via read_online_file({id,view:"tables"}). Batch missing ranges in read_online_file.list using {id,sheet,range} for workbooks or {id,table,range} for document tables.
 - Match cells by address. Use content for a literal. A formula includes its source in content and its result in value, e.g. {"address":"C3","content":"=A3+B3","value":5}. Preserve zero and false. Report errors such as #VALUE! at the affected address.
-- For large analyses, run a script on the latest read-only path or uploaded originalFile. Workbook JSON snapshots store formula source. Use any available workbook sample. Read specific cells only for missing results. Match keys, units, statuses and date boundaries across files. Distinguish no records from zero.
+- For large analyses, pass the latest absolute path to the read-only online snapshot directly to your script, even after cd. For uploads use originalFile relative to the task directory. Workbook JSON snapshots store formula source. Use any available workbook sample. Read specific cells only for missing results. Match keys, units, statuses and date boundaries across files. Distinguish no records from zero.
 
 ## Create a summary sheet with live formulas
 
@@ -29,7 +29,7 @@ When the user requests a new sheet, use add_sheet with an unused name. Set heade
 
 For complex static reports, use a script to join or group the source data. Check missing or duplicate keys and write CSV, TSV, XLS or XLSX output in the task directory. Count the header when positioning totals after an import. Compare the destination keys and calculated totals against the source. Use the upload's originalFile directly for an unchanged import.
 
-Submit the task-relative path in edit_online_table operations. For a new workbook use the same operation in write_online_file on Sheet1. For example, import an Excel range and then calculate a live column.
+For processed data, submit the task-relative path of the output file in edit_online_table operations. For a new workbook use the same operation in write_online_file on Sheet1. For example, import an Excel range and then calculate a live column.
 
 ```json
 {"id":"report","base_version":"<content_version>","operations":[{"op":"import_file","path":"metrics.xlsx","source_sheet":"Trials","source_range":"A2:C20","sheet":"Sales","cell":"A2"},{"op":"fill_range","sheet":"Sales","range":"D2:D20","formula":"=B2*C2"}]}

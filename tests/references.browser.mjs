@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { statSync } from "node:fs";
 import { createServer } from "node:http";
+import path from "node:path";
 import test from "node:test";
 import { launchBrowser, savedWorkspace } from "./browser-workspace.mjs";
 
@@ -14,7 +16,13 @@ async function fixture(t, docs) {
     const { messages } = JSON.parse(body);
     const { content } = messages.findLast(message => message.role === "user");
     const parts = Array.isArray(content) ? content : [{type: "text", text: content}];
-    prompts.push({ prompt: parts.find(part => part.type === "text").text,
+    const prompt = parts.find(part => part.type === "text").text;
+    const current = JSON.parse(prompt.match(/^Current online file: (.+)$/m)[1]);
+    const refs = JSON.parse(prompt.match(/^References: (.+)$/m)[1]);
+    // The task's files are removed as soon as this response completes.
+    const missing = [current, ...refs].filter(({path: file}) =>
+      !file || !path.isAbsolute(file) || !statSync(file, {throwIfNoEntry:false})?.isFile());
+    prompts.push({ prompt, refs, missing,
       images: parts.filter(part => part.type === "image_url").map(part => part.image_url.url) });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const delta of [{ role: "assistant", content: "已核验引用" + prompts.length }, {}]) {
@@ -58,9 +66,9 @@ async function fixture(t, docs) {
     await page.locator("#conversation").getByText("已核验引用" + (previous + 1)).waitFor();
     assert.equal(prompts.length, previous + 1);
     assert.equal(await chips.count(), 0);
-    const {prompt, images} = prompts.at(-1);
+    const {prompt, refs, images, missing} = prompts.at(-1);
     assert.ok(prompt.includes("User: " + question));
-    const refs = JSON.parse(prompt.match(/^References: (.+)$/m)[1]);
+    assert.deepEqual(missing, []);
     return { sent: input.refs, refs, images };
   }
   return { page, chips, quote, send };
@@ -101,7 +109,8 @@ test("多文件引用与选区通过 Agent 队列到达模型", { timeout: 60000
     assert.equal(refs[1].content, html.html);
     assert.match(refs[2].content, /订单.*退款/);
     assert.match(refs[3].content, /待审批/);
-    for (const ref of refs) assert.ok(ref.path.startsWith("../online/" + ref.read_online_file.id));
+    assert.equal(new Set(refs.map(ref => ref.path)).size, ids.length);
+    for (const ref of refs) assert.ok(path.basename(ref.path).startsWith(ref.read_online_file.id + "."));
   });
   await t.test("正文划词工具可替换先前选区，只引用最后一次所选片段", async () => {
     for (const text of ["退款规则", "按渠道展示"]) {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, after } from "node:test";
@@ -16,6 +16,9 @@ after(async () => {
 const { agentInstructions, agentInput, continuationInput } = await import("../server/agent/prompts.mjs");
 const { discoverSkills, skillRuntime } = await import("../server/skills.mjs");
 const { userInput } = await import("../server/agent/history.mjs");
+const { sessionOnline } = await import("../server/runtime/session-online.mjs");
+const { onlineSnapshots } = await import("../server/workspace/online-snapshots.mjs");
+const { onlineWorkspace, contentVersion } = await import("../server/workspace/online-files.mjs");
 
 test("the default skills and task instructions use English across file types", () => {
   const skills = skillRuntime(discoverSkills());
@@ -50,21 +53,29 @@ test("history restores questions and sheet selections from both prompt formats",
   assert.deepEqual(userInput("旧版\n引用：" + JSON.stringify([ref]) + "\n用户：" + question), expected);
 });
 
-test("Agent prompts pass through paths and versions only for prepared snapshots", () => {
+test("Agent prompts pass through paths and versions only for prepared snapshots", async () => {
+  const online = await sessionOnline(await mkdtemp(path.join(directory, "stage-")), "prompt");
+  const page = { id:"ref", type:"交互 HTML", html:"<p>Reference</p>" };
   for (const type of ["文档", "表格", "交互 HTML", "原型画布"]) {
-    const doc = { id:"current", title:"Trial", type, scene:[] };
-    const currentFile = { path:"../online/current", content_version:"snapshot-version" };
-    const ref = { id:"ref", type:"交互 HTML", path:"../online/ref.html" };
+    const doc = { id:"current", title:"Trial", type, scene:[], html:"<p>Sample</p>" };
+    const docs = [doc, page];
+    const ref = { type:page.type, read_online_file:{id:page.id} };
+    const snapshots = onlineSnapshots(online, onlineWorkspace(docs, doc.id));
+    const currentFile = await snapshots.prepare(doc.id, [ref]);
     function prompt(snapshot) {
-      const [input] = agentInput({ doc, docs:[doc], req:{question:"Verify"}, currentFile:snapshot,
-        html:"<p>Sample</p>", images:[], references:{list:[ref],pictures:[]} });
+      const [input] = agentInput({ doc, docs, req:{question:"Verify"}, currentFile:snapshot,
+        html:doc.html, images:[], references:{list:[ref],pictures:[]} });
       return input.text;
     }
     const current = text => JSON.parse(/Current online file: (.*)/.exec(text)[1]);
     const text = prompt(currentFile);
+    const [reference] = JSON.parse(/References: (.*)/.exec(text)[1]);
+    for (const file of [current(text), reference]) {
+      assert.ok(path.isAbsolute(file.path));
+      assert.equal(file.content_version,contentVersion(await readFile(file.path,"utf8")));
+    }
     assert.equal(current(text).path, currentFile.path);
-    assert.equal(current(text).content_version, currentFile.content_version);
-    assert.equal(JSON.parse(/References: (.*)/.exec(text)[1])[0].path, ref.path);
+    assert.equal(reference.path, ref.path);
     assert.equal(current(prompt()).path, undefined);
   }
   const doc = { id:"work", type:"文档" };

@@ -32,6 +32,11 @@ function respond(res, tools) {
   res.end("data: [DONE]\n\n");
 }
 
+function promptText(messages) {
+  const {content} = messages.findLast(message => message.role === "user");
+  return typeof content === "string" ? content : content[0].text;
+}
+
 for (const resume of [true,false]) test(resume
   ? "resuming a paused request restores previously read files, edits and generated inputs"
   : "following a paused request opens a clean work directory with the latest referenced draft",
@@ -42,6 +47,7 @@ for (const resume of [true,false]) test(resume
     const req = {mode:"chat",doc:doc.id,question:"Update",refs:[],requestId:randomUUID()};
     const controller = new AbortController();
     const requests = [];
+    let draftPath, reference;
     const server = http.createServer(async (req,res) => {
       let body = "";
       for await (const chunk of req) body += chunk;
@@ -52,10 +58,13 @@ for (const resume of [true,false]) test(resume
         ["write",{path:"scratch.csv",content:"A,B\n1,2"}],
       ]);
       if (requests.length === 2) return controller.abort();
-      if (requests.length === 3) return respond(res,[
-        ["read",{path:"../online/" + other.id + ".html"}],
-        ...(resume ? [["read",{path:"scratch.csv"}]] : []),
-      ]);
+      if (requests.length === 3) {
+        if (!resume) [reference] = JSON.parse(/^References: (.*)$/m.exec(promptText(requests.at(-1)))[1]);
+        return respond(res,[
+          ["read",{path:resume ? draftPath : reference.path}],
+          ...(resume ? [["read",{path:"scratch.csv"}]] : []),
+        ]);
+      }
       respond(res);
     });
     await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
@@ -65,9 +74,16 @@ for (const resume of [true,false]) test(resume
     assert.equal(first.status,"paused");
     const [stage] = await fs.readdir(work);
     assert.equal(await fs.readFile(path.join(work,stage,"work","scratch.csv"),"utf8"),"A,B\n1,2");
-    const target = path.join(work,stage,"online",other.id + ".html");
-    assert.equal(await fs.readFile(target,"utf8"),"<p>draft</p>");
-    await fs.unlink(target);
+    const current = JSON.parse(/^Current online file: (.*)$/m.exec(promptText(requests[0]))[1]);
+    assert.ok(path.isAbsolute(current.path));
+    assert.equal(await fs.readFile(current.path,"utf8"),doc.html);
+    const [read,edit] = requests[1].filter(m => m.role === "tool").slice(0,2).map(m => JSON.parse(m.content));
+    draftPath = edit.path;
+    assert.ok(path.isAbsolute(draftPath));
+    assert.equal(read.path,draftPath);
+    assert.equal(draftPath,await fs.realpath(path.join(work,stage,"online",other.id + ".html")));
+    assert.equal(await fs.readFile(draftPath,"utf8"),"<p>draft</p>");
+    await fs.unlink(draftPath);
     const next = {...req, requestId:resume ? req.requestId : randomUUID(), resumeFrom:req.requestId,
       attemptId:randomUUID(), question:"Check",refs:[{kind:"file",id:other.id}]};
     let observed;
@@ -86,10 +102,9 @@ for (const resume of [true,false]) test(resume
     const messages = requests.at(-1);
     assert.ok(messages.some(m => m.role === "tool" && m.content === "<p>draft</p>"));
     if (!resume) {
-      const text = messages.findLast(m => m.role==="user").content;
-      const [ref] = JSON.parse(/References: (.*)/.exec(typeof text === "string" ? text : text[0].text)[1]);
-      assert.equal(ref.content,"<p>draft</p>");
-      assert.equal(ref.content_version,contentVersion(ref.content));
-      assert.equal(ref.path,"../online/" + other.id + ".html");
+      assert.equal(reference.content,"<p>draft</p>");
+      assert.equal(reference.content_version,contentVersion(reference.content));
+      assert.ok(path.isAbsolute(reference.path));
+      assert.notEqual(reference.path,draftPath);
     }
   });

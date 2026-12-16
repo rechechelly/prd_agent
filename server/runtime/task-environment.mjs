@@ -47,7 +47,7 @@ export function taskBash(network) {
   if (process.platform !== "darwin") return bash;
 
   // macOS Bash 3.2 can fall back to the current directory for heredoc files even with TMPDIR set.
-  const hint = "Run heredocs from the initial working directory. Read ../online/ and ../inputs/ by relative path, or save a script in the working directory and run it.";
+  const hint = "Run heredocs from the initial working directory or save a script there. Use the supplied absolute path for online files.";
   const denied = /cannot create temp file for here document: (?:Operation not permitted|Permission denied|Read-only file system)/;
   return {
     ...bash,

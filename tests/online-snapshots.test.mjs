@@ -32,8 +32,11 @@ async function start(identity, scope) {
   const workspace = onlineWorkspace(nodes, page.id, null, {images:onlineImages(), readImportFile});
   workspace.snapshots = onlineSnapshots(online, workspace, scope);
   const [write,read,edit,list] = onlineFileTools(workspace, scope);
-  return {workspace, online, write, read, edit, list, cwd:env.cwd, table:onlineTableTool(workspace),
-    contents: ({path:file}) => fs.readFile(path.resolve(env.cwd, file), "utf8")};
+  async function contents({path:file}) {
+    assert.equal(path.dirname(file), path.join(stage, "online"));
+    return fs.readFile(file, "utf8");
+  }
+  return {workspace, online, write, read, edit, list, cwd:env.cwd, table:onlineTableTool(workspace), contents};
 }
 async function ok(tool, args) {
   const result = await tool.execute(args);
@@ -53,6 +56,8 @@ test("listing never mounts files, while references, historical reads and edits e
   assert.equal(await contents(refs[0]),doc.html);
   assert.equal(await contents(refs[1]),"<p>old</p>");
   const [body, source] = await ok(read,{list:[{id:"doc"},{id:"page"}]});
+  assert.equal(body.path,refs[0].path);
+  assert.equal(source.path,current.path);
   assert.ok(body.content.includes("xuye-image:"));
   assert.equal(contentVersion(body.content),refs[0].content_version);
   assert.equal(source.content_version,contentVersion(page.html));
@@ -62,10 +67,13 @@ test("listing never mounts files, while references, historical reads and edits e
   assert.equal(await contents(current),"<p>after</p>");
   assert.equal(page.html,"<p>before</p>");
   const later = await start("refs");
-  await later.workspace.snapshots.prepare("page",[],workspace.snapshots.references());
-  assert.equal(await later.contents(current),page.html);
+  const latest = await later.workspace.snapshots.prepare("page",[],workspace.snapshots.references());
+  assert.notEqual(latest.path,current.path);
+  assert.equal(await later.contents(latest),page.html);
   assert.equal(await contents(current),"<p>after</p>");
-  assert.equal(await later.contents(refs[1]),"<p>old</p>");
+  const historical = await ok(later.read,refs[1].read_online_file);
+  assert.notEqual(historical.path,refs[1].path);
+  assert.equal(await later.contents(historical),"<p>old</p>");
 });
 
 test("failed batches never reach the task view, successful creates and drawing edits refresh it", async () => {

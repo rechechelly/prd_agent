@@ -15,7 +15,7 @@ function checkName(name) {
 // Only hardlink current, authorized files into the sandbox. Neither the cache nor an
 // earlier task's set of files is mounted. The host serializes tasks per session.
 export async function sessionOnline(stage, identity) {
-  const view = path.join(stage, "online");
+  const view = path.resolve(stage, "online");
   const key = identity && sha256(identity);
   if (key) {
     const owner = path.join(stage, ".session");
@@ -41,8 +41,8 @@ export async function sessionOnline(stage, identity) {
   async function put(name, content, digest = sha256(content)) {
     checkName(name);
     if (!/^[a-f0-9]{64}$/.test(digest)) throw Error("在线文件版本无效");
-    const relative = "../online/" + name;
-    if (mounted.get(name) === digest) return relative;
+    const snapshot = path.join(view, name);
+    if (mounted.get(name) === digest) return snapshot;
     const folder = path.join(cache, name);
     const file = path.join(folder, digest);
     const temp = path.join(stage, randomUUID());
@@ -55,14 +55,14 @@ export async function sessionOnline(stage, identity) {
         await fs.rename(temp, file);
       } else if (!current.isFile()) throw Error("无效的在线文件缓存");
       await fs.link(file, temp);
-      await fs.rename(temp, path.join(view, name));
+      await fs.rename(temp, snapshot);
       mounted.set(name, digest);
       for (const previous of files)
         if (previous !== current) await fs.unlink(path.join(folder, previous.name));
     } finally {
       await fs.rm(temp, { force: true });
     }
-    return relative;
+    return snapshot;
   }
 
   async function remove(name) {
