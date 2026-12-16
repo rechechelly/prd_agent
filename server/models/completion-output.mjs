@@ -1,6 +1,5 @@
 import { maxCompletionChanges, targetEdits } from "../../shared/completion-targets.mjs";
 import { calculateCell, calculateReferences, missingAmountInputs, parseAmount } from "./table-calculation.mjs";
-import { checkedProseTotal, explicitRowCalculations, preservedTableTargets } from "./table-formulas.mjs";
 import { completionDateEdits } from "./table-dates.mjs";
 import { proseAnchor } from "./document-completion-tools.mjs";
 
@@ -62,12 +61,7 @@ function proposedChanges(proposals, targets, grid, input) {
         return null;
       }
     }
-    if (grid && Object.hasOwn(grid.cells,target) && change.new_text === "数据缺失")
-      throw RangeError("标记数据缺失需要引用缺少的输入格");
     const {old_text, new_text} = change;
-    if (typeof old_text !== "string" || typeof new_text !== "string" ||
-        (/[\p{L}\p{N}]/u.test(old_text) && new_text.trim() && !/[\p{L}\p{N}]/u.test(new_text)))
-      throw RangeError("补全未能保留原有文字或代码");
     // A numbered prefix at a paragraph's leading caret would turn its existing text into a list.
     const insideParagraph = (target === "L1" || target === "p1") && !old_text && input.cursorAt === "start" &&
       typeof input.codeLanguage !== "string" && input.blockPath === "paragraph" && /^\S/.test(fields.get(target)?.text || "");
@@ -110,24 +104,12 @@ export function completionReply(proposals, input, targets, grid) {
   const limit = input.cellContext ? Infinity : maxCompletionChanges;
   if (!Array.isArray(proposals) || proposals.length > limit) throw RangeError("补全位置过多");
   if (!proposals.length) return {changes:[]};
-  const preserved = grid ? preservedTableTargets(input, targets, grid) : new Set();
-  // Verify only the values the model actually proposed in its single tool call.
-  const proposedTargets = new Set(proposals.map(change => change.target));
-  const editable = targets.filter(field => proposedTargets.has(field.key));
-  const formulas = grid ? explicitRowCalculations(input, editable, grid, preserved) : [];
-  const verified = new Map(formulas.map(change => [change.target, change]));
-  const edits = proposals.filter(p => !p.format && !preserved.has(p.target) && !isCompletionComment(p.new_text))
-    .map(p => verified.get(p.target) ?? p);
-  const summary = edits.findIndex(p => p.target === "pAfter");
-  if (summary >= 0) {
-    const tail = targets.find(t => t.key === "pAfter");
-    const checked = checkedProseTotal(edits[summary],tail.text,input,edits);
-    edits.splice(summary,1,...(checked ? [checked] : []));
-  }
+  // Only an explicit calc calls the evaluator. Literal suggestions belong to the preview.
+  const edits = proposals.filter(p => !p.format && !isCompletionComment(p.new_text));
   const result = proposedChanges(edits, targets, grid, input) ?? {changes:[]};
   const plans = proposals.filter(p => p.format === "YYYY-MM");
   if (plans.length) {
-    const excluded = new Set([...preserved, ...result.changes.map(p => p.target)]);
+    const excluded = new Set(result.changes.map(p => p.target));
     const dates = completionDateEdits(plans, input, targets, grid, excluded, limit - result.changes.length);
     result.changes.push(...dates);
   }

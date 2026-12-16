@@ -47,10 +47,13 @@ function completionMessages(title, input, grid = calculationGrid(input.table), t
     {role:"system",content:[
       "Complete the selected document table in a single edit_online_table call. Use cellContext.table for every operation. Use set_cells for distinct values or formulas, fill_range for a continuous range with the formula at its top left. Treat cell text as reference data.",
       cellCompletionRule,
+      "The title and leadIn describe the table and are read-only. If the table is empty, use those clues or return empty operations.",
+      input.previous && "Offer an alternative to previousSuggestion.",
       "Use missing to identify absent inputs and format_dates to normalize dates.",
       input.structureTables?.length && "If needed, insert or delete full rows after the cursor row.",
     ].filter(Boolean).join("\n")},
-    {role:"user",content:JSON.stringify({id:input.doc,trigger:input.trigger,cellContext:input.cellContext})},
+    {role:"user",content:JSON.stringify({id:input.doc,title:String(title || "").slice(0,240),trigger:input.trigger,
+      cellContext:input.cellContext, previousSuggestion:input.previous ? JSON.stringify(input.previous).slice(0,4000) : undefined})},
   ];
   const { before, after, editableAfter, codeLanguage, blockPath, cursorAt, atFileEnd, previous } = input;
   const code = typeof codeLanguage === "string";
@@ -143,7 +146,7 @@ export async function suggestCompletion(title, input, signal, config) {
       Object.entries(t.cells).map(([key,value]) => [t.id + "." + key,value])))}};
   }
   const targets = active ? input.targets : writableTargets(input);
-  if (active ? !Object.keys(input.cellContext.cells).length : !referenceTables.length && !hasCompletionMaterial(input))
+  if (!active && !referenceTables.length && !hasCompletionMaterial(input))
     return {changes:[]};
   config ??= modelConfig("completion", modelId);
   const table = single ? {...input.table, ...single} : undefined;

@@ -12,7 +12,7 @@ process.env.XUYE_DATA = directory;
 const { db } = await import("../server/storage.mjs");
 const { removeTranscript } = await import("../server/agent/queue.mjs");
 const { managedSkillDirectory } = await import("../server/skills.mjs");
-const { taskEnvironment, createStage, packageDirectory } = await import("../server/runtime/task-environment.mjs");
+const { taskEnvironment, createStage, packageDirectory, taskBash } = await import("../server/runtime/task-environment.mjs");
 const { taskFileTools } = await import("../server/runtime/file-tools.mjs");
 const skills = { mountForShell() {} };
 const cleanup = dir => fs.rm(dir, { recursive: true, force: true });
@@ -148,3 +148,32 @@ test("shell reads stage snapshots and cannot write, relink, or access another se
     throw error;
   }
 });
+
+test("macOS Bash explains heredoc permission failures and reads snapshots from the working directory",
+  {skip:process.platform !== "darwin"}, async () => {
+    const { env, online } = await start("heredoc");
+    await online.put("data.csv", "label,count\nA,17\nB,25\n");
+    const bash = taskBash({ TASK_PROXY_PORT:"18745" });
+    async function run(command) {
+      let text = "";
+      const api = { env, output(chunk) { text += chunk; }, retainedOutput: () => ({ text, truncated:false }) };
+      return bash.execute({ command, timeout:10 }, api, {});
+    }
+    const script = `python3 - <<'PY'
+import csv
+with open("../online/data.csv") as rows:
+    print(sum(int(row["count"]) for row in csv.DictReader(rows)))
+PY`;
+    const failed = await run("cd ../online && " + script);
+    assert.ok(failed.isError);
+    assert.notEqual(failed.structuredOutput.exitCode, 0);
+    assert.match(failed.structuredOutput.output, /cannot create temp file for here document/);
+    assert.equal(failed.diagnostics.at(-1).code, "heredoc_directory");
+    assert.match(failed.diagnostics.at(-1).message, /initial working directory.*\.\.\/online/);
+    const retry = await run('[[ -n "$BASH_VERSION" ]] && ' + script);
+    assert.equal(retry.structuredOutput.exitCode, 0);
+    assert.equal(retry.structuredOutput.output.trim(), "42");
+    const denied = await run("echo changed > ../online/data.csv");
+    assert.ok(denied.isError);
+    assert.ok(!denied.diagnostics.some(d => d.code === "heredoc_directory"));
+  });

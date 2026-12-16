@@ -137,9 +137,9 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
   assert.match(stale.output[0].text, /版本/);
   const updated = await toolResult(edit, {id: file.id, base_version: oneCell.content_version, operations: fill});
   assert.equal(updated.reports.at(-1).range, "D1:D3");
-  assert.equal(updated.sample.at(-1).value, "已核验");
+  assert.deepEqual(updated.sample.at(-1), { address: "C" + rows, content: "已核验" });
   const last = await toolResult(read, {id: file.id, sheet, range: "C" + rows});
-  assert.equal(last.cells[0].value, "已核验");
+  assert.equal(last.cells[0].content, "已核验");
 
   function savedFile() {
     const {body} = db.prepare("SELECT body FROM state WHERE id=1").get();

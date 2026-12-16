@@ -2,7 +2,8 @@ import { parse, parseFragment, serializeOuter } from "parse5";
 import { cellImages } from "./cell-images.mjs";
 import { cellAddress, forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
 import { maxTableSlots } from "../../shared/table-grid.mjs";
-import { documentTableCells, describeCells, formulaAudit, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
+import { FormulaErrors } from "../workspace/formula-errors.mjs";
+import { describeCells, formulaAudit, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { applyTableStructure, documentTableRange, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
 
 const locationOptions = {sourceCodeLocationInfo:true};
@@ -151,11 +152,6 @@ function windowOf(map, offset, size) {
   return [...map].slice(offset, offset + size);
 }
 
-export function queryDocumentSheet(html, table) {
-  const entry = required(documentIndex(html).tables, table, "表格");
-  return { id: "table", name: "table", cells: documentTableCells(tableEntries(tableGrid(entry.node))) };
-}
-
 export function readDocumentTables(html, {table,range,block_offset=0,table_offset=0} = {}) {
   const {tables,blocks} = documentIndex(html);
   const counts = {table_count:tables.size, block_count:blocks.size};
@@ -237,26 +233,22 @@ function importGrid(state, grid, { bottom, right }) {
   return grid;
 }
 
-// Operations address the input snapshot. Receipts and checks use final table
-// numbers, including insertions before existing tables and multiple appends.
-function reviewTables(tables, patches, states) {
+// Operations use the input snapshot. Report the final IDs of newly inserted tables.
+function numberCreatedTables(tables, patches, states) {
   const ordered = patches.filter(item => item.created);
-  if (!ordered.length) return tables;
+  if (!ordered.length) return;
   for (const { node } of tables.values()) {
     let parent = node;
     while (parent && !states.get(parent)?.deleted) parent = parent.parentNode;
     if (!parent) ordered.push({ start: node.sourceCodeLocation.startOffset, node });
   }
-  const final = new Map();
-  for (const item of ordered.sort((a, b) => a.start - b.start)) {
-    const id = tableId(final.size);
-    if (item.created) item.created.table = id;
-    final.set(id, item);
-  }
-  return final;
+  ordered.sort((a,b) => a.start - b.start);
+  ordered.forEach((item, i) => {
+    if (item.created) item.created.table = tableId(i);
+  });
 }
 
-export function editDocumentTables(html, operations, inspect) {
+export function editDocumentTables(html, operations) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供非空的表格操作数组");
   const {tables,blocks,appendAt} = documentIndex(html);
   const states = new Map(), patches = [], results = [];
@@ -310,9 +302,9 @@ export function editDocumentTables(html, operations, inspect) {
     }
     recalculateCells(entries,state.changed,structuralEdit,state.audit);
   });
-  let formulaCount = 0;
+  const errors = new FormulaErrors();
   for (const state of states.values()) {
-    if (!state.deleted) formulaCount += state.audit.verify();
+    if (!state.deleted) errors.merge(state.audit.errors);
     if (state.deleted || state.originalAttrs) {
       const loc = state.node.sourceCodeLocation;
       patches.push({start:loc.startOffset, end:loc.endOffset, content:state.deleted ? "" : renderStructure(state,html)});
@@ -323,13 +315,7 @@ export function editDocumentTables(html, operations, inspect) {
       }
     }
   }
-  const final = reviewTables(tables, patches, states);
-  inspect?.(table => {
-    const entry = required(final, table, "表格");
-    const node = entry.node ?? parseFragment(entry.content).childNodes[0];
-    if (states.get(node)?.deleted) throw Error(table + " 已在本批操作中删除");
-    const grid = tableGrid(node);
-    return { id: table, name: table, cells: documentTableCells(tableEntries(grid)), grid };
-  }, formulaCount, patches.filter(p => p.created).map(p => p.created.table));
+  errors.verify();
+  numberCreatedTables(tables, patches, states);
   return {html:patchSource(html,patches),results};
 }

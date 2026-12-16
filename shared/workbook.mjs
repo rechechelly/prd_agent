@@ -343,13 +343,10 @@ export function deleteFilteredRows(book, sheet, rows) {
   return validateWorkbook({ ...book, sheets: book.sheets.map(s =>
     rewriteSheet(s === sheet ? resized : s, sheet.name, op, adjustSpan)) });
 }
-function availableName(book, name, except, operation) {
+function availableName(book, name, except) {
   checkName(name);
   if (book.sheets.some((s) => s !== except && s.name.toLowerCase() === name.toLowerCase())) {
-    const retry = operation === "query_to_sheet"
-      ? "本批操作已全部回滚，base_version 仍有效。query_to_sheet 会自动创建汇总表。若本批先用 add_sheet 建了同名表，移除该 add_sheet 后重试。若提交前已有同名表，用 read_online_file({id}) 查看 sheets，选择未使用的新表名。"
-      : "";
-    throw Error("工作表名称已存在：" + name + "。" + retry);
+    throw Error("工作表名称已存在：" + name + "。");
   }
 }
 function prepareFill(operation, remaining) {
@@ -391,23 +388,16 @@ export function* workbookRangeUpdates(operation, remaining = WORKBOOK_LIMITS.bat
     }
   }
 }
-export function applyWorkbookOperations(book, operations, querySheetCells, { writtenFormulas, resolveCells } = {}) {
+export function applyWorkbookOperations(book, operations, { writtenFormulas, resolveCells } = {}) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供工作簿操作");
   let sheets = [...book.sheets];
   let remainingCells = WORKBOOK_LIMITS.batchCells;
   forEachTableOperation(operations, op => {
-    if (op.op === "add_sheet" || (op.op === "query_to_sheet" && querySheetCells)) {
-      availableName({ sheets }, op.name, undefined, op.op);
+    if (op.op === "add_sheet") {
+      availableName({ sheets }, op.name);
       let n = 1;
       while (sheets.some((s) => [s.name.toLowerCase(), s.id.toLowerCase()].includes("sheet-" + n))) n++;
-      let added = { id: "sheet-" + n, name: op.name, cells: {} };
-      if (op.op === "query_to_sheet") {
-        const cells = querySheetCells({ ...book, sheets }, op);
-        if (cells.length > remainingCells) throw Error("单批操作最多修改 20 万个单元格");
-        added = setCells(added, cells);
-        remainingCells -= cells.length;
-      }
-      sheets.push(added);
+      sheets.push({ id: "sheet-" + n, name: op.name, cells: {} });
       return;
     }
     const sheet = workbookSheet({ sheets }, op.sheet);

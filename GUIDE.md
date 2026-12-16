@@ -32,7 +32,7 @@
 - **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。无论开关状态，双按 Tab 都能在光标处生成建议或换一版，单按 Tab 采纳，Esc 取消。光标在正文时，前后的表格可以为续写提供依据，一次补全可同时预览光标后的正文和表格改动。光标定位和所有预览都绑定当前文件的同一份快照。点击正文、表格或对话附件中的图片，可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
 - **文档中的表格**支持沿左侧拖选连续行、沿顶部拖选连续列，也可先点起点，再按住 Shift 点击终点。点击表格删除图标右侧的全选按钮，再点悬浮工具栏的下载按钮，即可导出整表 CSV。选区工具栏可调整水平和垂直对齐、应用文字样式、合并或拆分单元格、下载所选范围为 CSV，或引用该选区向 Agent 提问。Agent 可以在选区所在的表格中增删行列、拆开合并格，或将一列的内容拆进两列。表格结构改动作为一组预览，点击 Keep 后保存。
 - **独立表格文件**可以空白新建或导入 XLSX、CSV、TSV。一个文件可包含多张工作表。拖动列标的右边界可调整列宽，拖动行号的下边界可调整行高。双击同一边界可按单元格显示的内容自动调整尺寸。选中范围后可以设置样式、筛选、向下或向右填充，或引用选区向 Agent 提问。按住 Ctrl（Mac 用 ⌘）拖选多块区域，也可在名称框输入 `A2:A10,C2:C10`，点击「询问 Agent」即可一起引用。Agent 会收到所选区域的坐标、值和公式。比如选中 `A1:D13` 后说「新增税后收入列」，Agent 会根据表头和数据自行选择放置新列的位置和需要填公式的行。你也可以指定目标范围，或明确要求「只修改选区」。工作表与文档内表格支持双向复制粘贴。点击顶部「下载」可选择 Excel 或 CSV。Excel 保留整个工作簿。CSV 导出各工作表的计算结果，单表直接下载，多表打包为 ZIP，每张工作表一个 CSV。访客可通过分享链接切换工作表和复制数据。
-- **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表的已用范围、两侧表头、光标行和附近的非空样例。当前行从 C5 向右可写，第 6 行起各列可写。有选区时只在选区内预览。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。关闭自动补全仍可双按 Tab。
+- **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表的已用范围、两侧表头、光标行和附近的非空样例。当前行从 C5 向右可写，第 6 行起各列可写。有选区时只在选区内预览。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。预览期间双按 Tab 可换一版。数值换成公式时，即使计算结果相同也会展示建议。关闭自动补全仍可双按 Tab。空表也支持双按 Tab，文档内的表格会携带表前的简短说明，独立工作表会携带文件名、工作表名及当前选区。
 - **HTML** 是单文件原型。Raw Text 支持双击选中当前源码行，提供语法高亮、划词悬浮工具栏和行内代码补全，与文档共用补全开关、模型和快捷键。Agent 提议的源码修改可在渲染模式下预览。可以逐处保留或放弃修改。
 - **原型画布**支持编辑图形和连线。打开画布的「素材库」即可使用内置的 24 个图标，自己导入的素材按工作区保存在当前浏览器。Agent 通过文件 ID 定位画布，修改内容可在工作台预览。
 - **Agent 对话**默认携带当前文件上下文。“给这个页面加字段”“继续写这一节”等请求优先在当前文件上提出修改。需要独立交付时，可以明确要求创建新的 PRD、HTML 或画布。对话可以粘贴图片，或点击回形针一次上传多个图片、PDF、Word、Excel、CSV、TSV 附件。在文件目录点击文件旁的引用按钮或将文件拖入对话，可将其作为当前会话的引用。外部 API 的请求地址和要求可直接写在消息中。工具执行详情可展开查看。正在处理时仍可发送消息，待发送队列显示在输入框上方。默认按发送顺序执行。点击任一条的「立即发送」会中断当前执行，保留工具记录并优先处理该条消息。其余消息保持原有顺序。若产生待采纳修改，处理后队列继续。
@@ -71,7 +71,7 @@
 | 划词定位和写入范围 | [src/editor/selection-reference.js](src/editor/selection-reference.js) 生成原文范围，[server/agent/selection.mjs](server/agent/selection.mjs) 校验并限定写入 |
 | 编辑器、HTML、画布和工作区布局 | `src/editor/document-editor.js`、`src/workspace/html-source.js`、`src/workspace/board.js`、`src/shell.html`、`src/style.css` |
 
-表格工具由 [table-tool.mjs](server/agent/table-tool.mjs) 接入。[workbook-calculation.mjs](server/workspace/workbook-calculation.mjs) 负责试算和写入校验，[workbook-data.mjs](server/workspace/workbook-data.mjs) 负责复制与排序，[workbook-query.mjs](server/workspace/workbook-query.mjs) 负责查询和汇总。
+表格工具由 [table-tool.mjs](server/agent/table-tool.mjs) 接入。[workbook-calculation.mjs](server/workspace/workbook-calculation.mjs) 负责自动检查新建和编辑时写入的公式，[workbook-data.mjs](server/workspace/workbook-data.mjs) 负责复制与排序，[table-import.mjs](server/workspace/table-import.mjs) 负责从任务文件导入数据。
 
 ### 关键参数
 
@@ -89,16 +89,24 @@
 | 操作对象 | 工具 | 标识和用途 |
 | --- | --- | --- |
 | 在线工作区 | `list_online_files`、`read_online_file`、`write_online_file`、`edit_online_file` | 列目录和创建文件时显式传 `parent_id`，根节点用 `null`。读取和修改时必传目标 `id`。每次提问都会带上本轮当前文件 ID，也可以使用引用或目录中的其他 ID。 |
-| 读取单元格 | `read_online_file` | 文档传表号 `table:"T2"`，工作簿传 `sheet`。传 `range:"C2"` 读取单格，返回类型、显示文本、值，以及公式、计算状态或错误码。 |
+| 读取单元格 | `read_online_file` | 文档传表号 `table:"T2"`，工作簿传 `sheet`。用 `range` 指定单格或区域。每格返回地址 `address` 和原始内容 `content`，只有公式格会额外返回计算结果或错误码 `value`。 |
 | 编辑表格 | `edit_online_table` | 传 `{id,base_version,operations}`。不同格的值或公式用 `set_cells`，同规律区域用 `fill_range`。可与增删行列等结构变更按顺序一并提交，同一文件的多张表使用同一个版本。 |
-| 工作簿统计 | `read_online_file` 的 `query` | 按范围筛选和分组，返回汇总、排名与占比。工作表和文档表格可用唯一键关联。 |
+| 新建汇总表 | `edit_online_table` 或 `write_online_file` | 用 `add_sheet` 创建工作表，再用 `set_cells` 写表头和分组，`fill_range` 填充公式。也可用 `import_file` 导入脚本生成的静态结果。 |
 | 在线画布和 PRD | `draw_online_canvas`、`embed_view_screenshots` | 绘图传画布 `id`。嵌入截图时同时传 PRD 的 `document_id` 和配套原型的 `html_id`。 |
 | 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
 | 工作台技能与会话 | `skill_load`、`compact_context` | 前者按名称加载技能入口。后者是工作台为模型提供的操作，调用 Pi 的 `Conversation.compact`。Pi 自带的阈值压缩和上下文溢出恢复也会自动运行。 |
 
-两类表格共用 [xlcalc](https://github.com/drakosha/xlcalc) 公式引擎。工作簿中的公式可以引用其他工作表；文档中的公式按当前表的坐标计算。`formula_status:"ok"` 表示算式可求值。业务上是否选对期间、范围或分母，需要对照源数据核算。显示小数位由单元格数字格式决定。
+两类表格共用 [xlcalc](https://github.com/drakosha/xlcalc) 公式引擎。工作簿中的公式可以引用其他工作表。文档中的公式按当前表的坐标计算。例如，调用 `read_online_file({"id":"工作簿ID","sheet":"Sheet1","range":"A3:C3"})`，返回的 `cells` 数组可能如下。
 
-跨表读取时，`query.lookup.key` 与 `foreign_key` 分别取主表和关联表的唯一表头（例如 `"@编号"`），也可传对应的实际列字母。返回值附两端文件 ID、范围以及解析出的匹配列。
+```json
+[
+  {"address":"A3","content":2},
+  {"address":"B3","content":3},
+  {"address":"C3","content":"=A3+B3","value":5}
+]
+```
+
+读取文档表格时，将 `sheet` 换成 `table` 即可。公式计算失败时，`content` 保留原公式，`value` 返回具体错误码，如 `#VALUE!` 或 `#DIV/0!`。文本、数字等普通单元格只需读取 `content`。业务上是否选对期间、范围或分母，需要对照源数据核算。
 
 ### 会话快照和任务文件
 
@@ -112,7 +120,22 @@
 
 上传 CSV、TSV、XLS 或 XLSX 后，直接导入时把附件的 `originalFile` 传给 `path`。若需要清洗、去重或汇总，可用 Python 处理原件，再传本次任务中生成的文件路径。每个文件最多 50 MB。导入使用文件字节，聊天中的截短预览不影响数据行数。
 
-假设 `usage.xlsx` 的「调用量」表第一行是表头，A 至 C 列依次为模型、用量、单价。用 `edit_online_table` 将 12 行明细导入已有工作表「费用」，保留目标表头，同批填充费用公式并返回前两行。将示例中的 ID 和版本替换为目标文件的实际值。
+用 `write_online_file` 创建工作簿时，可以直接将 Python 输出的 `result.csv` 导入默认工作表，再用同一次调用写入公式。以下示例假设 CSV 有一行表头和 12 行数据，B、C 列分别是用量和单价。
+
+```json
+{
+  "type": "spreadsheet",
+  "parent_id": null,
+  "title": "模型费用明细",
+  "operations": [
+    {"op":"import_file","path":"result.csv","sheet":"Sheet1"},
+    {"op":"set_cells","sheet":"Sheet1","cells":[{"cell":"D1","value":"费用"}]},
+    {"op":"fill_range","sheet":"Sheet1","range":"D2:D13","formula":"=B2*C2"}
+  ]
+}
+```
+
+假设 `usage.xlsx` 的「调用量」表第一行是表头，A 至 C 列依次为模型、用量、单价。用 `edit_online_table` 将 12 行明细导入已有工作表「费用」，保留目标表头，同批填充费用公式。将示例中的 ID 和版本替换为目标文件的实际值。
 
 ```json
 {
@@ -121,19 +144,17 @@
   "operations": [
     {"op":"import_file","path":"usage.xlsx","source_sheet":"调用量","source_range":"A2:C13","sheet":"费用","cell":"A2"},
     {"op":"fill_range","sheet":"费用","range":"D2:D13","formula":"=B2*C2"}
-  ],
-  "return_ranges": [{"sheet":"费用","range":"A2:D3"}]
+  ]
 }
 ```
 
-文档表格用 `table` 定位。以下请求将 `summary.csv` 连同首行表头追加到文档末尾。同批只新建一张表时，`return_ranges` 和 `assertions` 也可用 `table:"new"`。新建多张时，用最终表号核验。继续编辑新表时，在下一次调用中使用最新版本和表号。
+文档表格用 `table` 定位。以下请求将 `summary.csv` 连同首行表头追加到文档末尾。继续编辑新表时，在下一次调用中使用最新版本和表号。
 
 ```json
 {
   "id": "文档ID",
   "base_version": "最新的content_version",
-  "operations": [{"op":"import_file","path":"summary.csv","table":"new"}],
-  "return_ranges": [{"table":"new","range":"A1"}]
+  "operations": [{"op":"import_file","path":"summary.csv","table":"new"}]
 }
 ```
 
@@ -141,11 +162,9 @@
 - 目标左上角 `cell` 默认是 `A1`。导入会覆盖目标矩形内的旧值，源文件中的空白单元格也会清空对应的目标单元格。遇到合并格先拆分。工作簿单批最多修改 20 万格，大表可分段指定 `source_range` 和对应的目标 `cell`。新工作簿可在 `write_online_file` 的 `operations` 中直接导入到 `Sheet1`。
 - 更新已有文档表格可用 `{"op":"import_file","path":"summary.csv","table":"T1","source_range":"A2:C5","cell":"A2"}`，表格可向右或向下扩展。限定为文档单元格选区的任务只能写入选区内，无法追加新表。新表导入从 `A1` 开始。
 
-### 一次写入并核算
+### 写入公式与错误处理
 
-先用 `read_online_file` 定位目标并取得版本。只需试算时，传 `sheet` 或文档表号 `table`，再传 `evaluate`，例如 `[{"name":"未结算","formula":"=SUM(B2:B13)-SUM(C2:C13)"}]`。结果按名称返回，不创建待审改动。
-
-已有表格使用 `edit_online_table`。假设「经营」的 B 列为收入、C 列为成本、D 列为空。以下调用填入逐月毛利，用全年收入和成本独立核算，并返回首月、末月和合计。公式或校验失败时，本次修改不会保存。
+编辑工作簿或文档表格时，`edit_online_table` 只接收 `id`、`base_version` 和 `operations`。用当前文件或引用中的 `content_version` 作为基础版本。假设「经营」的 B 列为收入、C 列为成本、D 列为空。以下调用一次填入逐月毛利和全年合计。
 
 ```json
 {
@@ -154,17 +173,15 @@
   "operations": [
     {"op":"set_cells","sheet":"经营","cells":[{"cell":"D1","value":"毛利"},{"cell":"D14","formula":"=SUM(D2:D13)"}]},
     {"op":"fill_range","sheet":"经营","range":"D2:D13","formula":"=B2-C2"}
-  ],
-  "assertions": [
-    {"sheet":"经营","formula":"=ABS(D14-(SUM(B2:B13)-SUM(C2:C13)))<0.005","message":"全年毛利与明细不符"}
-  ],
-  "return_ranges": [{"sheet":"经营","range":"D2"},{"sheet":"经营","range":"D13:D14"}]
+  ]
 }
 ```
 
-- 新工作簿用 `write_online_file`，提供 `parent_id`、`title` 和 `type:"spreadsheet"`。建表、填写公式、核验和返回结果共用上面的字段。默认首张表名为 `Sheet1`。
+- 工具按整批操作的最终状态自动检查本次新增或改写的公式。成功后无需再读表验证。工作簿回执中的 `sample` 可提供部分结果，需要其他结果时再用 `read_online_file` 读取对应区域。
+- 公式出错时，工具返回 `isError: true`，整批回滚。错误信息包含总数和最多 8 处明细，每处给出位置（如 `经营!D2` 或 `T1!D2`）、错误码和公式片段。修正后，新建工作簿时重新提交完整创建请求，编辑已有文件时沿用原 `base_version` 重试完整批次。若是版本冲突，则须先读取最新版本。
 - `copy_values` 可以复制另一个工作簿的计算结果，写入的是当时的值，后续不会跟随来源更新。`sort_range` 支持按计算值和多列条件排序，范围需包含随行移动的列。
-- `calculation` 汇报校验数与公式数，`results` 返回指定单元格。只请求关键格，避免额外回读整表。更多例子见[表格分析技能](skills/workbook-analysis/SKILL.md)和[工具回归测试](tests/workbook-calculation-tools.test.mjs)。
+
+更多例子见[表格分析技能](skills/workbook-analysis/SKILL.md)和[工具回归测试](tests/workbook-calculation-tools.test.mjs)。
 
 ### 编辑文档中的表格
 
@@ -213,7 +230,7 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 | 工具 | 一次调用可以完成的操作 |
 | --- | --- |
-| `read_online_file` | 文档和 HTML 只传 `id` 返回完整正文或源码，无工具字符上限。局部修改可用 `search` 定位，或用 `list` 批量搜索。`offset` 和 `limit` 按 UTF-16 代码单元计数，起点默认 0，省略长度时读到末尾。文档内表格用 `view:"tables"`。工作簿只传 `id` 返回工作表概览，用 `sheet`、`range` 读取单元格，加 `query` 读取汇总、排名和占比 |
+| `read_online_file` | 文档和 HTML 只传 `id` 返回完整正文或源码，无工具字符上限。局部修改可用 `search` 定位，或用 `list` 批量搜索。`offset` 和 `limit` 按 UTF-16 代码单元计数，起点默认 0，省略长度时读到末尾。文档用 `view:"tables"` 获取表号。工作簿只传 `id` 返回工作表概览。指定 `table` 或 `sheet` 后用 `range` 读取单元格 |
 | `read_online_image` | 用所属文件的 `id` 和正文里的 `image_id` 读取内嵌原图 |
 | `write_online_file` | 用 `list` 创建多份文件，每项提供 `parent_id`、单个文件名 `title`、`type` 和可选正文 `content`。返回顺序与输入一致 |
 | `draw_online_canvas` | 用 `elements` 和 `remove` 一次提交同一画布的节点、连线和删除。涉及多个画布时使用 `list`，每项带画布 `id` |
@@ -221,28 +238,26 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 
 ### 跨表分析与汇总
 
-例如，工作簿 A 列是日期、B 列是供应商、D 列是成本，调用一次 `read_online_file` 可统计上半年各供应商的季度成本。查询范围首行为表头，日期筛选覆盖 1 月 1 日至 6 月 30 日。返回的 `columns` 与 `rows` 对应分组明细，`row_counts` 给出每组记录数，`totals` 给出整次查询的合计。
+只需回答分析问题时，用 `read_online_file` 读取相关区域。工作簿的只读 JSON 快照保留公式原文，需要计算结果时通过在线工具读取相应单元格。
+
+用户要求新增汇总工作表时，可以在一次 `edit_online_table` 调用中建表、填写分组并向下填充公式。假设「订阅」的 A 列为套餐，B 列为收入，下面的请求按套餐汇总第 2 至 101 行。公式锁定来源范围，分组条件会从 `A2` 递增到 `A3`。
 
 ```json
 {
-  "id": "工作簿ID", "sheet": "Sheet1", "range": "A1:D55",
-  "query": {
-    "where": [
-      {"column": "A", "op": "gte", "value": "2026-01-01"},
-      {"column": "A", "op": "lt", "value": "2026-07-01"}
-    ],
-    "group_by": [{"column": "B"}, {"column": "A", "period": "quarter"}],
-    "metrics": [{"name": "成本", "column": "D", "op": "sum"}]
-  }
+  "id": "工作簿ID",
+  "base_version": "读取返回的版本",
+  "operations": [
+    {"op":"add_sheet","name":"套餐汇总"},
+    {"op":"set_cells","sheet":"套餐汇总","cells":[
+      {"cell":"A1","value":"套餐"},{"cell":"B1","value":"收入"},
+      {"cell":"A2","value":"专业版"},{"cell":"A3","value":"团队版"}
+    ]},
+    {"op":"fill_range","sheet":"套餐汇总","range":"B2:B3","formula":"=SUMIF('订阅'!$A$2:$A$101,A2,'订阅'!$B$2:$B$101)"}
+  ]
 }
 ```
 
-要将这份统计存入当前工作簿的一张新表，可在 `edit_online_table` 的单个 operation 中传 `op:"query_to_sheet"`、源 `sheet`、`range`、新表 `name`，以及包含上述 `where`、`group_by`、`metrics` 的 `query` 对象。在 operation 中加 `pivot_column:"A"`，便可按供应商分行、按季度分列。
-
-两张表有共同编码时，主表通过 `id` 和 `sheet` 或 `table` 定位。
-在 `query.lookup` 指定关联表的 `id`（同文件可省略）、`sheet` 或 `table`、`range`、`key` 和 `foreign_key`。两个范围的首行都是表头。主表可有多条相同编码，关联表编码须唯一。若数量在主表 B 列、单价在关联表 C 列，使用 `{"name":"金额","op":"sum","column":"B","multiply_by":"lookup.C"}` 逐行相乘后汇总。
-
-查询供应商排名时，只按供应商分组，在 `read_online_file` 的 `query` 中用 `top:{"metric":"成本","limit":3}` 选择按“成本”指标降序排列的前三名（指标名应与 `metrics` 一致）。`rows` 和 `top.row_share_percent` 按同一顺序列出，`top.subtotal` 是入选金额，`top.total` 是同口径全部组的金额。`top.cumulative` 给出截至每一名的累计金额和占全部的百分比，最后一项占比也是 `top.share_percent`。百分比按所选舍入口径对应的金额直接计算。
+复杂的跨文件统计可用脚本处理本轮只读快照或上传的原件。先按业务主键核对重复项和缺失项，再将汇总结果写入任务目录中的 CSV 或 Excel 文件。用户需要保存报表时，用 `import_file` 导入工作表或文档表格。
 
 文档内的表格和独立工作表都支持 `merge_cells` 与 `unmerge_cells`。操作用 `table` 或 `sheet` 指定目标，`range` 指定矩形。取消合并也可以传区域内任一单元格。读取表格时，`merges` 给出合并范围，读取被覆盖的单元格会返回左上格的地址和值。工作簿合并时，如其他格已有内容，工具会返回坐标；传 `discard_covered:true` 可明确选择仅保留左上格。文档表格合并时会将格内文字和图片移入左上格。
 

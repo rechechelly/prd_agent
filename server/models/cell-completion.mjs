@@ -68,7 +68,7 @@ export async function workbookSuggestions(title, input, config, signal) {
     context.selectedRanges = raw.selectedRanges.map(({top,left,bottom,right}) => ({top,left,bottom,right}));
   }
   const result = {sheet:raw.sheet, cellEdits:[]};
-  if (!Object.keys(context.cells).length) return result;
+  if (input.trigger !== "manual" && !Object.keys(context.cells).length) return result;
   describeWritableRanges(context);
   const sheet = str({enum:[raw.sheet]});
   const content = [

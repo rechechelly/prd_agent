@@ -33,11 +33,6 @@ export function referencedSheets(formula) {
   return new Set(tokens.map(token => token.sheet).filter(Boolean));
 }
 
-// Bind local references when evaluating a standalone expression outside the source sheet.
-export function qualifyFormula(formula, owner, destination) {
-  return rewriteReferences(formula, owner, destination, { ref: () => undefined });
-}
-
 // Sorting moves whole records. Only references into the moving record
 // follow it. References to a separate source sheet or lookup block stay put.
 export function sortedRowFormula(formula, owner, row, destination, left, right) {
@@ -96,15 +91,14 @@ class FormulaError extends Error {}
 const calcLimits = { formulas: WORKBOOK_LIMITS.cells, cells: MAX_ROWS, spill: 100000 };
 const excelError = /^#(?:DIV\/0!|N\/A|NAME\?|VALUE!|REF!|NUM!|NULL!|SPILL!|CALC!)$/;
 
-function formulaResults(book, projectFormula) {
+function formulaResults(book) {
   let usesVisibility = false;
   const sheets = book.sheets.map(sheet => {
     const cells = Object.create(null);
     for (const key of Object.keys(sheet.cells)) {
       const cell = sheet.cells[key];
       if (cell.formula) {
-        const formula = engineFormula(cell.formula);
-        cells[key] = { formula: projectFormula ? projectFormula(formula) : formula };
+        cells[key] = { formula: engineFormula(cell.formula) };
         usesVisibility ||= /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(cells[key].formula);
       } else if (cell.excelError) cells[key] = { formula: excelError.test(cell.value) ? cell.value : "#VALUE!" };
       else if (cell.value != null) cells[key] = { value: cell.value };
@@ -148,7 +142,7 @@ function computeProjection(input, options) {
   return bySheet;
 }
 
-function workbookReader(workbook, projectFormula) {
+function workbookReader(workbook) {
   const names = new Map(workbook.sheets.map(s => [s.name.toLowerCase(), s]));
   const ids = new Map(workbook.sheets.map(s => [s.id, s]));
   const sheetById = id => ids.get(id) ?? names.get(String(id).toLowerCase());
@@ -157,7 +151,7 @@ function workbookReader(workbook, projectFormula) {
     const cell = sheet.cells[address];
     if (cell?.excelError) throw new FormulaError(String(cell.value));
     if (!cell?.formula) return cell?.value ?? null;
-    calculated ??= formulaResults(workbook, projectFormula);
+    calculated ??= formulaResults(workbook);
     const result = calculated.get(sheet.name)?.[address];
     if (!result) throw new FormulaError("#NUM!");
     if (result.value?.error) throw new FormulaError(errorText(result.value.error));
@@ -181,9 +175,8 @@ export function workbookValues(workbook) {
 }
 
 // Retain the evaluator's error channel. A valid formula may return the text "#DIV/0!".
-export function workbookCellDetails(workbook, format = value => typeof value === "boolean"
-  ? String(value).toUpperCase() : String(value ?? ""), projectFormula) {
-  const { sheetById, read } = workbookReader(workbook, projectFormula);
+export function workbookCellDetails(workbook) {
+  const { sheetById, read } = workbookReader(workbook);
   return (sheetId, address) => {
     const sheet = sheetById(sheetId);
     if (!sheet) throw Error("找不到工作表");
@@ -192,11 +185,17 @@ export function workbookCellDetails(workbook, format = value => typeof value ===
     try {
       const value = read(sheet, key);
       const kind = formula ? "formula" : value === null ? "empty" : typeof value === "string" ? "text" : typeof value;
-      return { kind, ...(formula && { formula, formula_status: "ok" }), value, display: format(value, cell?.style, !!workbook.date1904) };
+      const display = typeof value === "boolean" ? String(value).toUpperCase() : String(value ?? "");
+      return { kind, ...(formula && { formula, formula_status: "ok" }), value, display };
     } catch (e) {
       if (!(e instanceof FormulaError)) throw e;
       return { kind: formula ? "formula" : "error", ...(formula && { formula, formula_status: "error" }),
         value: null, display: e.message, error: e.message };
     }
   };
+}
+
+// Agent reads expose the source and, only for a formula, its evaluated result.
+export function cellContent({ formula, value, error }) {
+  return formula ? { content: formula, value: error ?? value } : { content: error ?? value };
 }

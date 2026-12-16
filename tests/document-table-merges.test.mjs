@@ -31,7 +31,7 @@ test("merge and unmerge rich cells using logical coordinates within one batch", 
   assert.deepEqual(read(merged,"C1:C3").merges,[]);
   const part = read(merged,"B2:C2");
   assert.deepEqual(part.merges,["A1:B2"]);
-  assert.deepEqual(part.cells.map(c => c.cell),["A1","C2"]);
+  assert.deepEqual(part.cells.map(c => c.address),["A1","C2"]);
   assert.deepEqual(part.cells[0].images,[{image_index:1,image_id:image,alt:"map"}]);
   assert.equal(part.cells[0].rowspan,2);
   assert.equal(part.cells[0].colspan,2);
@@ -45,9 +45,9 @@ test("merge and unmerge rich cells using logical coordinates within one batch", 
   assert.ok(split.endsWith("<p>after</p>"));
   assert.deepEqual(read(split).merges,[]);
   const restored = read(split,"A1:B2").cells;
-  assert.match(restored[0].text,/North[\s\S]*South/);
+  assert.match(restored[0].content,/North[\s\S]*South/);
   assert.equal(restored[0].images[0].image_id,image);
-  assert.deepEqual(restored.slice(1).map(c => [c.cell,c.text]),[["B1",""],["A2",""],["B2",""]]);
+  assert.deepEqual(restored.slice(1).map(c => [c.address,c.content]),[["B1",null],["A2",null],["B2",null]]);
   assert.match(split,/<td colwidth="90"><p><\/p><\/td>/);
 });
 
@@ -55,14 +55,14 @@ test("read imported row-group spans and unmerge multiple complete rectangles", (
   const imported = "<table><thead><tr><th>h1</th><th>h2</th><th>h3</th></tr></thead><tbody>" +
     "<tr><td rowspan='0'><p>X</p></td><td colspan='2'>Y</td></tr><tr><td></td><td>Z</td></tr></tbody></table>";
   assert.deepEqual(read(imported).merges,["A2:A3","B2:C2"]);
-  assert.deepEqual(read(imported,"A3").cells.map(c => c.cell),["A2"]);
+  assert.deepEqual(read(imported,"A3").cells.map(c => c.address),["A2"]);
   assert.throws(() => edit(imported,{op:"merge_cells",range:"A1:C2"}),/分区/);
   assert.throws(() => edit(imported,{op:"merge_cells",range:"B2:B3"}),/完整/);
   assert.throws(() => edit(imported,{op:"unmerge_cells",range:"A2:B2"}),/完整/);
   assert.throws(() => edit(imported,{op:"unmerge_cells",range:"D5"}),/超出/);
   const split = edit(imported,{op:"unmerge_cells",range:"A2:C3"});
   assert.deepEqual(read(split).merges,[]);
-  assert.deepEqual(read(split,"A2:C3").cells.map(c => c.text),["X","Y","","","","Z"]);
+  assert.deepEqual(read(split,"A2:C3").cells.map(c => c.content),["X","Y",null,null,null,"Z"]);
   const merged = edit(imported,{op:"merge_cells",range:"A2:C3"});
   assert.deepEqual(read(merged,"C3").merges,["A2:C3"]);
 });
@@ -77,7 +77,7 @@ test("summary caps merge metadata while a range read includes every intersecting
   const slice = read(html,"B1:B55");
   assert.equal(slice.merges.length,55);
   assert.equal(slice.merges.at(-1),"A55:B55");
-  assert.equal(slice.cells.at(-1).cell,"A55");
+  assert.equal(slice.cells.at(-1).address,"A55");
 });
 
 test("formula fills, structural edits, and existing merge/split forms keep logical coordinates", () => {
@@ -89,9 +89,9 @@ test("formula fills, structural edits, and existing merge/split forms keep logic
     {op:"insert_columns",cell:"C1",side:"before"},
     {op:"insert_rows",cell:"D1",side:"after"});
   assert.deepEqual(read(updated).merges,["A1:B3"]);
-  assert.deepEqual(read(updated,"D3:D4").cells.map(c => [c.formula,c.value]),[["=ROW()*5",15],["=ROW()*5",20]]);
+  assert.deepEqual(read(updated,"D3:D4").cells.map(c => [c.content,c.value]),[["=ROW()*5",15],["=ROW()*5",20]]);
   const split = edit(updated,{op:"split_cell",cell:"A1"});
-  assert.deepEqual(read(split,"B2").cells.map(c => [c.cell,c.text]),[["B2",""]]);
+  assert.deepEqual(read(split,"B2").cells.map(c => [c.address,c.content]),[["B2",null]]);
 });
 
 test("full document and selected-cell tool writes use the read version and fail atomically", async () => {
@@ -119,7 +119,7 @@ test("full document and selected-cell tool writes use the read version and fail 
   assert.match(stale.output[0].text,/版本已变化/);
   const split = await write(scoped,[{op:"unmerge_cells",table,range:"B1"}],version);
   assert.equal(split.isError,false,split.output[0].text);
-  assert.deepEqual(space.read({id:doc.id,table,range:"A1:C1"}).cells.map(c => c.text),["A\nB","","C"]);
+  assert.deepEqual(space.read({id:doc.id,table,range:"A1:C1"}).cells.map(c => c.content),["A\nB",null,"C"]);
 });
 
 test("repeated merge and unmerge operations keep a document's original HTML byte-for-byte", () => {
@@ -130,6 +130,6 @@ test("repeated merge and unmerge operations keep a document's original HTML byte
 test("only_empty fills around merged document cells without counting their covered positions as blanks", () => {
   const base = "<table><tr><td colspan='2'>保留</td><td></td></tr></table>";
   const filled = edit(base,{op:"fill_range",range:"A1:C1",series:{start:1,step:1},only_empty:true});
-  assert.deepEqual(read(filled,"A1:C1").cells.map(cell => cell.value),["保留",3]);
+  assert.deepEqual(read(filled,"A1:C1").cells.map(cell => cell.content),["保留",3]);
   assert.deepEqual(read(filled).merges,["A1:B1"]);
 });

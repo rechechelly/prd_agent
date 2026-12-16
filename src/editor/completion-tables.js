@@ -32,20 +32,19 @@ export function previewCellEdits(fileId, base, proposals, targets, edits, decora
       tr.setNodeAttribute(at,"formula",null).setNodeAttribute(at,"cellType",value == null ? null : type);
       tr.replaceWith(at+2,at+2+field.text.length,content);
     }
-    pending.push({pos,cell,field,formula,prior});
+    pending.push({pos,cell,field,formula});
   }
   const result = state.applyTransaction(tr);
-  for (const {pos,cell,field,formula,prior} of pending) {
+  for (const {pos,cell,field,formula} of pending) {
     const at = result.transactions.reduce((point, step) => step.mapping.map(point),pos);
     const next = result.state.doc.nodeAt(at);
-    if (formula && typeof prior.value === "number" && prior.value === documentCellInput(next.textContent).value) continue;
     const end = field.start + field.text.length;
     if (end > field.start) decorations.push(Decoration.inline(field.start,end,{"data-inline-delta":"remove"}));
     decorations.push(Decoration.widget(end, () => {
       const added = document.createElement("span");
       added.className = "completionAddition";
       added.dataset.inlineDelta = "add";
-      added.textContent = next.textContent || formula || "";
+      added.textContent = formula && field.text === next.textContent ? formula : next.textContent || formula || "";
       if (formula) added.title = formula;
       return added;
     }, {side:1, ignoreSelection:true}));

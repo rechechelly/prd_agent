@@ -84,6 +84,36 @@ test("failed batches never reach the task view, successful creates and drawing e
   assert.deepEqual(JSON.parse(await contents(board)).elements,[]);
 });
 
+test("one write imports a generated CSV and fills formulas, publishing only a valid workbook", async () => {
+  const {workspace,online,cwd,contents,write,read} = await start("csv-create");
+  const file = "report.csv", sheet = "Sheet1";
+  await fs.writeFile(path.join(cwd,file), '\uFEFF渠道,收入,订单数,客单价\r\n"API,国内",120,3,\r\n海外,0,0,\r\n直销,129,2,\r\n');
+  const create = formula => ({
+    type:"spreadsheet", title:"渠道汇总", parent_id:null,
+    operations:[
+      {op:"import_file", path:file, sheet},
+      {op:"fill_range", sheet, range:"D2:D4", formula},
+    ],
+  });
+  const failure = await write.execute(create("=B2/C2"));
+  assert.equal(failure.isError,true);
+  assert.match(failure.output[0].text,/D3 #DIV\/0!/);
+  assert.deepEqual(workspace.entries,[]);
+  assert.deepEqual(await online.list(),[]);
+
+  const result = await ok(write,create("=IF(C2=0,0,B2/C2)"));
+  assert.equal(result.calculation,undefined);
+  assert.deepEqual(result.sample,[
+    {address:"D2",content:"=IF(C2=0,0,B2/C2)",value:40},
+    {address:"D4",content:"=IF(C4=0,0,B4/C4)",value:64.5},
+  ]);
+  const snapshot = await contents(result);
+  assert.equal(result.content_version,contentVersion(snapshot));
+  assert.equal(JSON.parse(snapshot).sheets[0].cells.A2.value,"API,国内");
+  const row = await ok(read,{id:result.id,sheet,range:"D3"});
+  assert.deepEqual(row.cells,[{address:"D3",content:"=IF(C3=0,0,B3/C3)",value:0}]);
+});
+
 test("the same generated CSV feeds a workbook and a document, with no partial update on error", async () => {
   const {workspace,cwd,contents,table} = await start("csv");
   const refs = [{read_online_file:{id:"doc"}}];
@@ -99,8 +129,9 @@ test("the same generated CSV feeds a workbook and a document, with no partial up
   assert.equal(change.path,book.path);
   assert.equal(change.content_version,contentVersion(await contents(book)));
   assert.equal(JSON.parse(await contents(book)).sheets[0].cells.B2.value,180);
-  const edit = await ok(table,{id:"doc",base_version:refs[0].content_version,operations:[{...source,table:"new"}],
-    return_ranges:[{table:"new",range:"B2:B3"}]});
+  const edit = await ok(table,{id:"doc",base_version:refs[0].content_version,operations:[{...source,table:"new"}]});
+  const rows = workspace.read({id:"doc",table:edit.results[0].table,range:"B2:B3"});
+  assert.deepEqual(rows.cells.map(c=>c.content),[180,120]);
   assert.equal(edit.path,refs[0].path);
   assert.match(await contents(edit),/data:image\/png;base64,AA==[\s\S]*<table[\s\S]*线上/);
   assert.equal(edit.content_version,workspace.read({id:"doc"}).content_version);

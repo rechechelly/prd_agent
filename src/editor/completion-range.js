@@ -122,6 +122,22 @@ function plainCell(cell) {
     cell.firstChild.children.every(child => child.isText);
 }
 
+// Read the introduction in this container without collecting cells from adjacent tables.
+function tableLeadIn(doc, start) {
+  const edge = doc.resolve(start);
+  const lines = [];
+  for (let offset = 1; offset <= 4; offset++) {
+    const node = edge.parent.maybeChild(edge.index() - offset);
+    if (!node) break;
+    if (node.type.name === "image" || node.type.name === "video") continue;
+    if (!node.isTextblock) break;
+    const line = node.textContent.trim();
+    if (line) lines.unshift(line.slice(-600));
+    if (node.type.name === "heading") break;
+  }
+  return lines.join("\n").slice(-600) || undefined;
+}
+
 function activeCellRange(doc, tableNode, start, pos, caret) {
   const map = TableMap.get(tableNode), focus = map.findCell(pos);
   const id = documentTableIndex(doc).find(t => t.start === start).id;
@@ -131,7 +147,7 @@ function activeCellRange(doc, tableNode, start, pos, caret) {
     [{key:cellContext.cursor, text:cell.textContent, start:contentStart, caretOffset:caret-contentStart}] : [];
   return {
     cellContext, documentLayout:true, targets,
-    table:{id, height:map.height, width:map.width, target:{row:focus.top+1,column:focus.left+1}},
+    table:{id, height:map.height, width:map.width, target:{row:focus.top+1,column:focus.left+1}, leadIn:tableLeadIn(doc,start)},
     tableSpans:[{id,start,after:start+tableNode.nodeSize,complete:!map.problems && map.width * map.height <= tableCellLimit}],
   };
 }

@@ -87,7 +87,7 @@ export function cellSelectionScope(ref, source) {
       for (const node of applyCells(entries,op,reports[i],references,audit)) changed.add(node);
       recalculateCells(references,changed,undefined,audit);
     });
-    audit.verify();
+    audit.errors.verify();
     if (!changed.size) return save(html);
     const patches = [...changed].sort((a,b) => a.sourceCodeLocation.startOffset - b.sourceCodeLocation.startOffset);
     let end = 0, output = "";
@@ -176,7 +176,7 @@ export function cellSelectionScope(ref, source) {
         applied = true;
         recalculateCells(references,new Set(),structuralEdit,audit);
       });
-      audit.verify();
+      audit.errors.verify();
       if (!applied) return "表格无变化";
       const coordinates = gridPlaces(tableGrid(table),selected);
       const next = coordinates.map(cell => cell.address);

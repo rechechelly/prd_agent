@@ -1,7 +1,7 @@
 import { coveredCellAnchor, intersectingMerges, mergeSummary } from "../../shared/workbook-ranges.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { createWorkbook, workbookRange } from "../../shared/workbook.mjs";
-import { describeWorkbookCells } from "../workspace/spreadsheet.mjs";
+import { cellContent, workbookCellDetails } from "../../shared/workbook-formulas.mjs";
 import { fault } from "../storage.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 
@@ -30,7 +30,7 @@ export function workbookReferences(refs, doc) {
       sheets.get(sheet).set(start === end ? start : start + ":" + end, box);
     }
   }
-  const describe = describeWorkbookCells(book);
+  const describe = workbookCellDetails(book);
   const rangeCount = [...sheets.values()].reduce((n, ranges) => n + ranges.size, 0);
   const sampleSize = Math.floor(200 / rangeCount);
   return [...sheets].map(([sheet, ranges]) => {
@@ -46,7 +46,7 @@ export function workbookReferences(refs, doc) {
           const anchor = coveredCellAnchor(sheet, address) ?? address;
           if (seen.has(anchor)) continue;
           const cell = sheet.cells[anchor];
-          const entry = { address: anchor, ...describe(sheet.id, anchor),
+          const entry = { address: anchor, ...cellContent(describe(sheet.id, anchor)),
             ...(cell?.style?.numberFormat && { number_format: cell.style.numberFormat }) };
           remaining -= JSON.stringify(entry).length;
           if (taken >= sampleSize || remaining < 0) {

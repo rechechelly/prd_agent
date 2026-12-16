@@ -49,7 +49,7 @@ test("a workbook reference supplies context for a new column beyond A1:D13", asy
   const { workspace, doc, references, edit } = fixture();
   const originalCells = structuredClone(doc.workbook.sheets[0].cells);
   assert.deepEqual(references[0].ranges, ["A1:D13"]);
-  assert.equal(references[0].cells.find(cell => cell.address === "C13").value, 1378);
+  assert.equal(references[0].cells.find(cell => cell.address === "C13").content, 1378);
   const reply = await edit(writeIncome);
   assert.equal(reply.isError, false, reply.output[0].text);
 
@@ -59,7 +59,7 @@ test("a workbook reference supplies context for a new column beyond A1:D13", asy
   const result = workspace.read({ id: doc.id, sheet, range: "E3:E13" });
   assert.equal(result.cells.length, 11);
   for (const [i, cell] of result.cells.entries()) {
-    assert.equal(cell.formula, "=ROUND(C" + (i + 3) + "/1.06,2)");
+    assert.equal(cell.content, "=ROUND(C" + (i + 3) + "/1.06,2)");
     assert.equal(cell.value, (i + 3) * 100);
   }
 });
@@ -110,7 +110,7 @@ test("merged ranges round trip through Agent writes, versioned reads and a quote
   const [quoted] = workbookReferences([{ ...ref, ranges: ["H4"], version }], workspace.target(doc.id));
   assert.deepEqual(quoted.merges, inner.merges);
   assert.equal(quoted.cells[0].address, "F2");
-  assert.equal(quoted.cells[0].formula, "=C3+C4");
+  assert.equal(quoted.cells[0].content, "=C3+C4");
 
   const again = await edit([merge], version);
   assert.equal(JSON.parse(again.output[0].text).content_version, version);
@@ -128,7 +128,7 @@ test("merged ranges round trip through Agent writes, versioned reads and a quote
     { op: "set_cells", sheet, cells: [{ cell: "H4", value: 0 }] }], version);
   assert.equal(split.isError, false, split.output[0].text);
   assert.equal(workspace.read({ id: doc.id, sheet, range: "F2" }).cells[0].value, 742);
-  assert.equal(workspace.read({ id: doc.id, sheet, range: "H4" }).cells[0].value, 0);
+  assert.equal(workspace.read({ id: doc.id, sheet, range: "H4" }).cells[0].content, 0);
 });
 
 test("workbook merge protects occupied cells, preserves styles, and checks limits before expanding", async () => {
@@ -203,5 +203,5 @@ test("only_empty fills skip merged neighbours and retain the physical series off
     {op:"fill_range",sheet,range:"A1:C1",series:{start:1,step:1},only_empty:true},
   ]);
   assert.equal(result.isError,false,result.output[0].text);
-  assert.deepEqual(workspace.read({id:doc.id,sheet,range:"A1:C1"}).cells.map(c => c.value), [sheet,3]);
+  assert.deepEqual(workspace.read({id:doc.id,sheet,range:"A1:C1"}).cells.map(c => c.content), [sheet,3]);
 });

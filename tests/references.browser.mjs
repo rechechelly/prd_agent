@@ -124,14 +124,14 @@ test("多文件引用与选区通过 Agent 队列到达模型", { timeout: 60000
     const one = await send(doc, "说明当前单元格的值");
     assert.equal(one.sent[0].tableIndex, 1);
     assert.equal(one.refs[0].table, "T2");
-    assert.deepEqual(JSON.parse(one.refs[0].fragment).map(c => [c.cell, c.header, c.text]), [["B2", "实付", "725"]]);
+    assert.deepEqual(JSON.parse(one.refs[0].fragment).map(c => [c.address, c.header, c.content]), [["B2", "实付", 725]]);
     await value.hover();
     await page.getByRole("button", { name: "选中全部单元格" }).click();
     await cellTools.getByText("问 Agent").click();
     await chips.filter({ hasText: "A1" }).waitFor();
     const all = await send(doc, "复核整张表");
     assert.equal(all.refs[0].table, "T2");
-    assert.deepEqual(JSON.parse(all.refs[0].fragment).map(c => c.cell), ["A1", "B1", "A2", "B2"]);
+    assert.deepEqual(JSON.parse(all.refs[0].fragment).map(c => c.address), ["A1", "B1", "A2", "B2"]);
   });
   await t.test("工作簿点选公式、拖选范围、跨 Sheet 同地址，保留独立引用", async () => {
     await page.goto("/qa/" + book.id);
@@ -154,9 +154,9 @@ test("多文件引用与选区通过 Agent 队列到达模型", { timeout: 60000
     assert.deepEqual(sent.map(r => [r.sheet, r.ranges]), [["orders", ["C2","A1:B2"]],["refunds", ["B2"]]]);
     assert.deepEqual(refs.map(r => r.content_version), sent.map(r => r.version));
     assert.deepEqual(refs.map(r => r.sheet_name), ["订单","退款"]);
-    assert.deepEqual(refs.map(r => r.cells.find(c => c.address === "B2").value), [725,87]);
+    assert.deepEqual(refs.map(r => r.cells.find(c => c.address === "B2").content), [725,87]);
     const formula = refs[0].cells.find(c => c.address === "C2");
-    assert.equal(formula.formula, "=B2*2");
+    assert.equal(formula.content, "=B2*2");
     assert.equal(formula.value, 1450);
     assert.equal(refs[0].cells.length, 5);
   });

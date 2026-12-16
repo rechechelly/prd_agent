@@ -29,6 +29,7 @@ export function activeTableSnapshot(input) {
   const focus = input.cellContext ? checkedCellContext(input.cellContext,table) : sparseCellContext(table.cells || {},cursor);
   if (!inside(table,focus.cursor) || (cursor && cursor !== focus.cursor)) fault("表格光标与快照不一致");
   focus.table = id;
+  if (typeof table.leadIn === "string" && table.leadIn.trim()) focus.leadIn = table.leadIn.slice(-600);
   if (!input.cellContext) focus.writable = writableCellWindow(focus.cursor,table);
   const selection = input.cellContext?.selection;
   if (selection) {
@@ -68,6 +69,7 @@ export function activeTableSnapshot(input) {
     return {key,text,append:true};
   }
   return { aliases, resolveCell, snapshot:{ doc:input.doc, trigger:input.trigger, documentLayout:true, cellContext:focus,
+    previous:input.previous,
     structureTables:!selection && complete && table.width * table.height <= tableCellLimit && Array.isArray(input.structureTables) &&
       input.structureTables.includes(id) ? [id] : [], table:{id,width:table.width,height:table.height,cells,inputValue}, targets } };
 }

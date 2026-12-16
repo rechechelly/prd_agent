@@ -16,7 +16,7 @@ const nodePrefix = path.join(packageDirectory, "node");
 const nodeModules = path.join(nodePrefix, "lib", "node_modules");
 
 export function taskBash(network) {
-  return createBashTool({
+  const bash = createBashTool({
     prepare(execution) {
       execution.inheritEnv = false;
       execution.env = {
@@ -44,6 +44,21 @@ export function taskBash(network) {
       };
     },
   });
+  if (process.platform !== "darwin") return bash;
+
+  // macOS Bash 3.2 can fall back to the current directory for heredoc files even with TMPDIR set.
+  const hint = "Run heredocs from the initial working directory. Read ../online/ and ../inputs/ by relative path, or save a script in the working directory and run it.";
+  const denied = /cannot create temp file for here document: (?:Operation not permitted|Permission denied|Read-only file system)/;
+  return {
+    ...bash,
+    description: bash.description + " " + hint,
+    async execute(args, api, context) {
+      const result = await bash.execute(args, api, context);
+      if (!result.isError || !denied.test(result.structuredOutput?.output)) return result;
+      const diagnostic = { severity: "warn", code: "heredoc_directory", message: hint };
+      return { ...result, diagnostics: [...(result.diagnostics ?? []), diagnostic] };
+    },
+  };
 }
 
 // Keep Pi's full-output spill files readable by subsequent sandboxed commands.

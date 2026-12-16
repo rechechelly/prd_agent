@@ -12,6 +12,7 @@ const directory = await mkdtemp(path.join(tmpdir(), "xuye-workbook-delivery-"));
 process.env.XUYE_DATA = directory;
 const { db } = await import("../server/storage.mjs");
 const { contentVersion, onlineWorkspace } = await import("../server/workspace/online-files.mjs");
+const { onlineTableTool } = await import("../server/agent/table-tool.mjs");
 const { recordWorkspaceFiles, acknowledgeDeliveries } = await import("../server/workspace/generation-log.mjs");
 const { expandWorkspace, replaceWorkspace, workspaceRow, invalidateWorkspace } = await import("../server/workspace/state.mjs");
 const { workspaceCheckpoints, readWorkspaceCheckpoint } = await import("../server/agent/workspace-checkpoint.mjs");
@@ -72,25 +73,65 @@ test("paused workbook drafts restore from one original across repeated checkpoin
   assert.equal((await readdir(directory)).filter(file => file.startsWith("workbook-")).length, 1);
 });
 
-test("query results and successive calls replay without querying again, stale and reversed changes are protected", async () => {
+test("a cross-file summary of 45,000 orders replays without the external workbook", async () => {
+  const source = { id: "orders", title: "交易", type: "表格", workbook: createWorkbook() };
+  const report = { id: "summary", title: "月报", type: "表格", workbook: createWorkbook() };
+  const cells = source.workbook.sheets[0].cells;
+  const categories = ["推理", "训练", "存储"];
+  const totals = categories.map(() => 0);
+  for (let row = 1; row <= 45000; row++) {
+    const category = row % categories.length, paid = row % 5 !== 0, amount = row % 37 + 1;
+    cells["A" + row] = { value: categories[category] };
+    cells["B" + row] = { value: paid ? "已付" : "撤销" };
+    cells["C" + row] = { value: amount };
+    if (paid) totals[category] += amount;
+  }
+  const draft = onlineWorkspace([source, report], report.id);
+  const sheet = "业务汇总";
+  const response = await onlineTableTool(draft).execute({
+    id: report.id, base_version: version(report.workbook),
+    operations: [
+      { op: "copy_values", source: { id: source.id, sheet: "Sheet1", range: "A1:C45000" }, sheet: "Sheet1", cell: "A1" },
+      { op: "add_sheet", name: sheet },
+      { op: "set_cells", sheet, cells: categories.map((value, i) => ({ cell: "A" + (i + 1), value })) },
+      { op: "fill_range", sheet, range: "B1:B3",
+        formula: '=SUMIFS(Sheet1!$C$1:$C$45000,Sheet1!$A$1:$A$45000,A1,Sheet1!$B$1:$B$45000,"已付")' },
+    ],
+  });
+  assert.equal(response.isError, false, response.output[0].text);
+  const result = JSON.parse(response.output[0].text);
+  const summary = draft.read({ id: report.id, sheet, range: "B1:B3" });
+  assert.deepEqual(summary.cells.map(cell => cell.value), totals);
+  assert.deepEqual(draft.deliveryChanges.map(change => change.id), [report.id]);
+  const replay = replayWorkbookEdit(report.workbook, draft.deliveryChanges[0].workbookEdit);
+  assert.equal(version(replay), result.content_version);
+});
+
+test("historical summary deliveries replay and protect against stale and reversed changes", async () => {
   const base = createWorkbook();
   base.sheets[0].cells = { A1: { value: "金额" }, A2: { value: 300 } };
   const file = { id: "ledger", title: "账单", type: "表格", workbook: base };
-  const draft = onlineWorkspace([file], file.id);
-  const edit = ops => draft.editWorkbook(draft.target(file.id), version(draft.target(file.id).workbook), ops);
-  const result = edit([{ op: "query_to_sheet", sheet: "Sheet1", range: "A1:A2", name: "汇总",
-    query: { metrics: [{ name: "合计", column: "A", op: "sum" }] } }]);
-  const proposal = draft.deliveryChanges[0].workbookEdit;
-  const preview = replayWorkbookEdit(base, proposal);
+  // Previously issued reports already store resolved cell writes and their original hashes.
+  const proposal = {
+    baseVersion: "f1fa0001cab2bc7639dbd22fcb3568eac0f865af70b4a175b16936be2981fc09",
+    version: "7726f43225f7951286745561ecf8d1b8407dc425ea872bf5b3764cd5671f1d6c",
+    batches: [[
+      { op: "add_sheet", name: "汇总" },
+      { op: "set_cells", sheet: "汇总", cells: [
+        { address: "A1", value: "合计", style: { bold: true } }, { address: "A2", value: 300 },
+      ] },
+    ]],
+  };
+  const preview = await workbookPreview(base, proposal);
   assert.equal(preview.sheets[1].cells.A2.value, 300);
-  assert.equal(version(preview), result.content_version);
+  assert.equal(version(preview), proposal.version);
   assert.equal(await workbookPreview(createWorkbook(), proposal), null);
   const stale = { ...file, workbook: createWorkbook(), externalReviews: [{ workbookEdit: proposal }] };
   assert.throws(() => expandWorkspace(workspace([{ id: file.id, type: "表格", workbookSource: proposal.version }]),
     workspace([stale])), /版本已变化/);
-  edit([{ op: "delete_sheet", sheet: "汇总" }]);
-  assert.deepEqual(draft.deliveryChanges, []);
-
   const legacy = { id: file.id, base: { title: file.title, parent: "", workbook: base }, workbook: preview };
   assert.deepEqual(onlineWorkspace([file], file.id, undefined, { changes: [legacy] }).deliveryChanges, [legacy]);
+  const draft = onlineWorkspace([file], file.id, undefined, { changes: [{ ...legacy, workbookEdit: proposal }] });
+  draft.editWorkbook(draft.target(file.id), proposal.version, [{ op: "delete_sheet", sheet: "汇总" }]);
+  assert.deepEqual(draft.deliveryChanges, []);
 });

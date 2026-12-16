@@ -376,7 +376,7 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     await noPreview(prose, (await complete(review, doubleTab, 502)).result);
     const setCells = cells => ({operations:[{op:"set_cells",table:"T1",cells}]});
     const fill = setCells([
-      {cell:"C2",calc:{op:"product",refs:["A2","B2"]}}, {cell:"C3",missing:["B3"]},
+      {cell:"C2",value:24}, {cell:"C3",missing:["B3"]},
     ]);
     await complete(fill);
     const additions = prose.locator(".completionAddition");
@@ -394,9 +394,10 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     await cell(3,2).click();
     await page.keyboard.insertText("4");
     await cell(3,3).click();
-    await complete(setCells([{cell:"C3",calc:{op:"product",refs:["A3","B3"]}}]));
+    await complete(setCells([{cell:"C3",formula:"=A3*B3"}]));
     await accept(prose);
     const html = await saved(costs.id);
+    assert.ok(html.includes('data-formula="=A3*B3"'));
     const amounts = await page.evaluate(html => [...new DOMParser().parseFromString(html, "text/html")
       .querySelectorAll("tr td:last-child")].map(el => el.textContent), html);
     assert.deepEqual(amounts, ["24", "40", "11500000"]);

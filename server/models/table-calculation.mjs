@@ -44,7 +44,7 @@ export function calculateCell(plan, grid, target, editExisting = false) {
   return calculateReferences(plan, grid, namespace, editExisting ? undefined : targetKey);
 }
 
-export function* referenceCells(ref, namespace = "") {
+function* referenceCells(ref, namespace = "") {
   if (typeof ref !== "string" || ref.length > 32) invalid();
   const parts = ref.split(":");
   if (parts.length > 2) invalid();
@@ -120,7 +120,3 @@ export function calculateReferences(plan, grid, namespace = "", excluded) {
   const suffix = unit || (additive ? [...units][0] : "");
   return result.decimalPlaces(8).toFixed() + (suffix ? (suffix === "%" ? "" : " ") + suffix : "");
 }
-
-export const isSubtotalLabel = value => /小计$|^(?:合计|总计|总合计|总结|subtotal|total)$/i.test(value?.trim());
-export const isAdditiveHeader = header => /(合计|金额|成本|费用|数量|收入|支出|销量|总额)/.test(header) &&
-  !/平均|占比|单价|率|单位成本/.test(header);

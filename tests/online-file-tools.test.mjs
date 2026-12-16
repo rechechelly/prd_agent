@@ -127,10 +127,8 @@ test("explicit workbook and embedded table ranges keep long cell text", async ()
   ]);
   const [doc, book] = await call(read, { list: [
     { id: "doc", table: "T1", range: "A1" },
-    { id: "book", sheet: "s", range: "A1:B1",
-      evaluate: [{ name: "one", formula: "=A1" }, { name: "two", formula: "=B1" }] },
+    { id: "book", sheet: "s", range: "A1:B1" },
   ] });
-  assert.equal(doc.cells[0].text, value);
-  assert.deepEqual(book.cells.map(c => c.value), [value, value]);
-  assert.deepEqual(book.results.map(c => c.value), [value, value]);
+  assert.equal(doc.cells[0].content, value);
+  assert.deepEqual(book.cells.map(c => c.content), [value, value]);
 });

@@ -131,7 +131,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     };
     if (!context.before.trim() && !context.after.trim() && !table && !tables && !referenceTables?.length) {
       context.contextSample = distantMaterial(base, from);
-      if (!context.contextSample) {
+      if (!context.contextSample && (!manual || !online)) {
         reset();
         if (manual) toast(ui("输入内容后可获取补全建议"));
         return;
@@ -188,7 +188,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       });
       const end = tr.mapping.map(edits.reduce((end, edit) => Math.max(end, edit.range.to), from));
       tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
-      candidate = { suggestion: operations?.length ? {operations,changes} : changes, tr, current };
+      candidate = { suggestion: cellContext ? {operations,changes,cellEdits} : changes, tr, current };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
       status((source === "local" ? ui("本地 · ") : "") + (edits.length > 1 ? ui("Tab 采纳 ") + edits.length + ui(" 处") : ui("Tab 采纳")), reason);
     } catch (e) {

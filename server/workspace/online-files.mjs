@@ -1,8 +1,7 @@
-import { readTableQuery } from "./table-query.mjs";
 import { documentContent } from "./document-format.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { boardType, onlineFileTypes, sameFileSlot, storedDocumentType } from "../../shared/workspace-files.mjs";
-import { preserveDocumentTables, queryDocumentSheet, readDocumentTables } from "../agent/document-tables.mjs";
+import { preserveDocumentTables, readDocumentTables } from "../agent/document-tables.mjs";
 import { editSourceBody, textEditOperations } from "../../shared/online-file-edit.mjs";
 import { changedSourceRanges, searchSource } from "./source-search.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
@@ -10,8 +9,9 @@ import { applyWorkbookOperations, createWorkbook, workbookSheet } from "../../sh
 import { workbookDeliveryChange } from "../../shared/workbook-review.mjs";
 import { importWorkbookCells } from "./table-import.mjs";
 import { copyValues, sortedValues } from "./workbook-data.mjs";
-import { calculationReceipt, evaluateWorkbook } from "./workbook-calculation.mjs";
-import { querySheetCells, readWorkbook, validateInitialOperations } from "./spreadsheet.mjs";
+import { cellContent } from "../../shared/workbook-formulas.mjs";
+import { validateWorkbookWrites } from "./workbook-calculation.mjs";
+import { readWorkbook, validateInitialOperations } from "./spreadsheet.mjs";
 import {
   describeCanvas,
   sceneVersion,
@@ -157,30 +157,13 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
   }
   const readTarget = ref => projectNode(source(ref));
 
-  function read({ id, selection, version, file, view, table, sheet, range, query, evaluate, search, table_offset, block_offset, offset, limit, ...extra }, scope) {
+  function read({ id, selection, version, file, view, table, sheet, range, search, table_offset, block_offset, offset, limit, ...extra }, scope) {
     checkFields(extra);
     if (selection !== undefined && (selection !== true || !scope || id !== scope.fileId || version !== undefined || file !== undefined))
       throw Error("补读选区须传本轮选区的 id 和 selection:true。读取整个文件请省略 selection。");
     const n = readTarget({ id, version, file });
-    if (evaluate !== undefined) {
-      const embedded = storedDocumentType(n.type) === "文档" && table && sheet === undefined;
-      if (!(embedded || (n.type === onlineFileTypes.spreadsheet && sheet && table === undefined)) ||
-          [selection, version, file, view, query, search, table_offset, block_offset, offset, limit].some(v => v !== undefined))
-        throw Error("只读公式计算请单独传 id、sheet 或 table 和 evaluate:[{name,formula}]。");
-      if (embedded) {
-        const tab = queryDocumentSheet(n.html || "", table);
-        const { results } = evaluateWorkbook({ sheets: [tab] }, tab.id, evaluate);
-        return { id, table, content_version: contentVersion(n.html || ""),
-          ...(range !== undefined && readDocumentTables(n.html || "", {table, range})), results };
-      }
-      const book = n.workbook ?? createWorkbook();
-      const revision = contentVersion(JSON.stringify(book));
-      const { results, describe } = evaluateWorkbook(book, sheet, evaluate);
-      if (range === undefined) return { id, sheet, content_version: revision, results };
-      return { ...readWorkbook(n, sheet, range, revision, describe), results };
-    }
     if (n.type === onlineFileTypes.spreadsheet && search !== undefined &&
-        [selection, table, sheet, range, query, table_offset, block_offset, offset, limit].every(v => v === undefined)) {
+        [selection, table, sheet, range, table_offset, block_offset, offset, limit].every(v => v === undefined)) {
       const result = readWorkbook(n, null, null, contentVersion(JSON.stringify(n.workbook ?? createWorkbook())));
       const term = search?.trim().toLowerCase();
       if (term) result.sheets = result.sheets.filter(tab =>
@@ -191,14 +174,8 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     const ignoredRange = htmlSearch && range !== undefined;
     if (ignoredRange) range = undefined;
     if (search !== undefined && (boardType(n.type) || n.type === "文件夹" || n.type === onlineFileTypes.spreadsheet ||
-      [query,view,table,sheet,range,table_offset,block_offset].some(v => v !== undefined)))
-      throw Error("search 用于查找文档正文或 HTML 源码。查表请使用 table 或 sheet、range、query。");
-    if (query !== undefined) {
-      if ([selection,version,file,table_offset,block_offset,offset,limit].some(v => v !== undefined) || (view && !table))
-        throw Error("统计使用当前表的 id、sheet 或 table、range 和 query。");
-      const revision = contentVersion(n.type === "表格" ? JSON.stringify(n.workbook ?? createWorkbook()) : n.html || "");
-      return readTableQuery(n,{sheet,table,range},query,target,revision);
-    }
+      [view,table,sheet,range,table_offset,block_offset].some(v => v !== undefined)))
+      throw Error("search 用于查找文档正文或 HTML 源码。读取单元格请使用 sheet 或 table，并指定 range。");
     if (n.type === onlineFileTypes.spreadsheet) {
       if ([view, table, selection, table_offset, block_offset, offset, limit].some(v=>v!==undefined))
         throw Error("独立工作簿的工作表清单用 read_online_file({id}) 读取，再用 {id,sheet,range} 读取单元格。view:'tables' 和 table 用于文档内表格。");
@@ -282,16 +259,15 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     };
   }
 
-  function create({ title, type, parent_id, content, format, operations, assertions, return_ranges, ...extra }, imports) {
+  function create({ title, type, parent_id, content, format, operations, ...extra }, imports) {
     checkFields(extra);
     if (!Object.hasOwn(onlineFileTypes, type)) throw Error("不支持的文件类型");
     title = fileName(title);
     const working = effective();
     const parent = parentKey(parent_id, working);
     if (type === "folder" && content !== undefined) throw Error("文件夹不能设置正文");
-    if (type !== "spreadsheet" && (operations || assertions || return_ranges)) throw Error("仅新建工作簿支持 operations、assertions 和 return_ranges");
+    if (type !== "spreadsheet" && operations) throw Error("仅新建工作簿支持 operations");
     if (type === "spreadsheet" && content !== undefined) throw Error("工作簿请省略 content，直接传 operations 设置工作表、数值和公式");
-    if (!operations && (assertions || return_ranges)) throw Error("请同时传入工作簿 operations");
     content = documentContent(content, format, onlineFileTypes[type] === "文档");
     if (images && typeof content === "string" && type !== "canvas") content = images.restoreHtml(content);
     const material = { html: content };
@@ -301,7 +277,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       if (operations) {
         validateInitialOperations(operations);
         const initial = prepareWorkbook({ ...material, type: onlineFileTypes.spreadsheet, title },
-          contentVersion(JSON.stringify(material.workbook)), operations, { assertions, return_ranges }, imports);
+          contentVersion(JSON.stringify(material.workbook)), operations, imports);
         Object.assign(material, initial.update);
         receipt = initial.result;
       }
@@ -453,12 +429,12 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     return receipt ? { id: n.id, status: "已登记修改", ...receipt } : "已登记修改 " + n.id;
   }
 
-  function editWorkbook(node, baseVersion, operations, checks = {}, imports) {
-    const { result, update } = prepareWorkbook(node, baseVersion, operations, checks, imports);
+  function editWorkbook(node, baseVersion, operations, imports) {
+    const { result, update } = prepareWorkbook(node, baseVersion, operations, imports);
     if (update) recordUpdate(node, update);
     return result;
   }
-  function prepareWorkbook(node, baseVersion, operations, checks, imports) {
+  function prepareWorkbook(node, baseVersion, operations, imports) {
     const book = node.workbook ?? createWorkbook();
     const original = JSON.stringify(book);
     if (contentVersion(original) !== baseVersion)
@@ -483,13 +459,8 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       resolved.set(op, cells.length ? [{ op: "set_cells", sheet: op.sheet, cells }] : []);
       return cells;
     }
-    const next = applyWorkbookOperations(book, updates, (snapshot, op) => {
-      const cells = querySheetCells({ ...node, workbook: snapshot }, op, reports, target);
-      resolved.set(op, [{ op: "add_sheet", name: op.name },
-        ...(cells.length ? [{ op: "set_cells", sheet: op.name, cells }] : [])]);
-      return cells;
-    }, { writtenFormulas: written, resolveCells });
-    const { receipt, describe } = calculationReceipt(next, checks, { previous: book, written });
+    const next = applyWorkbookOperations(book, updates, { writtenFormulas: written, resolveCells });
+    const describe = validateWorkbookWrites(book, next, written, { creating: !node.id });
     verifySort?.(describe);
     const content = JSON.stringify(next);
     const last = operations.at(-1);
@@ -497,10 +468,9 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       id: node.id,
       status: original === content ? "工作簿无变化" : "已登记工作簿修改",
       content_version: contentVersion(content),
-      ...receipt,
       ...(reports.length && {reports}),
     };
-    if (!receipt.results && (last.op === "set_cells" || last.op === "fill_range")) {
+    if (last.op === "set_cells" || last.op === "fill_range") {
       const sheet = workbookSheet(next, last.sheet);
       result.sheet = sheet.id;
       if (last.op === "fill_range") result.range = last.range;
@@ -508,20 +478,18 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         ? [...new Set(last.range.replaceAll("$", "").toUpperCase().split(":"))]
         : last.cells.slice(0, 24).map(entry => entry.cell);
       result.sample = addresses.map(address => {
-        const result = { address, ...describe(sheet.id, address) };
-        for (const field of ["value", "formula", "display"]) {
-          if (typeof result[field] === "string" && result[field].length > 600) {
-            result[field] = result[field].slice(0, 600);
-            result.truncated = true;
+        const sample = { address, ...cellContent(describe(sheet.id, address)) };
+        for (const field of ["content", "value"]) {
+          if (typeof sample[field] === "string" && sample[field].length > 600) {
+            sample[field] = sample[field].slice(0, 600);
+            sample.truncated = true;
           }
         }
-        return result;
+        return sample;
       });
     }
     if (operations.some(item => item.op.endsWith("_sheet")))
       result.sheets = next.sheets.map(({ id, name }) => ({ id, name }));
-    if (receipt.results && Buffer.byteLength(JSON.stringify(result)) > 48000)
-      throw Error("回执过长，请减少 return_ranges。整批已回滚。");
     if (original !== content) {
       const update = { workbook: next };
       // A new file starts from createWorkbook(). Keep a full snapshot only for older

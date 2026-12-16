@@ -1,10 +1,7 @@
 import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
-import XLSX from "xlsx";
-import { workbookCellDetails } from "../../shared/workbook-formulas.mjs";
-import { formatCellValue } from "../../shared/workbook-format.mjs";
+import { cellContent, workbookCellDetails } from "../../shared/workbook-formulas.mjs";
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { coveredCellAnchor, intersectingMerges } from "../../shared/workbook-ranges.mjs";
-import { queryTable } from "./table-query.mjs";
 import { importOperation } from "./table-operation-schema.mjs";
 import {
   createWorkbook,
@@ -17,15 +14,6 @@ const sheet = str({ minLength: 1, description: "Worksheet ID or name." });
 const name = str({ minLength: 1, maxLength: 31 });
 const value = nullable(union([str(), num(), bool()]));
 const cell = str({ pattern: "^[A-Z]{1,3}[1-9]\\d*$" });
-const joinKey = str({pattern:"^(?:[A-Za-z]{1,3}|@.{1,128})$", description:"Use @ followed by a unique header on this side, e.g. @SKU, or the actual column letter."});
-const column = str({pattern:"^(?:lookup\\.)?[A-Za-z]{1,3}$", description:"Use actual column letters. Main B, lookup table lookup.C."});
-const metricName = str({ minLength: 1, maxLength: 100 });
-const operand = union([metricName, num()]);
-const condition = obj({
-  column,
-  op: oneOf(["eq", "ne", "lt", "lte", "gt", "gte"]),
-  value,
-});
 const fillAxis = opt(oneOf(["row", "column"], {
   description: "row fills down, column fills right. Single rows default right and others down. Repeat the sequence on the other axis.",
 }));
@@ -33,38 +21,6 @@ export const workbookFillSeries = union([
   obj({ start: num(), step: num(), axis: fillAxis }),
   obj({ values: arr(value, { minItems: 1, maxItems: 2000 }), axis: fillAxis }),
 ], { description: "Use start and step for arithmetic series (including negative or fractional steps), values for cyclic lists. Start at the top left." });
-const tableLookup = obj({
-  id: opt(str({minLength:1, description:"Online file ID of the lookup source. Defaults to this file."})),
-  sheet: opt(sheet), table: opt(str({pattern:"^T[1-9]\\d*$"})),
-  range: str({description:"Lookup range including its header row."}),
-  key: joinKey, foreign_key: joinKey,
-});
-export const workbookQueryFields = {
-  lookup: opt(tableLookup),
-  where: opt(arr(condition, { maxItems: 16, description: "All filters must match. Use YYYY-MM-DD for dates." })),
-  group_by: opt(arr(obj({ column, period: opt(oneOf(["month", "quarter", "year"])) }), {
-    maxItems: 4, description: "One row per dimension combination. For regional totals group only by region and join on product ID in lookup.",
-  })),
-  metrics: arr(obj({
-    name: metricName,
-    column,
-    op: oneOf(["sum", "count", "avg", "min", "max"]),
-    multiply_by: opt(column),
-    adjustments: opt(arr(obj({
-      where: arr(condition, { minItems: 1, maxItems: 16 }),
-      multiply: num({ description: "Multiply matching rows by this factor for this metric only." }),
-    }), { maxItems: 8, description: "A metric may have several adjustments. Cover consecutive periods with one date interval for a common discount. Unmatched rows keep their original value." })),
-  }), { minItems: 1, maxItems: 12 }),
-  calculated: opt(arr(obj({
-    name: metricName,
-    left: operand,
-    right: operand,
-    op: oneOf(["add", "subtract", "multiply", "divide"]),
-    percent: opt(bool({ description: "Only for divide. Set true to multiply the ratio by 100." })),
-  }), { maxItems: 12, description: "Calculate for every group and the total. Operands are prior metric names or numeric constants. Missing values and zero denominators produce null." })),
-  decimals: opt(int({ minimum: 0, maximum: 12, description: "Decimal places in results. Default 2." })),
-  rounding: opt(oneOf(["final", "group"], { description: "final aggregates before rounding. For group, sum totals add rounded group values." })),
-};
 
 export const workbookCellStyle = obj({
   fontFamily: opt(str({maxLength:255})),
@@ -124,12 +80,6 @@ export const workbookOperations = [
     count: opt(int({ minimum: 1 })),
   }),
   obj({ op: oneOf(["add_sheet"]), name }),
-  obj({
-    op: oneOf(["query_to_sheet"]), sheet,
-    range: str({description:"Source range including headers."}), query: obj(workbookQueryFields),
-    name: str({minLength:1,maxLength:31,description:"Unused worksheet name. query_to_sheet creates and populates the new sheet in one operation."}),
-    pivot_column: opt({...column, description:"Choose one of two group_by dimensions to expand horizontally, e.g. A or lookup.B. Requires one sum or count."}),
-  }),
   obj({ op: oneOf(["rename_sheet"]), sheet, name }),
   obj({ op: oneOf(["delete_sheet"]), sheet }),
 ];
@@ -174,27 +124,7 @@ export function validateInitialOperations(operations) {
   }
 }
 
-export function querySheetCells(node, op, reports, resolve) {
-  if (op.query?.top !== undefined)
-    throw Error("前 N 名排名和占比请用 read_online_file 的 query.top。query_to_sheet 保存完整分组或交叉汇总。");
-  const result = queryTable(node, op, op.query, resolve, op.pivot_column);
-  const groups = op.query.group_by?.length ?? 0;
-  const total = result.footer ?? result.columns.map((label, index) =>
-    index < groups ? (index === 0 ? "合计" : null) : result.totals[label]);
-  const values = [result.columns, ...(groups ? result.rows : []), total];
-  reports.push({ name: op.name, matched_rows: result.matched_rows, totals: result.totals, ...(result.warnings && {warnings:result.warnings}),
-    range: "A1:" + cellAddress(values.length, result.columns.length), total_row: values.length });
-  return values.flatMap((row, r) => row.flatMap((value, c) =>
-    value == null ? [] : [{address:cellAddress(r + 1, c + 1), value,
-      ...((r === 0 || (groups && r === values.length - 1)) && {style:{bold:true}})}]));
-}
-
-export function describeWorkbookCells(book, projectFormula) {
-  return workbookCellDetails(book, (value, style, date1904) =>
-    formatCellValue(XLSX.SSF.format, value, style, date1904), projectFormula);
-}
-
-export function readWorkbook(node, sheet, range, version, reader) {
+export function readWorkbook(node, sheet, range, version) {
   const book = node.workbook ?? createWorkbook();
   const meta = { id: node.id, title: node.title, type: node.type, content_version: version };
   if (!sheet) {
@@ -205,13 +135,12 @@ export function readWorkbook(node, sheet, range, version, reader) {
   const box = workbookRange(range ?? "A1:J15");
   if ((box.bottom - box.top + 1) * (box.right - box.left + 1) > 2000)
     throw Error("一次最多读取 2000 个格，请缩小 range");
-  const describe = reader ?? describeWorkbookCells(book), cells = [];
+  const describe = workbookCellDetails(book), cells = [];
   const merges = intersectingMerges(tab, box);
   const anchors = new Set(merges.map(range => range.split(":")[0]));
   function add(address) {
     const cell = tab.cells[address];
-    const entry = { address, ...describe(tab.id, address), ...(cell?.style && { style: cell.style }) };
-    cells.push(entry);
+    cells.push({ address, ...cellContent(describe(tab.id, address)), ...(cell?.style && { style: cell.style }) });
   }
   for (let row = box.top; row <= box.bottom; row++) {
     for (let col = box.left; col <= box.right; col++) {

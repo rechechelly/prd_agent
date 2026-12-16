@@ -1,13 +1,13 @@
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { defaultTreeAdapter as dom, parseFragment } from "parse5";
-import { calculateCell } from "../models/table-calculation.mjs";
+import { FormulaErrors } from "../workspace/formula-errors.mjs";
 import { yearMonthFormatter } from "../models/table-dates.mjs";
 import { fault } from "../storage.mjs";
 import { isTableCell } from "./table-structure.mjs";
 import { describeCellImages, editCellImage, isCellImageEdit } from "./cell-images.mjs";
 import { documentCellInput, documentTableValues } from "../../shared/document-cell-formulas.mjs";
 import { workbookRange, workbookRangeUpdates } from "../../shared/workbook.mjs";
-import { restructureFormula } from "../../shared/workbook-formulas.mjs";
+import { cellContent, restructureFormula } from "../../shared/workbook-formulas.mjs";
 
 export function cellText(node, skipNestedTables = false) {
   if (node.nodeName === "#text") return node.value;
@@ -41,7 +41,7 @@ function setAttr(node,name,value) {
 export function tableEntries(grid) {
   return Array.from(grid.cells, ([address,entry]) => ({address,...entry}));
 }
-export function documentTableCells(entries) {
+function documentTableCells(entries) {
   return Object.fromEntries(entries.map(({address,node}) =>
     [address,documentCellInput(cellText(node,true), attr(node,"data-cell-type"), attr(node,"data-formula"))]));
 }
@@ -55,15 +55,16 @@ export function describeCells(entries, referenceEntries = entries) {
   return entries.map(({address,node,header,headerCell}) => {
     const images = describeCellImages(node);
     return {
-      cell:address, address, ...describe(address), header:headerValues.get(headerCell || address.replace(/\d+$/, "1")) ?? header,
-      text:cellText(node), ...(images.length && { images }),
+      address, ...cellContent(describe(address)),
+      header:headerValues.get(headerCell || address.replace(/\d+$/, "1")) ?? header,
+      ...(images.length && { images }),
       align:cellAlignment(node) || "left", ...mergedAttributes(node),
     };
   });
 }
 
 export function isCellEdit(op) {
-  return ["set_cells","fill_range","format_dates","calculate_column","import_file"].includes(op?.op) || isCellImageEdit(op?.op);
+  return ["set_cells","fill_range","format_dates","import_file"].includes(op?.op) || isCellImageEdit(op?.op);
 }
 
 function setCellText(cell, value) {
@@ -94,25 +95,11 @@ function setCellText(cell, value) {
 // Recalculate after each step for dependent edits, but judge only the final
 // state: a later operation in the same batch may supply a missing input.
 export function formulaAudit(table) {
-  const written = new WeakSet();
-  let errors = [], count = 0;
-  return {
-    written,
-    reset() { errors = []; count = 0; },
-    record(node, address, error) {
-      if (!written.has(node)) return;
-      count++;
-      if (error && errors.length < 8) errors.push(table + "!" + address + " " + error);
-    },
-    verify() {
-      if (errors.length) throw Error("本批已回滚，公式错误：" + errors.join("、") + "。可沿用原版本重试。");
-      return count;
-    },
-  };
+  return { table, written: new WeakSet(), errors: new FormulaErrors() };
 }
 
 export function recalculateCells(entries, changed, structuralEdit, audit) {
-  audit.reset();
+  audit.errors = new FormulaErrors();
   const formulas = entries.filter(({node}) => attr(node,"data-formula"));
   if (!formulas.length) return;
   if (structuralEdit) for (const {node} of formulas) {
@@ -125,7 +112,7 @@ export function recalculateCells(entries, changed, structuralEdit, audit) {
   const describe = tableValues(entries);
   for (const {address,node} of formulas) {
     const {display,error} = describe(address);
-    audit.record(node,address,error);
+    if (error && audit.written.has(node)) audit.errors.add(audit.table, address, attr(node,"data-formula"), error);
     if (display === cellText(node)) continue;
     setCellText(node,display);
     changed.add(node);
@@ -168,35 +155,6 @@ function formatDates(entries, op, report) {
   return changed;
 }
 
-function calculateColumn(entries, op, grid, report) {
-  const {column,calc} = op;
-  const columns = new Set(Object.keys(grid.cells).map(address => address.replace(/\d+$/, "")));
-  const refs = calc.refs.filter(ref => typeof ref === "string");
-  if (!refs.length || refs.some(ref => !columns.has(ref))) fault("按行计算的 refs 需要引用本表的列字母，例如 A、B，可附数字常量。");
-  const targets = entries.filter(({address}) => address.replace(/\d+$/, "") === column);
-  if (!targets.length) fault("目标列不存在或不在选区内");
-  const changed = [];
-  Object.assign(report,{changed:0,unchanged:0,skipped:0});
-  for (const {address,node} of targets) {
-    const row = address.slice(column.length);
-    if (row === "1") continue;
-    let value;
-    try {
-      value = calculateCell({...calc,refs:calc.refs.map(ref => typeof ref === "string" ? ref + row : ref)}, grid, address, true);
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      report.skipped++;
-      continue;
-    }
-    if (value === grid.cells[address]) { report.unchanged++; continue; }
-    setCellText(node,value);
-    setMetadata(node);
-    changed.push(node);
-  }
-  report.changed = changed.length;
-  return changed;
-}
-
 export function updateCells(entries, op, report = {}, referenceEntries = entries, audit) {
   if (op.op === "format_dates") return formatDates(entries, op, report);
   if (isCellImageEdit(op.op)) {
@@ -204,8 +162,6 @@ export function updateCells(entries, op, report = {}, referenceEntries = entries
     if (!target) fault("目标图片的单元格未选中");
     return editCellImage(target.node, op) ? [target.node] : [];
   }
-  const grid = {cells:Object.fromEntries(referenceEntries.map(e => [e.address, cellText(e.node)]))};
-  if (op.op === "calculate_column") return calculateColumn(entries,op,grid,report);
   const fill = op.op === "fill_range";
   const selected = new Map(entries.map(e => [e.address, e.node]));
   const covered = new Set();
@@ -235,19 +191,18 @@ export function updateCells(entries, op, report = {}, referenceEntries = entries
       fault(cell + " 是合并格，请先 unmerge_cells。");
     seen.add(node);
     if (fill && op.only_empty && (cellText(node).trim() || attr(node,"data-formula") || describeCellImages(node).length)) continue;
-    const {align, calc, formula} = change;
-    const sources = ["value","formula","calc"].filter(k => Object.hasOwn(change,k));
-    if (sources.length > 1 || (!sources.length && align === undefined)) fault("请提供 value、formula、calc 中的一项，或单独提供 align");
+    const {align, formula, value} = change;
+    const sources = ["value","formula"].filter(k => Object.hasOwn(change,k));
+    if (sources.length > 1 || (!sources.length && align === undefined)) fault("请提供 value 或 formula，或单独提供 align");
     if (formula !== undefined && (typeof formula !== "string" || !formula.startsWith("=") || formula.length > 8192))
       fault("公式须以 = 开头，最多 8192 字符");
     if (sources[0] === "value" && change.value !== null && !["string","boolean"].includes(typeof change.value) && !Number.isFinite(change.value))
       fault("value 须为文本、有限数字、布尔值或 null");
     if (sources.length) {
-      const value = calc !== undefined ? calculateCell(calc, grid, cell, true) : change.value;
       const type = sources[0] === "value" && value != null ? (typeof value === "string" ? "text" : typeof value) : undefined;
       if (formula) audit.written.add(node);
       if (setMetadata(node,formula,type)) changed.add(node);
-      if (!formula && String(value ?? "") !== grid.cells[cell]) {
+      if (!formula && String(value ?? "") !== cellText(node)) {
         setCellText(node,String(value ?? ""));
         changed.add(node);
       }
