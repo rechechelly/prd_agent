@@ -62,7 +62,8 @@ async function fixture(t, docs) {
     const input = response.request().postDataJSON();
     assert.equal(input.doc, file.id);
     assert.equal(input.question, question);
-    assert.ok(response.ok(), await response.text());
+    // Chrome may discard the body of a streamed response. Verify delivery in the UI below.
+    assert.ok(response.ok(), "Agent request returned HTTP " + response.status());
     await page.locator("#conversation").getByText("已核验引用" + (previous + 1)).waitFor();
     assert.equal(prompts.length, previous + 1);
     assert.equal(await chips.count(), 0);
