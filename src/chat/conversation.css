@@ -2,11 +2,24 @@
 .imageThumbButton { padding: 0; background: transparent; vertical-align: middle; }
 .imageRef { display: inline-flex; align-items: center; }
 
-.agentProgress time { margin-inline-start: .45em; font-variant-numeric: tabular-nums; }
-.agentProgress pre, .agentFailure { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.agentProgress pre:empty { display: none; }
-.agentProgress pre { margin: .4em 0; font-size: .9em; max-height: 9em; overflow: auto; }
-.agentProgress button { margin: .4em 0; }
+#agentTaskBar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 2px; border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--muted);
+}
+#agentTaskBar [role=status] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#agentTaskBar time { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#agentTaskBar .requestControl, .draftPreviewActions .draftPause {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+  margin-left: auto; padding: 6px 10px; min-height: 30px;
+  border-radius: 7px; background: var(--tint); color: #58459d;
+  font-size: 13px; font-weight: 500; white-space: nowrap;
+}
+#agentTaskBar .requestControl:hover, .draftPreviewActions .draftPause:hover { background: #e4dff7; }
+.requestControl svg, .draftPreviewActions .draftPause svg { width: 14px; height: 14px; fill: currentColor; }
+.agentProgress, .agentFailure { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.agentProgress:empty { display: none; }
+.agentProgress { margin: .4em 0; font-size: 12px; color: var(--muted); max-height: 9em; overflow: auto; }
 .agentFailure { color: #91423b; margin: .6em 0; }
 .chatToolCalls .toolTraceRow { margin: .4em 0 .4em .65em; }
 .toolTraceRow > summary { cursor: pointer; }

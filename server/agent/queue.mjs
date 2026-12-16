@@ -46,14 +46,19 @@ export function closeChatHarness(path, harness) {
     await harness.close(ctx);
   });
 }
-export function workspaceSnapshot(path, document = WorkspaceRun) {
+// A paused turn can be closed directly in storage. Opening a harness here
+// would also schedule runnable tasks that the user has explicitly stopped.
+export function withExistingSession(path, action) {
   return exclusive(path, async () => {
     if (!existsSync(path)) return;
     const writer = writers.get(path);
     const store = writer || createSession(await openNodeSqliteStorage(path));
-    try { return await store.snapshot(document, ctx); }
+    try { return await action(store); }
     finally { if (!writer) await store.close(ctx); }
   });
+}
+export function workspaceSnapshot(path, document = WorkspaceRun) {
+  return withExistingSession(path, store => store.snapshot(document, ctx));
 }
 export async function messageQueue(path, action = "list", input = {}) {
   return exclusive(path, async () => {

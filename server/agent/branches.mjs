@@ -8,7 +8,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { fault } from "../storage.mjs";
 import { removeTranscript } from "./queue.mjs";
 import { forkSnapshots } from "../workspace/fork-snapshots.mjs";
-import { agentHistory, transcriptPath, sessionStore } from "./history.mjs";
+import { agentHistory, draftActionKind, transcriptPath, sessionStore } from "./history.mjs";
 import { DEFAULT_CONTEXT_WINDOW } from "../../shared/chat-sessions.mjs";
 
 // The queue and active submission are session-scoped Pi documents. Give a branch
@@ -58,8 +58,8 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
   const src = await openNodeSqliteStorage(path);
   try {
     const entry = (await src.entry(cutoff, ctx))?.entry;
-    const deliveryReceipt = role === "assistant" && entry?.kind === "pi.tool-result" &&
-      entry.model?.[0]?.toolName === "embed_view_screenshots" && !entry.model[0].isError;
+    const deliveryReceipt = role === "assistant" && (entry?.kind === draftActionKind ||
+      (entry?.kind === "pi.tool-result" && entry.model?.[0]?.toolName === "embed_view_screenshots" && !entry.model[0].isError));
     if (entry?.kind !== "pi." + role && !deliveryReceipt) fault("分支节点不存在", 409);
     const dst = await Harness.open(await openNodeSqliteStorage(sessionStore(branch)), {
       registry: createRegistry(), models: createModels(),
@@ -72,7 +72,7 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
         do {
           const page = await src.scanEntries({ conversationId: entry.conversationId, maxEntryId: cutoff, order: "ascending" }, 128, cursor, ctx);
           for (const e of page.items) {
-            if (!e.kind.startsWith("pi.") && e.kind !== "xuye.retry") continue;
+            if (!e.kind.startsWith("pi.") && e.kind !== "xuye.retry" && e.kind !== draftActionKind) continue;
             const draft = { kind: e.kind, model: e.model, data: e.data };
             if (e.head != null) draft.head = e.head === e.id ? "self" : ids.get(e.head);
             if (e.edits) draft.edits = e.edits.filter(v => ids.has(v.target)).map(v => ({ ...v, target: ids.get(v.target) }));

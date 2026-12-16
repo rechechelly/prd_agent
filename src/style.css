@@ -563,10 +563,6 @@ button.primary:hover,
   color: #84828b;
   font-size: 11px;
 }
-.working {
-  font-size: 12px;
-  color: var(--muted);
-}
 .composerDock {
   flex: none;
   padding: 0 11px 12px;
@@ -1126,15 +1122,6 @@ button.danger:hover {
 .editQuestion svg {
   width: 14px;
   height: 14px;
-}
-#agent .userTurn:has(.requestControl) { padding-right: 60px; }
-.requestControl {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 3px 7px;
-  color: var(--purple);
-  font-size: 12px;
 }
 .turnEditor textarea {
   width: 100%;

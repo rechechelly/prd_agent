@@ -1,0 +1,73 @@
+dialog.draftPreview {
+  width: min(1440px, 96vw);
+  height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+}
+.draftPreview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.draftPreviewBar, .draftPreviewActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+}
+.draftPreviewBar { border-bottom: 1px solid var(--line); }
+.draftPreviewBar strong {
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draftPreviewBar span {
+  flex: none;
+  font-size: 12px;
+  color: var(--purple);
+  background: var(--tint);
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+.draftPreviewBar button { margin-left: auto; }
+.draftPreviewActions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+}
+.draftPreviewActions:empty { display: none; }
+.draftPreviewActions span { margin-right: auto; font-size: 13px; color: var(--muted); }
+.draftPreviewActions .draftDiscard { color: #a33939; }
+.draftPreviewContent > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.draftPreview .ss-formula label { margin: 0; }
+.draftCanvasViewport {
+  display: grid;
+  place-items: safe center;
+  height: 100%;
+  overflow: auto;
+  background: #fbfafc;
+  color: var(--muted);
+}
+.draftCanvasViewport button.draftCanvas {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  cursor: zoom-in;
+  padding: 0;
+}
+.draftCanvas img { max-width: 100%; max-height: 100%; display: block; margin: auto; }
+.draftCanvasViewport button.actual { width: max-content; height: max-content; cursor: zoom-out; }
+@media (max-width: 480px) {
+  .draftPreviewActions { padding: 8px; gap: 4px; }
+  .draftPreviewActions span { flex-basis: 100%; }
+  .draftPreviewActions button { padding-inline: 7px; font-size: 13px; }
+}

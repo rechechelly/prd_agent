@@ -1,4 +1,5 @@
 import { ui } from "../i18n.js";
+import { fileGlyph } from "../icons";
 import { contextTransfer } from "../../shared/assistant-context.mjs";
 import { $, icon } from "../shared";
 
@@ -270,10 +271,7 @@ export function renderDirectory(options) {
       const { type, key, item } = entry;
       const container = type === "folder";
       const hasChildren = index.groups.has(key);
-      const glyph = container ? "folder"
-        : item.type === "表格" ? "table"
-        : item.type === "画布" ? "board"
-        : item.type === "交互 HTML" ? "code" : "doc";
+      const glyph = container ? "folder" : fileGlyph(item.type);
       const activate = () => {
         if (container) view.set(key, true);
         selectDoc(item);

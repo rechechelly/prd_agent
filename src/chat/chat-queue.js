@@ -32,18 +32,17 @@ export function renderQueue(session, pending, hold, prioritize, recall) {
   const panel = document.getElementById("messageQueue");
   const items = state.items.filter(item => item.requestId !== pending?.requestId);
   const remote = !pending && state.running;
-  panel.hidden = !items.length && !remote;
+  panel.hidden = !items.length;
   panel.replaceChildren();
   if (panel.hidden) return;
   const title = document.createElement("strong");
-  title.textContent = items.length ? ui("待发送 · ") + items.length : ui("助手正在处理提问");
+  title.textContent = ui("待发送 · ") + items.length;
   panel.append(title);
   if (hold || remote) {
     const hint = document.createElement("small");
-    hint.textContent = hold || (items.length ? ui("上一条提问正在处理，队列会等待它结束。") : ui("当前会话已有一条提问在服务器上运行。"));
+    hint.textContent = hold || ui("上一条提问正在处理，队列会等待它结束。");
     panel.append(hint);
   }
-  if (!items.length) return;
   const list = document.createElement("ol");
   for (const item of items) {
     const row = document.createElement("li");

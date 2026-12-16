@@ -5,8 +5,9 @@ import { fault, faultBody } from "../storage.mjs";
 import { recordWorkspaceFiles } from "../workspace/generation-log.mjs";
 import { workspaceRow } from "../workspace/state.mjs";
 import { relatedFiles, targetsFile } from "../../shared/chat-sessions.mjs";
-import { agentHistory, sessionStore, transcriptPath } from "./history.mjs";
-import { messageQueue } from "./queue.mjs";
+import { agentHistory, pausedRequest, sessionStore, transcriptPath } from "./history.mjs";
+import { messageQueue, workspaceSnapshot } from "./queue.mjs";
+import { readDraft } from "./workspace-checkpoint.mjs";
 import { pauseAgent, recoverableRequest, runAgent, runningRequest } from "./run.mjs";
 import { agentStream } from "./stream.mjs";
 
@@ -58,7 +59,7 @@ function archiveResponse(file, out, input) {
 export async function agentRoute(url, req, res, files, chats, input) {
   const path = url.pathname;
   const findSession = (file, id) => chats.find(s => s.id === id && relatedFiles(s).includes(file.id));
-  if (path === "/api/agent/history" && req.method === "GET") {
+  if (["/api/agent/history", "/api/agent/draft"].includes(path) && req.method === "GET") {
     requireFileId(Object.fromEntries(url.searchParams), url.searchParams.get("doc"));
     const version = url.searchParams.get("prdVersion");
     const file = resolveChatFile(files, url.searchParams.get("doc"), version === null ? undefined : Number(version));
@@ -67,7 +68,16 @@ export async function agentRoute(url, req, res, files, chats, input) {
     if (!session)
       fault("会话不存在", 404);
     const storeId = session.storeDoc ?? session.sourceId, storeChat = session.storeChat ?? chatId, tool = url.searchParams.get("tool");
-    const work = tool === null && await recoverableRequest(transcriptPath(storeId, storeChat));
+    const identity = transcriptPath(storeId, storeChat);
+    if (path === "/api/agent/draft") {
+      const id = url.searchParams.get("id");
+      requireFileId({}, id);
+      const run = (await workspaceSnapshot(identity))?.current ?? pausedRequest(identity);
+      if (!run || run.status === "completed" || run.requestId !== url.searchParams.get("requestId") ||
+          (run.fileId || session.sourceId) !== file.id) fault("草稿不存在或已结束", 404);
+      return readDraft(identity, run, id);
+    }
+    const work = tool === null && await recoverableRequest(identity);
     const history = agentHistory(storeId, storeChat, tool);
     if (tool === null) {
       const turn = work && history.turns.findLast(t => t.requestId === work.requestId);

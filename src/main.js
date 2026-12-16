@@ -5,6 +5,7 @@ import { shareFile, publicBoard } from "./review/file-sharing";
 import { initModels, setModels, selectedModel } from "./workspace/providers";
 import { editorCompletion } from "./editor/inline-completion";
 import { queueState, syncQueue, renderQueue } from "./chat/chat-queue";
+import { renderAgentDrafts } from "./chat/agent-drafts";
 import { readTurns, findTurn, tracePanel } from "./chat/chat-trace";
 import { boardType, onlineFileTypes } from "../shared/workspace-files.mjs";
 import { markdownInsertion } from "./editor/completion-range";
@@ -656,6 +657,8 @@ async function openDoc(d, replace = false) {
   }
   visitFile(d, replace);
   if (!d) {
+    renderAgentDrafts(null, null, {});
+    $("agentTaskBar").hidden = true;
     doc = null;
     loadedDoc = null;
     show("emptyPage");
@@ -942,22 +945,59 @@ function renderTurnUsage(label, usage) {
   }
   label.hidden = false;
 }
+function taskStatus(label, disabled, elapsed = "") {
+  const bar = $("agentTaskBar"), status = bar.querySelector("[role=status]");
+  if (status.textContent !== label) status.textContent = status.title = label;
+  bar.querySelector("time").textContent = elapsed;
+  bar.querySelector("button").disabled = !!disabled;
+}
 function updateChatProgress(pending) {
-  const panel = pending.panel;
-  if (!panel?.isConnected) return;
+  // Only the selected chat owns the dock. Other sessions may still be streaming.
+  if (!pending.panel?.isConnected) return;
   renderTurnUsage(pending.usageLabel, pending.tokenUsage);
-  const seconds = Math.max(
-    0,
-    Math.floor((Date.now() - pending.createdAt) / 1000),
-  );
-  const status = panel.querySelector("[role=status]");
-  const label = pending.pausing ? ui("正在暂停并保存执行记录…") : progressLabel(pending.label);
-  if (status.textContent !== label) status.textContent = label;
-  pending.pauseButton.disabled = !!pending.pausing;
-  panel.querySelector("time").textContent = seconds + ui(" 秒");
-  panel.querySelector("pre").textContent = pending.partial;
+  if (pending.panel.textContent !== pending.partial) pending.panel.textContent = pending.partial;
+  const seconds = Math.max(0, Math.floor((Date.now() - pending.createdAt) / 1000));
+  taskStatus(pending.pausing ? ui("正在暂停并保存执行记录…") : progressLabel(pending.label),
+    pending.pausing || pending.ending, seconds + ui(" 秒"));
 }
 const transcripts = new WeakMap();
+function showSessionTask(session) {
+  const pending = sending.get(session), state = queueState(session);
+  const running = pending || state.running;
+  const turn = running || transcripts.get(session)?.turns.findLast(t =>
+    (t.control === "paused" || t.control === "ready") && !session.messages.some(m => findTurn([t], m)));
+  const resume = extra => resendMessage(session, turn, turn.q, turn.editIndex, { ...turn, ...extra });
+  const pause = () => {
+    if (!running || running.attemptId !== (sending.get(session) || state.running)?.attemptId) return;
+    state.stopped = true;
+    if (pending) return interrupt(session, pending);
+    if (state.pausingAttempt === running.attemptId) return;
+    state.pausingAttempt = running.attemptId;
+    taskStatus(ui("正在暂停并保存执行记录…"), true);
+    return sendPause(session, running);
+  };
+  const bar = $("agentTaskBar");
+  bar.hidden = !turn || !!pending?.action;
+  const button = bar.querySelector("button");
+  button.onclick = null;
+  if (!bar.hidden) {
+    const ready = turn.control === "ready";
+    const text = running ? ui("暂停") : ready ? ui("取回结果") : ui("继续");
+    if (button.textContent !== text) button.innerHTML = icon(running ? "pause" : "play") + esc(text);
+    button.onclick = running ? pause : () => resume();
+    if (pending) updateChatProgress(pending);
+    else if (!running) taskStatus(ready ? ui("结果已生成") : ui("已暂停"), false);
+    else {
+      const pausing = state.pausingAttempt === running.attemptId;
+      taskStatus(pausing ? ui("正在暂停并保存执行记录…") : ui("助手正在处理提问"), pausing);
+    }
+  }
+  renderAgentDrafts(session, turn, {
+    pause,
+    resume: () => resume(),
+    settle: (action, focusDraftId) => resume({ action, focusDraftId }),
+  });
+}
 function currentContext() {
   const session = composerSession;
   const pending = sending.get(session), turns = transcripts.get(session)?.turns || [];
@@ -1125,32 +1165,8 @@ function chat(focusIndex) {
       renderTurnUsage(usageLabel, m.tokenUsage ?? turn?.tokenUsage);
     }
     if (m === pending) {
-      const panel = document.createElement("div");
-      panel.className = "working agentProgress";
-      panel.innerHTML = '<span role="status"></span> <time></time><pre></pre>';
-      const pause = document.createElement("button");
-      pause.className = "requestControl";
-      pause.type = "button";
-      pause.textContent = ui("暂停");
-      pending.sendPause = async () => {
-        try {
-          await api("agent/pause", {
-            doc: file.id,
-            chatId: session.id,
-            attemptId: pending.attemptId,
-          });
-        } catch (error) {
-          if (sending.get(session) === pending) toast(error.message);
-          pending.pausing = false;
-          updateChatProgress(pending);
-        }
-      };
-      pause.onclick = () => {
-        queueState(session).stopped = true;
-        interrupt(pending);
-      };
-      pending.pauseButton = pause;
-      question.append(pause);
+      const panel = document.createElement("pre");
+      panel.className = "agentProgress";
       pending.panel = panel;
       block.append(panel, tracePanel(file, session, undefined, [], pending));
     } else {
@@ -1167,20 +1183,10 @@ function chat(focusIndex) {
       )
         block.append(tracePanel(file, session, turn, m.toolCalls));
       if (m.control) {
-        const status = document.createElement("small");
-        status.textContent =
-          m.control === "ready" ? ui("结果已生成") :
-          m.control === "followed" || pending?.resumeFrom === m.requestId
-            ? ui("已接续到后续请求")
-            : ui("已暂停");
-        block.append(status);
-        if (["paused", "ready"].includes(m.control) && !pending) {
-          const resume = document.createElement("button");
-          resume.type = "button";
-          resume.className = "requestControl";
-          resume.textContent = m.control === "ready" ? ui("取回结果") : ui("继续");
-          resume.onclick = () => resendMessage(session, m, m.q, m.editIndex, m);
-          question.append(resume);
+        if (m.control === "followed" || pending?.resumeFrom === m.requestId) {
+          const status = document.createElement("small");
+          status.textContent = ui("已接续到后续请求");
+          block.append(status);
         }
         area.append(block);
         continue;
@@ -1260,8 +1266,8 @@ function chat(focusIndex) {
       block.append(status);
     }
   }
-  if (pending) updateChatProgress(pending);
-  else if (session.lastAgentFailure && !failures.length && !queueState(session).running) {
+  showSessionTask(session);
+  if (!pending && session.lastAgentFailure && !failures.length && !queueState(session).running) {
     const failure = document.createElement("div");
     failure.className = "agentFailure";
     failure.setAttribute("role", "status");
@@ -1284,11 +1290,25 @@ function hasProposal(file, session, messages = session.messages) {
   return [...messages.filter(m => (m.fileId || session?.sourceId) === file.id), ...(file.externalReviews || [])]
     .some(m => (typeof m.proposed === "string" || m.canvasPatch || m.workbook || m.workbookEdit) && !m.resolved);
 }
-function interrupt(pending) {
+async function sendPause(session, turn) {
+  try {
+    await api("agent/pause", { doc: turn.fileId, chatId: session.id, attemptId: turn.attemptId });
+  } catch (error) {
+    const state = queueState(session);
+    if ((sending.get(session) || state.running)?.attemptId !== turn.attemptId) return;
+    state.pausingAttempt = undefined;
+    turn.pausing = false;
+    if (session === composerSession) {
+      toast(error.message);
+      showSessionTask(session);
+    }
+  }
+}
+function interrupt(session, pending) {
   if (pending.pausing || pending.ending) return;
   pending.pausing = true;
   updateChatProgress(pending);
-  if (pending.canPause) pending.sendPause();
+  if (pending.canPause) return sendPause(session, pending);
 }
 function prepareWorkspaceSync() {
   const file = doc, html = file?.html, scene = file?.scene;
@@ -1333,7 +1353,7 @@ async function prioritize(file, session, item) {
     await current?.admission;
     await syncQueue(file, session, "prioritize", { requestId: item.requestId });
     state.stopped = false;
-    if (current && sending.get(session) === current) interrupt(current);
+    if (current && sending.get(session) === current) interrupt(session, current);
     if (remote && state.running?.attemptId === remote.attemptId) {
       try {
         await api("agent/pause", { doc: remote.fileId, chatId: session.id, attemptId: remote.attemptId });
@@ -1389,7 +1409,7 @@ function watchQueue(file, session) {
   state.watching = true;
   setTimeout(async () => {
     try {
-      const attempt = state.running?.attemptId;
+      const attempt = state.running?.attemptId, revision = state.running?.draftRevision;
       if (sending.has(session) || state.changing || !chats.includes(session)) return;
       const before = state.items;
       await syncQueue(file, session, "list");
@@ -1399,7 +1419,7 @@ function watchQueue(file, session) {
         state.refreshHistory = false;
       }
       state.pollDelay = 0;
-      if (state.running?.attemptId !== attempt || before.length !== state.items.length ||
+      if (state.running?.attemptId !== attempt || state.running?.draftRevision !== revision || before.length !== state.items.length ||
           before.some((item,i) => item.requestId !== state.items[i]?.requestId)) refreshChat(session);
     } catch {
       state.pollDelay = Math.min(30000, (state.pollDelay || 2000) * 2);
@@ -1435,7 +1455,7 @@ async function ask(q, editIndex, editRefs, resume) {
     return toast(ui("一次提问可以编辑一个文档选区，请移除多余的选区引用"));
   if (!online || editIndex !== undefined || resume) {
     if (sending.has(session)) return;
-    if (resume) queueState(session).stopped = false;
+    if (resume) queueState(session).stopped = !!resume.action;
     return runQuestion(file, session, q, editIndex, editRefs, resume);
   }
   const state = queueState(session);
@@ -1509,6 +1529,8 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
     const pending = {
       ...msg,
       editIndex,
+      action: resume?.action,
+      drafts: resume?.action ? undefined : pausedTurn?.drafts,
       tokenUsage: resume?.tokenUsage,
       attemptId: crypto.randomUUID(),
       resumeFrom: pausedTurn?.requestId,
@@ -1539,6 +1561,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
           refs,
           chatId: session.id,
           requestId: msg.requestId,
+          ...(resume?.action && { draftAction: resume.action, draftAdmission: resume.draftAdmission }),
           queued: !!queued,
           attemptId: pending.attemptId,
           resumeFrom: pending.resumeFrom,
@@ -1546,6 +1569,15 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
         },
         pending.controller,
         (event) => {
+          if (event.drafts) {
+            pending.drafts = event.drafts;
+            if (session === composerSession) {
+              const area = $("conversation");
+              const atEnd = area.scrollHeight - area.scrollTop - area.clientHeight < 36;
+              showSessionTask(session);
+              if (atEnd) area.scrollTop = area.scrollHeight;
+            }
+          }
           if (event.contextTokens != null && event.contextTokens !== pending.contextTokens) {
             pending.contextTokens = event.contextTokens;
             if (composerSession === session) renderContextWindow();
@@ -1553,7 +1585,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
           if (event.canPause && !pending.canPause) {
             pending.canPause = true;
             admit();
-            if (pending.pausing) pending.sendPause();
+            if (pending.pausing) sendPause(session, pending);
           }
           if (event.tokenUsage) pending.tokenUsage = event.tokenUsage;
           if (event.label && event.label !== pending.label) {
@@ -1572,7 +1604,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       }
       if (!docs.includes(owner) && !folders.includes(owner)) return;
       Object.assign(msg, {
-        answer: r.answer,
+        answer: r.draftAction ? ui(r.answer) : r.answer,
         answerEntry: r.answerEntry,
         userEntry: r.userEntry,
         toolCalls: r.toolCalls,
@@ -1606,12 +1638,18 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
           openDoc(doc);
         else tree();
         await flush();
+        if (r.draftAction === "takeover" && session === composerSession) {
+          const id = resume?.focusDraftId || r.delivery.files.find(f => f.type !== "文件夹")?.id;
+          const target = docs.find(f => f.id === id);
+          if (target && await openDoc(target) !== false && doc === target) selectChat(target, session);
+        }
       }
     } catch (e) {
       if ((queued || resume?.control === "ready") && !pending.canPause && (e.code === "agent_busy" || e.code === "queue_changed")) return;
       const error = pending.controller.signal.reason?.message || e.message;
       queueState(session).stopped = !e.selectionExpired;
-      if (!queued || pending.canPause || e.selectionExpired)
+      if (resume?.action) queueState(session).stopped = true;
+      else if (!queued || pending.canPause || e.selectionExpired)
         (session.failedAttempts ||= []).push({ ...msg, tokenUsage: e.tokenUsage ?? pending.tokenUsage, failure: error });
       else session.lastAgentFailure = error;
       session.updatedAt = Date.now();
@@ -1619,6 +1657,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       toast(error);
     } finally {
       pending.ending = true;
+      updateChatProgress(pending);
       admit();
       clearInterval(timer);
       try { await syncQueue(owner, session, "list"); }

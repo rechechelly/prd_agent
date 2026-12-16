@@ -30,6 +30,7 @@ export function transcriptPath(docId, sessionId) {
 // Host-only entries have no model payload. Admission and consumption of a pause
 // bookmark can therefore share a Pi transaction without inserting a user turn.
 export const pauseKind = "xuye.request-control";
+export const draftActionKind = "xuye.draft-action";
 export function pausedRequest(file) {
   if (!existsSync(file)) return;
   const db = new DatabaseSync(file, { readOnly: true });
@@ -251,15 +252,28 @@ export function agentHistory(docId, sessionId, tool) {
       const data = JSON.parse(row.data),
         turn = byRequest.get(data.requestId);
       if (!turn) continue;
-      if (data.status === "resumed") delete turn.control;
+      if (data.status === "settled") {
+        delete turn.control;
+        delete turn.reason;
+        turn.status = "done";
+        turn.answerEntry = data.answerEntry;
+        turn.draftAction = data.draftAction;
+      } else if (data.status === "resumed") delete turn.control;
       else turn.control = data.status;
+      if (data.status === "paused") {
+        turn.draftAdmission = data.admission;
+        if (data.drafts?.length) turn.drafts = data.drafts;
+      } else {
+        delete turn.draftAdmission;
+        delete turn.drafts;
+      }
       if (data.editIndex !== undefined) turn.editIndex = data.editIndex;
       if (data.refs) turn.refsUsed = data.refs;
       if (data.status === "paused" && data.tokenUsage) pausedUsage.set(turn, data.tokenUsage);
       if (data.fileId) turn.fileId = data.fileId;
     }
     for (const turn of missingUsage) if (turn.tokenUsage) turn.tokenUsage.estimated = true;
-    for (const [turn, usage] of pausedUsage) if (turn.control) turn.tokenUsage = usage;
+    for (const [turn, usage] of pausedUsage) if (turn.control || turn.draftAction) turn.tokenUsage = usage;
     return { turns };
   } finally {
     db.close();

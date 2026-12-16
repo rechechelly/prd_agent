@@ -52,6 +52,9 @@ const paths = {
   trash: "M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
   code: "M8 7l-5 5 5 5 M16 7l5 5-5 5",
 };
+export function fileGlyph(type) {
+  return type === "表格" ? "table" : type === "画布" ? "board" : type === "交互 HTML" ? "code" : "doc";
+}
 export function icon(name) {
   return (
     '<i data-ico="' +

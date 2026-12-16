@@ -24,7 +24,7 @@ import { contentVersion, onlineWorkspace } from "../workspace/online-files.mjs";
 import { toolReply } from "./text-tool.mjs";
 import { discoverSkills, skillRuntime } from "../skills.mjs";
 import { boardType } from "../../shared/workspace-files.mjs";
-import { sceneVersion } from "../../shared/canvas-model.mjs";
+import { settleDraft, workspaceDelivery } from "./draft-action.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -47,7 +47,7 @@ import {
   hookTask,
 } from "@earendil-works/pi-durable";
 import { openChatHarness, closeChatHarness, consumeQueued, messageQueue, WorkspaceRun, WorkspaceAnswer, workspaceSnapshot } from "./queue.mjs";
-import { readWorkspaceCheckpoint, workspaceCheckpoints } from "./workspace-checkpoint.mjs";
+import { checkpointStage, draftManifest, readDraft, readWorkspaceCheckpoint, workspaceCheckpoints } from "./workspace-checkpoint.mjs";
 import { directory, fault, seal, unseal } from "../storage.mjs";
 const active = new Map();
 export const isSessionRunning = session => active.has(sessionStore(session));
@@ -103,14 +103,20 @@ export async function runAgent(
   try {
     const folder = path.join(directory, "agent");
     await fs.mkdir(folder, { recursive: true });
+    if (req.draftAction !== undefined &&
+        (!["takeover", "discard"].includes(req.draftAction) || req.queued || req.resumeFrom !== requestId))
+      fault("请选择已暂停的请求处理草稿", 409);
     const record = (await workspaceSnapshot(identity))?.current;
     if (record?.status === "completed" && record.requestId === requestId) {
       if ((record.fileId || session.sourceId) !== ownerId) fault("取回请求结果时需要使用原文件", 409);
+      if (req.draftAction && (req.draftAction !== record.draftAction || req.draftAdmission !== record.draftAdmission))
+        fault("该请求已经结束，请刷新会话", 409);
       return (await workspaceSnapshot(identity, WorkspaceAnswer)).result;
     }
     const bookmark = record?.status === "submitted" ? record : pausedRequest(identity);
     const recovering = bookmark?.status === "submitted" && requestId === bookmark.requestId;
-    if (typeof p === "function") p = p(recovering ? bookmark.modelId : req.modelId);
+    if (req.draftAction && (bookmark?.status !== "paused" || req.draftAdmission !== bookmark.admission))
+      fault("暂停状态已变化，请刷新会话后继续", 409);
     if (!recovering && req.resumeFrom !== bookmark?.requestId &&
         !(record?.status === "completed" && req.resumeFrom === record.requestId))
       fault("暂停状态已变化，请刷新会话后继续", 409);
@@ -118,12 +124,14 @@ export async function runAgent(
     let saved, previousStage;
     const stagedOwner = bookmark?.fileId || session.sourceId;
     if (continuing && stagedOwner !== ownerId) fault("继续请求时需要使用原文件", 409);
-    if (bookmark) {
-      if (!/^run-[a-zA-Z0-9]{6}$/.test(bookmark.stage)) fault("无效的任务目录", 409);
-      previousStage = path.join(await fs.realpath(path.join(directory, "agent-work")), bookmark.stage);
-    }
+    if (bookmark) previousStage = await fs.realpath(checkpointStage(bookmark));
     if (previousStage && stagedOwner === ownerId) {
       saved = await readWorkspaceCheckpoint(previousStage, identity, bookmark);
+      if (req.draftAction) {
+        const result = await settleDraft(identity, bookmark, previousStage, req.draftAction, saved, doc, docs);
+        stage = previousStage;
+        return result;
+      }
       doc = {
         ...doc,
         html: saved.baseHtml,
@@ -137,6 +145,7 @@ export async function runAgent(
       if (continuing && saved.externalApi && !req.externalApi)
         req.externalApi = JSON.parse(unseal(saved.externalApi));
     }
+    if (typeof p === "function") p = p(recovering ? bookmark.modelId : req.modelId);
     // Only resuming the same request may reuse generated scripts and outputs.
     keepStage = continuing;
     stage = continuing ? previousStage : await createStage();
@@ -230,6 +239,14 @@ export async function runAgent(
     const hasFiles = () =>
       workspace.entries.length > 0 || workspace.changes.length > 0;
     const answerFragments = continuing ? saved.fragments : [];
+    const publishDrafts = drafts => {
+      if (!drafts.length) return;
+      const request = active.get(identity).request;
+      if (request.drafts && JSON.stringify(request.drafts) === JSON.stringify(drafts)) return;
+      request.drafts = drafts;
+      request.draftRevision = (request.draftRevision || 0) + 1;
+      progress?.({ drafts });
+    };
     const work = workspaceCheckpoints(stage, {
       question: req.question, refs: req.refs || [], earlierRefs, editIndex: req.editIndex,
       externalApi: req.externalApi ? seal(JSON.stringify(req.externalApi)) : undefined,
@@ -240,7 +257,7 @@ export async function runAgent(
       tableSelection: scope?.checkpoint?.(), appendedLength: scope?.appendedLength?.(),
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch, drawingTouched: drawing.touched,
       skills: [...skillSet.active], fragments: answerFragments,
-    }));
+    }), publishDrafts);
     let compactRequest;
     let lastCompactRound = -3;
     const compactTool = defineTool({
@@ -345,6 +362,7 @@ export async function runAgent(
             progress?.({ label: "已收到模型响应", contextTokens });
           },
           afterTools(assistant) {
+            work.committed();
             rounds.add(assistant);
             repeatedFailure = checkToolFailures(issuedCalls, toolCalls.slice(toolStart));
             if (repeatedFailure || compactRequest !== undefined)
@@ -447,6 +465,7 @@ export async function runAgent(
           let previous = "",
             lastPartial = 0;
           const update = (view) => {
+            work.committed(view.docs["pi.live"]?.tools || []);
             const state = view.docs["pi.live"]?.generation;
             if (!state) {
               previous = "";
@@ -568,11 +587,13 @@ export async function runAgent(
       return h.submission(id, ctx);
     }
     savePause = async () => {
+      const drafts = workspace.entries.length ? await readDraft(identity, associated) : [];
       await root.commit(async tx => {
         (await tx.doc(WorkspaceRun)).current = null;
         await tx.appendEntry(root.id, {
           kind: pauseKind, data: {
             status: "paused", requestId, attemptId, fileId: ownerId, stage: associated.stage,
+            ...(drafts.length && { drafts }),
             tokenUsage: meter.snapshot() ?? null,
             snapshot: associated.snapshot, admission: associated.admission,
             ...(req.editIndex !== undefined && { editIndex: req.editIndex }), refs: req.refs || [],
@@ -595,6 +616,7 @@ export async function runAgent(
         : { type: "input", content, requestId }, { initial: true });
     }
     progress?.({ label: "请求已提交", canPause: true });
+    if (saved?.entries?.length) publishDrafts(draftManifest(saved.entries));
     let settled = await waitSubmission(sub);
     const answerModel = async () =>
       settled.answer
@@ -740,14 +762,10 @@ export async function runAgent(
       (drawing.patch
         ? "画布修改已生成，可在左侧预览后采用。"
         : "已生成正文修改，可预览后采用。");
-    const proposed = currentHtml !== html && currentHtml !== (doc.html || "") ? currentHtml : null;
     const out = {
       answer,
       userEntry: submittedUserEntry(identity, requestId),
-      ...(hasFiles() && {
-        workspaceFiles: workspace.deliveryFiles,
-        workspaceChanges: workspace.deliveryChanges,
-      }),
+      ...workspaceDelivery(workspace, doc, html, currentHtml, drawing.patch),
       conversationId: root.id,
       answerEntry: receipt?.id ?? settled.answer,
       ...(receipt && { finishedDelivery: true }),
@@ -755,13 +773,7 @@ export async function runAgent(
       contextTokens: estimateContextTokens(finalContext).tokens,
       compactions,
       skillsUsed: [...skillSet.active],
-      ...(drawing.patch && {
-        canvasPatch: drawing.patch,
-        canvasBase: sceneVersion(doc.scene),
-      }),
       toolCalls,
-      proposed,
-      ...(proposed !== null && { base: doc.html || "" }),
     };
     await workspace.snapshots.record(identity, out.answerEntry);
     // A lost HTTP response can be retrieved by request ID without re-executing the model.

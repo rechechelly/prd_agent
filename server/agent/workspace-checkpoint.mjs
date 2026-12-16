@@ -5,11 +5,27 @@ import { DatabaseSync } from "node:sqlite";
 import { hook, ToolTask } from "@earendil-works/pi-durable";
 import { createWorkbook } from "../../shared/workbook.mjs";
 import { replayWorkbookEdit, workbookDeliveryChange } from "../../shared/workbook-review.mjs";
+import { directory, fault } from "../storage.mjs";
+
+export function draftManifest(entries) {
+  return entries.filter(file => file.type !== "文件夹")
+    .map(({ id, parent, title, type, html, workbookEdit, workbook, drawing }) => ({
+      id, parent, title, type,
+      revision: workbookEdit?.version ?? createHash("sha256")
+        .update(drawing || workbook ? JSON.stringify(drawing || workbook) : html || "").digest("hex"),
+    }));
+}
+
+export function checkpointStage(run) {
+  if (!/^run-[a-zA-Z0-9]{6}$/.test(run.stage)) fault("无效的任务目录", 409);
+  return path.join(directory, "agent-work", run.stage);
+}
 
 // Only an immutable snapshot named by a committed Pi result can become a
 // workspace proposal on recovery. A process may die between staging and commit.
-export function workspaceCheckpoints(stage, input, draft) {
+export function workspaceCheckpoints(stage, input, draft, publish) {
   let admission, previous;
+  const pending = new Map();
   const recordedBases = new Set();
   const hash = (text) => createHash("sha256").update(text).digest("hex");
   async function write(text) {
@@ -42,9 +58,25 @@ export function workspaceCheckpoints(stage, input, draft) {
       const { state, bases } = capture();
       return persist(JSON.stringify({ ...input, ...state }), bases);
     },
-    bind(id) { admission = id; previous = hash(JSON.stringify(capture().state)); },
+    bind(id) {
+      admission = id;
+      pending.clear();
+      previous = hash(JSON.stringify(capture().state));
+    },
+    // afterTool runs before Pi commits. Only publish a file once its tool
+    // has a durable result, including mid-round writes followed by slow tools.
+    committed(slots) {
+      if (!pending.size) return;
+      let drafts;
+      for (const [task, files] of pending) {
+        if (slots && !slots.some(slot => slot.taskId === task && slot.entry != null)) continue;
+        drafts = files;
+        pending.delete(task);
+      }
+      if (drafts) publish(drafts);
+    },
     resultHook: hook(ToolTask, {
-      async afterTool(call, result) {
+      async afterTool(call, result, api) {
         if (call.parent || result.isError || !admission) return;
         const { state, bases } = capture();
         const text = JSON.stringify(state);
@@ -52,6 +84,7 @@ export function workspaceCheckpoints(stage, input, draft) {
         if (digest === previous) return;
         const file = await persist(text, bases);
         previous = digest;
+        if (publish && state.entries.length) pending.set(api.taskId, draftManifest(state.entries));
         return { ...result, details: { ...result.details, workspaceCheckpoint: { admission, file } } };
       },
     }),
@@ -64,7 +97,12 @@ export async function readWorkspaceCheckpoint(stage, identity, run) {
   const file = committedSnapshot(identity, run);
   const draft = file === run.snapshot ? baseline : await read(file);
   const state = { ...baseline, ...draft };
-  for (const entry of [...(state.entries || []), ...(state.changes || [])]) {
+  await restoreWorkbooks([...(state.entries || []), ...(state.changes || [])], read);
+  return state;
+}
+
+async function restoreWorkbooks(entries, read) {
+  for (const entry of entries) {
     if (!entry.workbookEdit || entry.workbook) continue;
     let base = createWorkbook();
     if (entry.base) {
@@ -78,7 +116,25 @@ export async function readWorkspaceCheckpoint(stage, identity, run) {
     if (createHash("sha256").update(JSON.stringify(entry.workbook)).digest("hex") !== entry.workbookEdit.version)
       throw Error("恢复的工作簿与已提交的修改版本不一致");
   }
-  return state;
+}
+
+// Resolve the server-owned checkpoint, never a path supplied by the client.
+// A preview does not mount the task or replay edits to unrelated workbooks.
+export async function readDraft(identity, run, id) {
+  const stage = checkpointStage(run);
+  const read = async file => JSON.parse(await fs.readFile(path.join(stage, file), "utf8"));
+  try {
+    const { entries = [] } = await read(committedSnapshot(identity, run));
+    if (!id) return draftManifest(entries);
+    const file = entries.find(item => item.id === id && item.type !== "文件夹");
+    if (!file) fault("草稿不存在或已结束", 404);
+    await restoreWorkbooks([file], read);
+    delete file.workbookEdit;
+    return file;
+  } catch (error) {
+    if (error.code === "ENOENT") fault("草稿不存在或已结束", 404);
+    throw error;
+  }
 }
 
 function committedSnapshot(identity, run) {

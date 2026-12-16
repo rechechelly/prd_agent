@@ -205,11 +205,12 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds, review)
     }),
   );
 }
-export async function sceneImage(elements, files = {}, bg = "#ffffff") {
+export async function sceneImage(elements, files = {}, bg = "#ffffff", maxWidthOrHeight) {
   if (!elements?.length) throw new Error(ui("请先在画布上添加图层"));
   const canvas = await exportToCanvas({
     elements,
     files,
+    maxWidthOrHeight,
     appState: {
       exportBackground: true,
       viewBackgroundColor: bg,

@@ -45,6 +45,16 @@
 - **分享**使用相同的文件地址。所有者登录后编辑，访客在开启分享时可只读查看。关闭分享会撤销文档、工作簿、HTML 和画布的访客访问。图片和视频直链独立有效，拿到直链的人在关闭文件分享后仍可访问和下载资源。请谨慎分发包含敏感内容的链接。
 - **技能**在「工作区设置 → Agent 工具与技能」管理。仓库附带 `prd-writing` 和 `workbook-analysis`，分别用于图文 PRD 与原型交付、表格分析。用户可导入其他技能包。
 
+### 暂停任务和接手新文件
+
+任务运行时，「暂停」固定在对话输出区底部。展开工具记录、滚动对话时也能点击。暂停后，原位置会显示「继续」。切换会话时，按钮只控制当前会话的任务。
+
+Agent 通过 `write_online_file` 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent 草稿」会同时出现在目录和对话中。目录用浅色文件名、文件类型图标和状态标记区分草稿。点击可只读预览，每次成功编辑后预览都会更新。草稿暂时不能分享、引用或用来新开会话。
+
+暂停后，选「保留并接手编辑」可结束任务并保存本次全部新文件。接手无需等待模型回复。文件转为正式文件后，可以新开会话、手动编辑和使用该类型支持的补全功能。原会话会根据最新保存的内容继续修改。选「放弃草稿」并确认会结束任务，放弃本次新建文件和未交付的修改。
+
+运行和暂停期间都不会触发 Keep / Undo。任务正常完成或接手时，新文件直接进入目录，已有文件的内容改动合并后再交给你审阅。例如，生成 PRD 时也修改了已有的 HTML，撤销 HTML 的修改不会删除 PRD。
+
 ## 代码结构和二次开发
 
 前端从 `src/main.js` 启动。文档编辑与补全在 `src/editor/`，对话在 `src/chat/`，文件目录、画布和供应商界面在 `src/workspace/`，只读分享页在 `src/review/`。工作区示例、旧数据迁移、交付文件归档分别放在 `src/workspace/example.js`、`shared/migrate-directory.mjs` 和 `src/workspace/deliveries.js`。前后端共用的范围编辑、文件类型、引用和画布模型在 `shared/`。
@@ -305,6 +315,8 @@ Pi Durable 1.6.0 的原生文件工具也有同文件批量编辑接口 `edit({p
 | POST `api/agent` | `{mode:"chat",doc,chatId?,question,modelId?}` 或 `{mode:"complete",doc,before,after,blockPath?,atBlockEnd?,modelId?}`。聊天可通过 Accept `application/x-ndjson` 接收 progress、result、error |
 | POST `api/agent/queue` | 按 `doc`、`chatId` 获取队列（`list`）、追加消息（`add`）或将指定 `requestId` 移至队首（`prioritize`）。队列保存在 Pi Durable 会话文档中，出队与提交用户输入共用一次事务。 |
 | POST `api/agent/pause`、GET `api/agent/history` | 以 `doc` 和 `chatId` 定位会话，暂停携带对应 `attemptId`，历史支持通过 `tool` 查询工具明细 |
+| GET `api/agent/draft` | 以 `doc`、`chatId`、`requestId` 和草稿 `id` 读取最新成功写入的单份草稿。文件列表见进度事件或暂停记录的 `drafts` |
+| POST `api/agent` 处理暂停草稿 | 在聊天请求中将 `requestId` 和 `resumeFrom` 都设为暂停请求的 ID，带上最新暂停记录的 `draftAdmission`。用 `draftAction` 指定 `takeover` 或 `discard` |
 | GET `api/agent-catalog`、POST `api/skills/import`、POST `api/skills/delete`、GET `api/skills/export` | 工具与技能目录、技能包导入导出 |
 | POST `api/attachments?name=…` | 上传图片、PDF、Word、Excel、CSV 或 TSV 原件，每个文件最多 50 MB。每次提问所附图片合计最多 50 MB |
 | POST `api/videos`、POST `api/images` | 登录后分别上传原始视频字节或提交内嵌图片的 `{src}`，返回资源 ID |
