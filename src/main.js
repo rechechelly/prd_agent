@@ -23,6 +23,7 @@ import { chats, sessions, newSession, latestSession, chooseSession, selectedSess
 import { installComposer } from "./chat/composer";
 import { QUESTION_PAGE_SIZE, renderChatMarkdown, renderQuestion } from "./chat/markdown";
 import { installReferenceInput } from "./chat/reference-input";
+import { isTextAttachment, pastedReference, textAttachment } from "./chat/text-attachment";
 import { contentDigest, documentRange, rangeReference } from "./editor/selection-reference";
 import { installWorkspaceSettings } from "./workspace/settings";
 import { exampleWorkspace } from "./workspace/example";
@@ -163,7 +164,19 @@ function attachFile(data) {
   renderQuotes();
   queueMicrotask(() => composer.focus());
 }
-async function uploadFiles(files) {
+function attachPaste(paste, at) {
+  const ref = pastedReference(paste, at, quoted);
+  quoted.push(ref);
+  uploadPaste(ref);
+}
+function uploadPaste(ref) {
+  uploadFiles([new File([ref.text], ref.title, { type: "text/plain;charset=utf-8" })], ref);
+}
+function discardUpload(session, ref) {
+  if (ref.kind === "upload" && Number.isInteger(ref.characters))
+    api("attachments/discard", { chatId: session.id, id: ref.id }).catch(e => toast(e.message));
+}
+async function uploadFiles(files, paste) {
   const session = composerSession;
   if (!online || !session) return toast(ui("请在登录版写作助手中上传附件"));
   if (!files.length) return;
@@ -175,12 +188,21 @@ async function uploadFiles(files) {
       try {
         if (file.size > maxAttachmentBytes) throw Error(ui("每个附件最多 50 MB"));
         const res = await fetch(
-          "./api/attachments?name=" + encodeURIComponent(file.name),
+          "./api/attachments?name=" + encodeURIComponent(file.name) +
+            "&chatId=" + encodeURIComponent(session.id) + (paste ? "&pasted=1" : ""),
           { method: "POST", body: file },
         );
         const item = await res.json();
-        if (!res.ok) throw Error(item.error || ui("上传失败"));
-        if (!refs.some((r) => r.kind === item.kind && r.id === item.id))
+        if (!res.ok) throw Error(ui(item.error || "上传失败"));
+        if (!chats.includes(session) || (paste && !refs.includes(paste))) {
+          discardUpload(session, item);
+          continue;
+        }
+        if (paste) {
+          if (item.kind !== "upload" || !item.id) throw Error(ui("上传失败"));
+          Object.assign(paste, item);
+          delete paste.text;
+        } else if (!refs.some((r) => r.kind === item.kind && r.id === item.id))
           refs.push(item);
       } catch (error) {
         toast(file.name + " · " + error.message);
@@ -189,6 +211,10 @@ async function uploadFiles(files) {
   } finally {
     pendingUploads.set(session, pendingUploads.get(session) - 1);
     if (composerSession === session) renderQuotes();
+    else if (chats.includes(session)) {
+      const saved = composer.remembered(session);
+      if (saved?.refs === refs) composer.remember(session, saved.draft, refs);
+    }
   }
 }
 function imageThumbnail(ref) {
@@ -216,7 +242,27 @@ function renderQuotes() {
   }
   $("askForm").querySelector(".send").disabled =
     !!pendingUploads.get(composerSession);
-  quoted.forEach((ref, i) => {
+  quoted.forEach(ref => {
+    const remove = () => {
+      const index = quoted.indexOf(ref);
+      if (index < 0) return;
+      quoted.splice(index, 1);
+      discardUpload(composerSession, ref);
+      renderQuotes();
+    };
+    if (isTextAttachment(ref)) {
+      if (ref.kind === "paste" && pendingUploads.get(composerSession)) return;
+      area.append(textAttachment(ref, {
+        remove,
+        retry: ref.kind === "paste" ? () => uploadPaste(ref) : undefined,
+        restore: ref.paste && (text => {
+          if (!quoted.includes(ref)) return;
+          composer.restorePaste(ref.paste, text);
+          remove();
+        }),
+      }));
+      return;
+    }
     const b = document.createElement("button");
     b.type = "button";
     b.className = "ref";
@@ -232,10 +278,7 @@ function renderQuotes() {
       b.textContent = referenceLabel(ref) + " ×";
       area.append(b);
     }
-    b.onclick = () => {
-      quoted.splice(i, 1);
-      renderQuotes();
-    };
+    b.onclick = remove;
   });
 }
 const editPlans = new WeakMap();
@@ -910,6 +953,7 @@ function openChatHistory() {
     chats.splice(index, 1);
     latestSession(file);
     switchComposer(selectedSession(file));
+    composer.forget(s);
     changed();
     chat();
     flush().catch(e => toast(e.message));
@@ -1152,11 +1196,11 @@ function chat(focusIndex) {
     }
     if (m.refsUsed?.length) {
       const sources = document.createElement("small");
-      sources.textContent =
-        ui("引用：") +
-        m.refsUsed
-          .map((r) => (r.kind === "file" ? r.title : referenceLabel(r)))
-          .join("、");
+      sources.textContent = ui("引用：");
+      m.refsUsed.forEach((r, i) => {
+        if (i) sources.append("、");
+        sources.append(isTextAttachment(r) ? textAttachment(r) : r.kind === "file" ? r.title : referenceLabel(r));
+      });
       for (const ref of m.refsUsed.filter((r) => r.kind === "image"))
         sources.append(imageThumbnail(ref));
       question.append(sources);
@@ -1450,10 +1494,17 @@ function drainQueue(file, session) {
   if (ready) return runQuestion(target, session, ready.q, ready.editIndex, ready.refsUsed || [], ready);
   runQuestion(target, session, item.question, undefined, item.refs, undefined, item);
 }
+function requestReference({ paste, ...ref }) {
+  if (ref.kind === "file") ref.title = referenceLabel(ref);
+  return ref;
+}
 async function ask(q, editIndex, editRefs, resume) {
-  if (!doc || !q.trim()) return;
+  if (!doc) return;
   const file = doc, session = selectedSession(file);
   if (pendingUploads.get(session)) return toast(ui("附件解析完成后即可发送"));
+  if ((editRefs ?? quoted).some(ref => ref.kind === "paste"))
+    return toast(ui("附件上传失败，请重试、还原为正文或移除附件"));
+  if (!q.trim()) return toast(ui("请说明希望助手如何使用这些资料"));
   if ((editRefs ?? quoted).some(ref => (ref.kind === "range" || ref.kind === "sheet_range") && ref.id !== file.id))
     return toast(ui("选区属于其他文件，请回原文件提问或移除选区"));
   if ((editRefs ?? quoted).filter(ref => ref.kind === "range").length > 1)
@@ -1464,7 +1515,7 @@ async function ask(q, editIndex, editRefs, resume) {
     return runQuestion(file, session, q, editIndex, editRefs, resume);
   }
   const state = queueState(session);
-  const refs = (editRefs || quoted).map(r => r.kind === "file" ? { ...r, title: referenceLabel(r) } : { ...r });
+  const refs = (editRefs || quoted).map(requestReference);
   if (!sending.has(session)) state.stopped = false;
   const item = { question: q, requestId: crypto.randomUUID(), refs, modelId: selectedModel("agent") };
   if (!editRefs) {
@@ -1504,9 +1555,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
     toast(ui("请先处理当前文件中的待采纳修改"));
     return;
   }
-  const refs = (editRefs ?? quoted).map((r) =>
-    r.kind === "file" ? { ...r, title: referenceLabel(r) } : { ...r },
-  );
+  const refs = (editRefs ?? quoted).map(requestReference);
   const msg = {
     fileId: owner.id,
     q,
@@ -1618,6 +1667,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
         tokenUsage: r.tokenUsage,
         contextTokens: r.contextTokens,
         skillsUsed: r.skillsUsed,
+        ...(r.carriedUploads?.length && { carriedUploads: r.carriedUploads }),
         elapsedMs: Date.now() - msg.createdAt,
         canvasPatch: r.canvasPatch,
         canvasBase: r.canvasBase,
@@ -1770,7 +1820,7 @@ async function setup() {
       header();
     },
   });
-  composer = installComposer(ask);
+  composer = installComposer(ask, { attachPaste: online && attachPaste, getRefs: () => quoted });
   window.addEventListener("pagehide", () => {
     if (composerSession) composer.remember(composerSession, composer.getDraft(), quoted);
   });

@@ -1,5 +1,6 @@
 import { ui } from "../i18n.js";
 import { contextTransfer } from "../../shared/assistant-context.mjs";
+import { TEXT_ATTACHMENT_EXTENSIONS } from "../../shared/pasted-text.mjs";
 import { online } from "../service";
 import { $, toast } from "../shared";
 
@@ -78,6 +79,7 @@ export function installReferenceInput({ editor, getFile, sourceSelection, quoteS
     }
     uploadFiles(images);
   }, true);
+  $("chatFiles").accept += TEXT_ATTACHMENT_EXTENSIONS.map(ext => ",." + ext).join("");
   $("attachContext").onclick = () => {
     if (online) $("chatFiles").click();
     else toast(ui("请在登录版写作助手中上传附件"));

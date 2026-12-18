@@ -10,6 +10,7 @@ import { messageQueue, workspaceSnapshot } from "./queue.mjs";
 import { readDraft } from "./workspace-checkpoint.mjs";
 import { pauseAgent, recoverableRequest, runAgent, runningRequest } from "./run.mjs";
 import { agentStream } from "./stream.mjs";
+import { retainSources } from "./upload-lifecycle.mjs";
 
 function requireFileId(fields, id) {
   if (Object.keys(fields).some(key => /^(?:(?:display|file|parent|relative|absolute)_?)?path$/i.test(key)))
@@ -39,6 +40,7 @@ function queueCommand(path, input) {
   if (action !== "list" && !/^[0-9a-f-]{36}$/i.test(requestId || "")) fault("消息编号无效");
   if (action !== "add") return messageQueue(path, action, { requestId });
   if (typeof question !== "string" || !question.trim() || !Array.isArray(refs)) fault("消息内容无效");
+  retainSources(input.chatId, refs);
   return messageQueue(path, action, { requestId, question, refs, doc, ...(modelId && { modelId }), createdAt: Date.now() });
 }
 

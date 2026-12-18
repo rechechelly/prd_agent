@@ -61,6 +61,15 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       if (item.hasOriginal) {
         originalFile = key + "." + title.split(".").at(-1).toLowerCase();
         files[originalFile] = () => attachmentBytes(ref.id);
+        if (item.characters != null) {
+          // The original is the source. Keep even short pastes out of model history.
+          list.push({
+            title, file: originalFile, characters: item.characters,
+            ...(/\.(csv|tsv)$/.test(originalFile) && { originalFile }),
+            ...(ref.historyOnly && { historyOnly: true }),
+          });
+          continue;
+        }
       }
       file = originalFile && /\.(csv|tsv)$/.test(originalFile) ? originalFile : key + ".txt";
     } else if (ref.kind === "file") {

@@ -1,6 +1,25 @@
 .chatImageThumb { width: 48px; height: 48px; margin: 3px; object-fit: contain; vertical-align: middle; border-radius: 4px; }
 .imageThumbButton { padding: 0; background: transparent; vertical-align: middle; }
 .imageRef { display: inline-flex; align-items: center; }
+.textRef {
+  display: inline-flex; vertical-align: middle; border-radius: 7px;
+  align-items: center; font-size: 12px;
+}
+.textRef button { padding: 6px; flex: none; }
+.textRef button:first-child {
+  display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1 1 auto;
+}
+.textRef button:first-child span:first-of-type { text-overflow: ellipsis; overflow: hidden; }
+.textRef button:first-child span + span { flex: none; color: var(--muted); font-size: 11px; }
+.textRef svg { width: 15px; height: 15px; flex: none; }
+.textRef button:hover { background: #dfd8f6; }
+.textPreview { width: min(760px, 94vw); color: inherit; padding: 18px; overflow-wrap: anywhere; }
+.textPreview h2 { font-size: 16px; }
+.textPreview .questionExcerpt {
+  max-height: 55vh; padding: 12px; border: 1px solid var(--line); background: #fafafd;
+  border-radius: 7px; font: 13px/1.6 ui-monospace, monospace; tab-size: 4;
+}
+.textPreview .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
 #agentTaskBar {
   display: flex; align-items: center; gap: 8px;

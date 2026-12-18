@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import test from "node:test";
@@ -22,10 +22,12 @@ async function fixture(t, docs) {
     const current = JSON.parse(prompt.match(/^Current online file: (.+)$/m)[1]);
     const refs = JSON.parse(prompt.match(/^References: (.+)$/m)[1]);
     const work = path.join(directory,"agent-work");
-    const active = readdirSync(work).some(stage => [current, ...refs].every(({path:file}) =>
-      file && path.dirname(file) === "../online" &&
-      statSync(path.resolve(work,stage,"work",file), {throwIfNoEntry:false})?.isFile()));
-    prompts.push({ prompt, active, refs,
+    const active = readdirSync(work).find(stage => [current, ...refs].every(({path:file, file:upload}) =>
+      (file && path.dirname(file) === "../online" || upload && path.dirname(upload) === ".") &&
+      statSync(path.resolve(work,stage,"work",file || upload), {throwIfNoEntry:false})?.isFile()));
+    const uploads = active && refs.filter(r => r.characters != null).map(r =>
+      readFileSync(path.join(work,active,"work",r.file), "utf8"));
+    prompts.push({ prompt, active, refs, uploads, requestSize: body.length,
       images: parts.filter(part => part.type === "image_url").map(part => part.image_url.url) });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const delta of [{ role: "assistant", content: "已核验引用" + prompts.length }, {}]) {
@@ -73,15 +75,150 @@ async function fixture(t, docs) {
     await page.locator("#conversation").getByText("已核验引用" + (previous + 1)).waitFor();
     assert.equal(prompts.length, previous + 1);
     assert.equal(await chips.count(), 0);
-    const {prompt, active, refs, images} = prompts.at(-1);
+    const {prompt, active, refs, images, uploads, requestSize} = prompts.at(-1);
     assert.ok(prompt.includes("User: " + question));
     assert.ok(active, "current file and references must resolve in the same task");
-    return { sent: input.refs, refs, images };
+    return { sent: input.refs, refs, images, uploads, requestSize, prompt };
   }
   return { page, chips, quote, send, submit };
 }
 
-test("Agent 只折叠长提问的显示，原始 HTML 和末尾输入的请求完整到达模型", { timeout: 30000 }, async t => {
+async function pasteInto(composer, text) {
+  await composer.evaluate((el, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+test("粘贴页面时保留修改要求，原件可预览和跨轮读取，不把大段源码传给模型", { timeout: 30000 }, async t => {
+  const html = { id: randomUUID(), title: "算力集群.html", type: "交互 HTML", html: "<p>请编辑你的 HTML 文档</p>" };
+  const { page, submit, send } = await fixture(t, [html]);
+  const source = '<!doctype html>\r\n<html><body><script>window.untrusted = true</script>\r\n' +
+    '<img src="bad" onerror="window.untrusted = true"><section>沐曦 Token 资源包</section>\r\n'.repeat(5400) +
+    '</body></html>';
+  const instruction = "改成算力集群页面，保留原模型，新增三个可租用算力卡片。";
+  const composer = page.locator("#question .ProseMirror");
+  await composer.click();
+  await pasteInto(composer, source + instruction);
+  const chip = page.locator("#references .textRef");
+  await chip.getByText("pasted-1.html").click();
+  const preview = page.locator("dialog.textPreview");
+  await preview.getByText("下一页").click();
+  assert.ok((await preview.locator(".questionExcerpt").textContent()).includes("沐曦 Token"));
+  assert.equal(await preview.locator("img,script,section").count(), 0);
+  assert.equal(await page.evaluate(() => window.untrusted), undefined);
+  await preview.getByText("关闭").click();
+  assert.equal(await composer.textContent(), instruction);
+  const { sent, refs, uploads, requestSize, prompt } = await submit(html, instruction);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ["characters","id","kind","title"]);
+  assert.equal(sent[0].characters, source.length);
+  assert.match(refs[0].file, /^upload-[a-f0-9]{64}\.html$/);
+  assert.ok(uploads[0] === source);
+  assert.doesNotMatch(prompt, /untrusted|沐曦 Token/);
+  assert.ok(requestSize < source.length / 4);
+  t.diagnostic("HTML " + source.length + " characters. First model request " + requestSize + " characters including tool schemas.");
+  await page.locator("#conversation .textRef").getByText("pasted-1.html").click();
+  await preview.getByText("下一页").waitFor();
+  assert.equal(await preview.getByText("还原为正文").count(), 0);
+  await preview.getByText("关闭").click();
+  const later = await send(html, "只使用模拟数据");
+  assert.equal(later.refs[0].historyOnly, true);
+  assert.equal(later.refs[0].file, refs[0].file);
+  assert.ok(later.uploads[0] === source);
+  // Compare the same input in a fresh chat, opting into the old inline behavior.
+  await page.click("#newChat");
+  await pasteInto(composer, source + instruction);
+  await chip.getByText("pasted-1.html").click();
+  await preview.getByText("还原为正文").click();
+  const inline = await submit(html, source.replaceAll("\r\n", "\n") + instruction);
+  assert.equal(inline.sent.length, 0);
+  assert.ok(inline.requestSize > 10 * requestSize);
+  t.diagnostic("Same HTML restored inline. First model request " + inline.requestSize + " characters.");
+});
+
+test("8,192 字符的边界、连续粘贴、重试与移除附件不会丢失用户指令", { timeout: 30000 }, async t => {
+  const file = { id: randomUUID(), title: "方案", type: "文档", html: "<p>原文</p>" };
+  const { page, chips, submit } = await fixture(t, [file]);
+  const composer = page.locator("#question .ProseMirror");
+  await composer.click();
+  const short = "a".repeat(8192);
+  await pasteInto(composer, short);
+  assert.equal(await chips.count(), 0);
+  assert.equal((await composer.textContent()).length, 8192);
+  const instruction = "只比较这两份文件";
+  await composer.fill(instruction);
+  const source = short + "1";
+  await page.route("**/api/attachments?*", route => route.fulfill({
+    status: 503, json: {error: "模拟断网"},
+  }), {times: 1});
+  await pasteInto(composer, source);
+  const retry = page.getByRole("button", {name: "重试上传"});
+  await retry.waitFor();
+  await page.click("#askForm .send");
+  await page.locator("#toast").getByText(/附件上传失败/).waitFor();
+  assert.equal(await composer.textContent(), instruction);
+  await retry.click();
+  const csv = "model,price\n" + "mock,0\n".repeat(1500);
+  const js = "const a = '" + short + "';";
+  await pasteInto(composer, csv);
+  await pasteInto(composer, js);
+  await chips.nth(2).waitFor();
+  assert.deepEqual(await chips.locator("button:first-child span:first-of-type").allTextContents(),
+    ["pasted-1.txt", "pasted-2.csv", "pasted-3.js"]);
+  const [preview] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/text")),
+    page.getByText("pasted-3.js", {exact:true}).click(),
+  ]);
+  assert.match(preview.headers()["content-type"], /^text\/plain/);
+  assert.match(preview.headers()["content-security-policy"], /sandbox/);
+  await page.locator("dialog.textPreview").getByText("关闭").click();
+  const [removed] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/attachments/discard")),
+    page.getByRole("button", {name:"移除附件 pasted-3.js"}).click(),
+  ]);
+  assert.ok(removed.ok());
+  assert.equal((await page.request.get(preview.url())).status(), 404);
+  const result = await submit(file, instruction);
+  assert.deepEqual(result.uploads, [source, csv]);
+  assert.equal(result.refs[1].file, result.refs[1].originalFile);
+  assert.ok(result.refs.every(r => !r.content && !r.preview));
+});
+
+test("同一光标连续粘贴，切换会话后可按原顺序还原，英文窄屏预览保持可操作", { timeout: 30000 }, async t => {
+  const file = { id: randomUUID(), title: "来源", type: "文档", html: "<p>正文</p>" };
+  const page = await savedWorkspace(t, await launchBrowser(t), file);
+  await page.evaluate(() => localStorage.setItem("papersail.language", "en"));
+  await page.reload();
+  const composer = page.locator("#question .ProseMirror");
+  const chips = page.locator("#references .textRef");
+  const first = "a".repeat(8200);
+  const second = "b".repeat(9300);
+  await composer.click();
+  await pasteInto(composer, first);
+  await pasteInto(composer, second);
+  await page.keyboard.insertText("Explain");
+  await chips.nth(1).waitFor();
+  await page.click("#newChat");
+  assert.equal(await chips.count(), 0);
+  assert.equal(await composer.textContent(), "");
+  await page.locator("#chatTabs [role=tab]").first().click();
+  await chips.nth(1).waitFor();
+  await page.setViewportSize({ width: 360, height: 750 });
+  if (await page.locator("#agent").isHidden()) await page.locator("#assistantToggle").click();
+  for (const n of [1, 2]) {
+    await page.getByRole("button", {name:"Preview attachment pasted-" + n + ".txt"}).click();
+    const dialog = page.locator(".textPreview");
+    await dialog.getByRole("button", {name:"Next"}).waitFor();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await dialog.getByRole("button", {name:"Restore as text"}).click();
+  }
+  assert.ok((await composer.textContent()) === first + second + "Explain");
+  assert.equal(await chips.count(), 0);
+});
+
+test("主动还原为正文后，原始 HTML 和末尾输入的请求完整到达模型", { timeout: 30000 }, async t => {
   const html = { id: randomUUID(), title: "资源包.html", type: "交互 HTML", html: "<main>资源包</main>" };
   const { page, submit } = await fixture(t, [html]);
   const source = '<html lang="zh-CN">\n<body>\n' +
@@ -90,11 +227,9 @@ test("Agent 只折叠长提问的显示，原始 HTML 和末尾输入的请求�
   const request = "请把购买资源包的入口改为余额充值。";
   const composer = page.locator("#question .ProseMirror");
   await composer.click();
-  await composer.evaluate((el, text) => {
-    const data = new DataTransfer();
-    data.setData("text/plain", text);
-    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-  }, source);
+  await pasteInto(composer, source);
+  await page.locator("#references .textRef").getByText("pasted-1.html").click();
+  await page.locator(".textPreview").getByText("还原为正文").click();
   await page.keyboard.insertText("<!--原型-->");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.insertText(request);

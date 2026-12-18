@@ -8,6 +8,7 @@ import { onlineWorkspace } from "../workspace/online-files.mjs";
 import { onlineSnapshots } from "../workspace/online-snapshots.mjs";
 import { draftActionKind, pauseKind, pausedRequest, submittedUserEntry } from "./history.mjs";
 import { withExistingSession, WorkspaceAnswer, WorkspaceRun } from "./queue.mjs";
+import { carriedUploads } from "./upload-lifecycle.mjs";
 
 // The same delivery contract applies to a model finish and a manual handoff.
 // New files become editable. Edits to existing files still require review.
@@ -29,6 +30,7 @@ export async function settleDraft(identity, bookmark, stage, draftAction, saved,
   const { requestId, conversationId, admission } = bookmark;
   const take = draftAction === "takeover";
   const out = {
+    ...carriedUploads(saved.earlierRefs),
     draftAction, conversationId, userEntry: submittedUserEntry(identity, requestId),
     answer: take ? "已保留当前草稿，可直接编辑。" : "已放弃本次草稿。",
     tokenUsage: bookmark.tokenUsage, skillsUsed: saved.skills,

@@ -3,6 +3,7 @@ import { profiles } from "./models/providers.mjs";
 import { isSessionRunning } from "./agent/run.mjs";
 import { removeTranscript } from "./agent/queue.mjs";
 import { sessionStore } from "./agent/history.mjs";
+import { discardUpload, releaseSources, trackUpload } from "./agent/upload-lifecycle.mjs";
 import { agentRoute } from "./agent/routes.mjs";
 import {
   installSkill,
@@ -18,7 +19,7 @@ import {
   shareTokens,
   updateFileShares,
 } from "./sharing/files.mjs";
-import { imageAttachment, uploadAttachment } from "./attachments/attachments.mjs";
+import { imageAttachment, textAttachment, uploadAttachment } from "./attachments/attachments.mjs";
 import { publicDocument, imageResource } from "./attachments/document-images.mjs";
 import { serveResource, uploadVideo } from "./attachments/resources.mjs";
 import http from "node:http";
@@ -143,6 +144,7 @@ async function saveWorkspace(input) {
       folder.type = "文件夹";
     }
     replaceWorkspace(previous + 1, w);
+    releaseSources(removed, w.chats);
     pruneDirectoryExpansion(previousFiles, docs);
     updateFileShares(previousFiles, docs, changed);
     acknowledgeDeliveries(docs);
@@ -260,11 +262,21 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": image.mime });
       return res.end(image.bytes);
     }
-    if (p === "/api/attachments" && method === "POST")
-      return send(
-        res,
-        await uploadAttachment(req, url.searchParams.get("name")),
-      );
+    const textRoute = /^\/api\/attachments\/([a-f0-9]{64})\/text$/.exec(p);
+    if (textRoute && method === "GET") {
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      return send(res, textAttachment(textRoute[1]), 200, "text/plain");
+    }
+    if (p === "/api/attachments" && method === "POST") {
+      const item = await uploadAttachment(req, url.searchParams.get("name"), url.searchParams.get("pasted") === "1");
+      trackUpload(url.searchParams.get("chatId"), item);
+      return send(res, item);
+    }
+    if (p === "/api/attachments/discard" && method === "POST") {
+      const { chatId, id } = await body(req);
+      transaction(() => discardUpload(chatId, id, workspace().chats || []));
+      return send(res, { ok: true });
+    }
     if (p === "/api/logout" && method === "POST") {
       db.prepare("DELETE FROM sessions WHERE token=?").run(auth);
       res.setHeader(

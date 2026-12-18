@@ -1,8 +1,11 @@
 import { imageMime } from "./resources.mjs";
+import { isUtf8 } from "node:buffer";
 import { fork } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { db, fault } from "../storage.mjs";
 import { maxAttachmentBytes } from "../../shared/assistant-context.mjs";
+import { decodeDelimited } from "../../shared/delimited.mjs";
+import { TEXT_ATTACHMENT_EXTENSIONS } from "../../shared/pasted-text.mjs";
 import { embeddedImageId, imageDataUrl } from "./image-source.mjs";
 
 db.exec(
@@ -11,13 +14,25 @@ db.exec(
 db.exec(
   "CREATE TABLE IF NOT EXISTS chat_images(id TEXT PRIMARY KEY, title TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, source_id TEXT)",
 );
-if (!db.prepare("PRAGMA table_info(chat_attachments)").all().some(col => col.name === "bytes"))
+const attachmentColumns = db.prepare("PRAGMA table_info(chat_attachments)").all();
+if (!attachmentColumns.some(col => col.name === "bytes"))
   db.exec("ALTER TABLE chat_attachments ADD COLUMN bytes BLOB");
+if (!attachmentColumns.some(col => col.name === "characters"))
+  db.exec("ALTER TABLE chat_attachments ADD COLUMN characters INTEGER");
 if (!db.prepare("PRAGMA table_info(chat_images)").all().some(col => col.name === "source_id"))
   db.exec("ALTER TABLE chat_images ADD COLUMN source_id TEXT");
 
 export function attachmentBytes(id) {
   return db.prepare("SELECT bytes FROM chat_attachments WHERE id=?").get(id)?.bytes;
+}
+export function textAttachment(id) {
+  const item = attachment(id);
+  const delimited = /\.(csv|tsv)$/i.test(item.title);
+  if (!item.hasOriginal || (item.characters == null && !delimited))
+    fault("找不到此文本附件，请重新上传", 404);
+  const bytes = attachmentBytes(id);
+  // Ordinary table uploads may be UTF-16 or GB18030. Pasted text is already UTF-8.
+  return item.characters == null ? decodeDelimited(bytes) : bytes;
 }
 export function imageAttachment(id, metadataOnly = false) {
   if (typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id))
@@ -44,7 +59,7 @@ export function referenceImage(id, metadataOnly) {
 export function attachment(id) {
   if (typeof id !== "string") fault("附件引用无效");
   const item = db
-    .prepare("SELECT title,content,bytes IS NOT NULL AS hasOriginal FROM chat_attachments WHERE id=?")
+    .prepare("SELECT title,content,characters,bytes IS NOT NULL AS hasOriginal FROM chat_attachments WHERE id=?")
     .get(id);
   if (!item) fault("找不到此附件，请重新上传", 404);
   return item;
@@ -77,16 +92,18 @@ export async function extract(ext, bytes, table) {
     child.kill();
   }
 }
-export async function uploadAttachment(req, title) {
+export async function uploadAttachment(req, title, pasted = false) {
   const image =
     req.headers["content-type"]?.startsWith("image/") ||
     /\.(png|jpe?g|webp|gif)$/i.test(title);
+  const ext = title?.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
+  const source = TEXT_ATTACHMENT_EXTENSIONS.includes(ext) || (pasted && (ext === "csv" || ext === "tsv"));
   if (
     !title ||
     title.length > 255 ||
-    (!image && !/\.(pdf|docx?|xlsx?|csv|tsv)$/i.test(title))
+    (!image && !source && !/\.(pdf|docx?|xlsx?|csv|tsv)$/i.test(title))
   )
-    fault("支持 PNG、JPEG、WebP、GIF 图片及 PDF、Word、Excel、CSV、TSV 文件", 415);
+    fault("支持图片、PDF、Word、Excel、CSV、TSV 和纯文本或源码文件", 415);
   if (Number(req.headers["content-length"]) > maxAttachmentBytes) fault("每个附件最多 50 MB", 413);
   const parts = [];
   let size = 0;
@@ -97,6 +114,16 @@ export async function uploadAttachment(req, title) {
   }
   if (!size) fault("文件为空");
   const bytes = Buffer.concat(parts);
+  if (source && !image) {
+    if (!isUtf8(bytes) || bytes.includes(0))
+      fault("文本附件需要使用 UTF-8 编码，且不能包含空字符", 422);
+    // Each paste has its own lifetime. Forks share this ID, independent drafts do not.
+    const id = randomBytes(32).toString("hex");
+    const characters = bytes.toString("utf8").length;
+    db.prepare("INSERT INTO chat_attachments(id,title,content,bytes,characters) VALUES(?,?,'',?,?)")
+      .run(id, title, bytes, characters);
+    return { kind: "upload", id, title, characters };
+  }
   const id = createHash("sha256")
     .update(title)
     .update("\0")
@@ -111,7 +138,7 @@ export async function uploadAttachment(req, title) {
     return { kind: "image", id, title };
   }
   if (!db.prepare("SELECT 1 FROM chat_attachments WHERE id=?").get(id)) {
-    const text = await extract(title.split(".").at(-1).toLowerCase(), bytes);
+    const text = await extract(ext, bytes);
     db.prepare("INSERT OR IGNORE INTO chat_attachments(id,title,content,bytes) VALUES(?,?,?,?)").run(id, title, text, bytes);
   } else {
     db.prepare("UPDATE chat_attachments SET bytes=? WHERE id=? AND bytes IS NULL").run(bytes, id);

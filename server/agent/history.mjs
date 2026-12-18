@@ -59,15 +59,14 @@ export function userInput(text) {
   if (match[1]) {
     try {
       const list = JSON.parse(match[1]);
-      refsUsed = list.flatMap(({ kind, id, title, sheet, sheet_name, ranges, content_version, file, historyOnly }) => {
+      refsUsed = list.flatMap(({ kind, id, title, sheet, sheet_name, ranges, content_version, file, historyOnly, characters }) => {
+        if (historyOnly) return [];
         if (kind === "sheet_range")
           return [{ kind, id, title, sheet, sheetName: sheet_name, ranges, version: content_version }];
-        const match = /^upload-([a-f0-9]{64})\.(png|jpeg|webp|gif)$/i.exec(
-          file,
-        );
-        return match && !historyOnly
-          ? [{ kind: "image", id: match[1], title }]
-          : [];
+        const match = /^upload-([a-f0-9]{64})\.([a-z0-9]+)$/i.exec(file);
+        if (!match) return [];
+        const image = /^(png|jpeg|webp|gif)$/i.test(match[2]);
+        return [{ kind: image ? "image" : "upload", id: match[1], title, ...(characters != null && { characters }) }];
       });
     } catch {}
   }
@@ -269,6 +268,7 @@ export function agentHistory(docId, sessionId, tool) {
       }
       if (data.editIndex !== undefined) turn.editIndex = data.editIndex;
       if (data.refs) turn.refsUsed = data.refs;
+      if (data.carriedUploads) turn.carriedUploads = data.carriedUploads;
       if (data.status === "paused" && data.tokenUsage) pausedUsage.set(turn, data.tokenUsage);
       if (data.fileId) turn.fileId = data.fileId;
     }

@@ -2,6 +2,7 @@ import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { selectionScope } from "./selection.mjs";
 import { workbookReferences } from "./workbook-references.mjs";
 import { prepareReferences } from "./context.mjs";
+import { retainSources, carriedUploads } from "./upload-lifecycle.mjs";
 import { onlineImages } from "../workspace/online-images.mjs";
 import { onlineSnapshots } from "../workspace/online-snapshots.mjs";
 import { forkDrafts } from "../workspace/fork-snapshots.mjs";
@@ -80,6 +81,7 @@ export async function runAgent(
   const storeDoc = session.storeDoc ?? session.sourceId, storeChat = session.storeChat ?? session.id;
   const identity = transcriptPath(storeDoc, storeChat);
   if (active.has(identity)) fault("这篇文档的助手正在运行", 409, "agent_busy");
+  retainSources(session.id, req.refs);
   const requestId = validId(req.requestId) ? req.requestId : randomUUID();
   const attemptId = validId(req.attemptId) ? req.attemptId : requestId;
   const pause = new AbortController();
@@ -185,6 +187,7 @@ export async function runAgent(
       if (catalog.skills.has(name)) skillSet.active.add(name);
     const earlierRefs = saved?.earlierRefs || [];
     if (saved && !continuing) earlierRefs.push(...saved.refs);
+    const inheritedUploads = carriedUploads(earlierRefs);
     const priorTurn = continuing && agentHistory(storeDoc, storeChat).turns.findLast(turn => turn.requestId === requestId);
     meter = requestTokenMeter(progress, priorTurn?.tokenUsage);
     const { models, deepseek } = runtimeModels(p, session.contextWindow, meter);
@@ -221,7 +224,7 @@ export async function runAgent(
         ...(session?.messages || [])
           .slice(0, req.editIndex ?? session?.messages?.length)
           .flatMap((m) =>
-            (m.refsUsed || [])
+            [...(m.refsUsed || []), ...(m.carriedUploads || [])]
               .filter((r) => r.kind === "upload" || r.kind === "image")
               .map((r) => ({ ...r, historyOnly: true })),
           ),
@@ -410,6 +413,7 @@ export async function runAgent(
       maxTurns: loopPolicy.maxTurns,
       instructions: agentInstructions({
         canvas,
+        references,
         skills: skillSet.instructions,
         doc,
         scoped: !!scope, scopedImport,
@@ -592,7 +596,7 @@ export async function runAgent(
         (await tx.doc(WorkspaceRun)).current = null;
         await tx.appendEntry(root.id, {
           kind: pauseKind, data: {
-            status: "paused", requestId, attemptId, fileId: ownerId, stage: associated.stage,
+            status: "paused", requestId, attemptId, fileId: ownerId, stage: associated.stage, ...inheritedUploads,
             ...(drafts.length && { drafts }),
             tokenUsage: meter.snapshot() ?? null,
             snapshot: associated.snapshot, admission: associated.admission,
@@ -764,6 +768,7 @@ export async function runAgent(
         : "已生成正文修改，可预览后采用。");
     const out = {
       answer,
+      ...inheritedUploads,
       userEntry: submittedUserEntry(identity, requestId),
       ...workspaceDelivery(workspace, doc, html, currentHtml, drawing.patch),
       conversationId: root.id,

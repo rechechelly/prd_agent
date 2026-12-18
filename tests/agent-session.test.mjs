@@ -268,3 +268,94 @@ test("forked canvas references and restored secondary files agree across a pause
   assert.match(toolResults[1],/Draft box/);
   assert.equal(resumed.workspaceChanges,undefined);
 });
+
+async function pasteSource() {
+  const { Readable } = await import("node:stream");
+  const { uploadAttachment } = await import("../server/attachments/attachments.mjs");
+  const source = Buffer.from("<html>\r\n" + "<p>private payload</p>\n".repeat(18000) + "end-of-source</html>");
+  const request = Readable.from([source]);
+  request.headers = { "content-length": String(source.length) };
+  return uploadAttachment(request, "pasted-1.html");
+}
+
+test("pasted HTML survives pause, follow-up, fork and deletion of the source session", {timeout:15000}, async t => {
+  const { releaseSources } = await import("../server/agent/upload-lifecycle.mjs");
+  const { attachment } = await import("../server/attachments/attachments.mjs");
+  const { userInput } = await import("../server/agent/history.mjs");
+  const doc = { id: randomUUID(), type: "交互 HTML", title: "Target", html: "<p>target</p>" };
+  const session = { id: randomUUID(), sourceId: doc.id, messages: [] };
+  const ref = await pasteSource(), filename = "upload-" + ref.id + ".html";
+  const controller = new AbortController();
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { messages } = JSON.parse(body);
+    requests.push(messages);
+    if (requests.length === 2) return controller.abort();
+    if (messages.at(-1).role === "tool") return respond(res);
+    respond(res, [["read", { path: filename, offset: 18002, limit: 1 }]]);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const provider = { name:"test", model:"test", secret:"local", base:"http://127.0.0.1:" + server.address().port + "/v1" };
+  const req = { mode:"chat", doc:doc.id, question:"Inspect", refs:[ref], requestId:randomUUID() };
+  const data = { session, doc, docs:[doc] };
+  const paused = await runAgent(data,req,provider,{signal:AbortSignal.any([controller.signal,t.signal])});
+  assert.equal(paused.status, "paused");
+  assert.deepEqual(userInput(promptText(requests[0])).refsUsed, [ref]);
+  const follow = {...req, requestId:randomUUID(), resumeFrom:req.requestId, question:"Inspect again", refs:[]};
+  const answer = await runAgent(data,follow,provider,{signal:t.signal});
+  assert.deepEqual(answer.carriedUploads, [ref]);
+  session.conversationId = answer.conversationId;
+  session.messages.push({ q:follow.question, requestId:follow.requestId, refsUsed:[], ...answer });
+  const fork = await forkSession(session,0,"user");
+  assert.deepEqual(fork.messages[0].carriedUploads, [ref]);
+  releaseSources([session], [fork]);
+  await removeTranscript(sessionStore(session));
+  const inspect = { ...req, requestId:randomUUID(), refs:[] };
+  await runAgent({...data,session:fork},inspect,provider,{signal:t.signal});
+  assert.equal(requests.length,6);
+  for (let i = 0; i < requests.length; i += 2) {
+    const text = promptText(requests[i]);
+    assert.doesNotMatch(text, /private payload/);
+    const refs = JSON.parse(/^References: (.*)$/m.exec(text)[1]);
+    assert.deepEqual(refs.map(r => [r.file, !!r.historyOnly]), [[filename,i > 0]]);
+    assert.match(requests[i + 1].at(-1).content, /end-of-source/);
+  }
+  releaseSources([fork], []);
+  await removeTranscript(sessionStore(fork));
+  assert.throws(() => attachment(ref.id), {status:404});
+});
+
+test("source cleanup keeps queued, failed and unsent copies until their owning session is removed", async () => {
+  const { agentRoute } = await import("../server/agent/routes.mjs");
+  const { discardUpload, releaseSources, trackUpload } = await import("../server/agent/upload-lifecycle.mjs");
+  const { attachment } = await import("../server/attachments/attachments.mjs");
+  const ref = await pasteSource(), draft = await pasteSource(), failed = await pasteSource();
+  assert.notEqual(ref.id, draft.id);
+  const doc = { id: randomUUID(), type:"文档", title:"Target", html:"" };
+  const session = { id:randomUUID(), sourceId:doc.id, messages:[] };
+  const other = { id:randomUUID(), sourceId:doc.id, messages:[], failedAttempts:[{refsUsed:[failed]}] };
+  const removed = { id:randomUUID(), sourceId:doc.id, messages:[{refsUsed:[ref,failed]}] };
+  const editing = {id:randomUUID(), sourceId:doc.id, messages:[]};
+  const cancelled = await pasteSource();
+  trackUpload(session.id, ref);
+  trackUpload(editing.id, draft);
+  trackUpload(editing.id, cancelled);
+  discardUpload(session.id, draft.id, []);
+  discardUpload(editing.id, cancelled.id, []);
+  assert.throws(() => attachment(cancelled.id), {status:404});
+  await agentRoute(new URL("http://localhost/api/agent/queue"), {method:"POST"}, {}, [doc], [session],
+    { action:"add", requestId:randomUUID(), doc:doc.id, chatId:session.id, question:"Queued", refs:[ref] });
+  discardUpload(session.id, ref.id, []);
+  releaseSources([removed], [session,other]);
+  assert.equal(attachment(ref.id).characters, ref.characters);
+  assert.equal(attachment(failed.id).characters, failed.characters);
+  releaseSources([session,other], []);
+  await removeTranscript(sessionStore(session));
+  for (const {id} of [ref,failed]) assert.throws(() => attachment(id), {status:404});
+  assert.equal(attachment(draft.id).characters, draft.characters);
+  releaseSources([editing], []);
+  assert.throws(() => attachment(draft.id), {status:404});
+});

@@ -9,6 +9,10 @@ export const QUESTION_PAGE_SIZE = 8192;
 // between pages back one code unit if it falls inside a surrogate pair.
 export function renderQuestion(editor, body, text) {
   if (text.length <= QUESTION_PAGE_SIZE) return renderChatMarkdown(editor, body, text);
+  renderTextPages(body, text);
+}
+
+export function renderTextPages(body, text, expanded = false) {
   const boundary = i => /[\uDC00-\uDFFF]/.test(text[i]) ? i - 1 : i;
   const preview = text.slice(0, boundary(180)).replace(/\s+/g, " ") + "\n…\n" +
     text.slice(boundary(text.length - 120)).replace(/\s+/g, " ");
@@ -24,8 +28,9 @@ export function renderQuestion(editor, body, text) {
     return b;
   }
   let page = 0;
-  const total = Math.ceil(text.length / QUESTION_PAGE_SIZE);
+  const total = Math.max(1, Math.ceil(text.length / QUESTION_PAGE_SIZE));
   const toggle = button(ui("展开提问"), () => show(page ? 0 : 1));
+  toggle.hidden = expanded;
   const prev = button(ui("上一页"), () => show(page - 1));
   const counter = document.createElement("span");
   controls.append(counter);
@@ -44,12 +49,12 @@ export function renderQuestion(editor, body, text) {
     content.scrollTop = 0;
     toggle.textContent = page ? ui("收起提问") : ui("展开提问");
     toggle.setAttribute("aria-expanded", String(!!page));
-    prev.hidden = next.hidden = counter.hidden = !page;
+    prev.hidden = next.hidden = counter.hidden = !page || total === 1;
     prev.disabled = page === 1;
     next.disabled = page === total;
     counter.textContent = page ? page + " / " + total : "";
   }
-  show(0);
+  show(expanded ? 1 : 0);
   body.append(content, controls);
 }
 

@@ -10,6 +10,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Marked, Tokenizer } from "marked";
 import { $ } from "../shared";
 import { QUESTION_PAGE_SIZE } from "./markdown";
+import { splitPastedText } from "../../shared/pasted-text.mjs";
 
 function literal(token) {
   return token && { type: "text", raw: token.raw, text: token.raw.replaceAll("&", "&amp;") };
@@ -43,7 +44,7 @@ class ComposerTokenizer extends Tokenizer {
   }
 }
 
-export function installComposer(ask) {
+export function installComposer(ask, { attachPaste, getRefs }) {
   const form = $("askForm"), input = $("question"), grip = $("composerGrip");
   const storageKey = "xuye.composerHeight";
   let height = Number(localStorage.getItem(storageKey)) || 70;
@@ -81,6 +82,18 @@ export function installComposer(ask) {
   const editor = new Editor({
     element: input,
     enablePasteRules: false,
+    onTransaction({ transaction }) {
+      if (!transaction.docChanged) return;
+      // Several pastes can share a caret. Restoring one should leave later
+      // attachments after it, regardless of the order in which they are restored.
+      const restored = transaction.getMeta("restoredPaste");
+      let side = -1;
+      for (const { paste } of getRefs()) {
+        if (!paste) continue;
+        if (paste === restored) side = 1;
+        else paste.at = transaction.mapping.map(paste.at, side);
+      }
+    },
     extensions: [
       StarterKit.configure({ link: { openOnClick: false, autolink: false, linkOnPaste: false }, paragraph: false, trailingNode: false }),
       // Keep pasted newlines in the text node when the next keystroke reparses
@@ -119,7 +132,15 @@ export function installComposer(ask) {
           if (!text) return true;
           const { state } = view;
           const tr = state.tr;
-          if (text.length > QUESTION_PAGE_SIZE || state.selection.$from.parent.type.spec.code) {
+          const paste = attachPaste && splitPastedText(text);
+          let pastePosition;
+          if (paste) {
+            const before = paste.before.replace(/\r\n?/g, "\n");
+            pastePosition = state.selection.from + before.length;
+            const instruction = before + paste.after.replace(/\r\n?/g, "\n");
+            if (instruction) tr.insertText(instruction);
+            else if (!state.selection.empty) tr.deleteSelection();
+          } else if (text.length > QUESTION_PAGE_SIZE || state.selection.$from.parent.type.spec.code) {
             tr.insertText(text.replace(/\r\n?/g, "\n"));
           } else {
             const parsed = state.schema.nodeFromJSON(editor.markdown.parse(text));
@@ -127,6 +148,7 @@ export function installComposer(ask) {
             tr.replaceSelection(new Slice(inline ? parsed.firstChild.content : parsed.content, 0, 0));
           }
           view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
+          if (paste) attachPaste(paste, pastePosition);
           return true;
         },
       },
@@ -179,13 +201,25 @@ export function installComposer(ask) {
   form.onsubmit = event => {
     event.preventDefault();
     const text = getText();
-    if (text.trim()) ask(text);
+    if (text.trim() || getRefs().length) ask(text);
   };
   return {
     getText,
     setText,
+    restorePaste(paste, source) {
+      const { at, opening = "", closing = "" } = paste;
+      const { state, view } = editor;
+      const from = Math.min(at, state.doc.content.size);
+      const text = (opening + source + closing).replace(/\r\n?/g, "\n");
+      view.dispatch(state.tr.insertText(text, from, from).setMeta("restoredPaste", paste).scrollIntoView());
+      view.focus();
+    },
     getDraft,
     setDraft(state) { if (state) editor.view.updateState(state); else setText(""); },
+    forget(session) {
+      drafts.delete(session);
+      try { sessionStorage.removeItem("xuye.chatDraft." + session.id); } catch { /* Private browsing. */ }
+    },
     remember(session, draft, refs) {
       drafts.set(session, { draft, refs });
       try {

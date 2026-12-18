@@ -40,6 +40,7 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
     const t = turns.findLast(t => (m.requestId && t.requestId === m.requestId) || (m.answerEntry && t.lastAssistant === m.answerEntry));
     m.userEntry ??= t?.entry;
     m.answerEntry ??= t?.answerEntry;
+    if (t?.carriedUploads) m.carriedUploads = t.carriedUploads;
     // The branch gets its own draft. Review actions still belong to the original reply.
     delete m.proposed; delete m.canvasPatch; delete m.canvasBase; delete m.base;
     delete m.resolved;
@@ -48,8 +49,8 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
   }
   const cutoff = role === "user" ? last.userEntry : last.answerEntry;
   if (role === "user") {
-    const { q, fileId, refsUsed, createdAt, requestId, userEntry } = last;
-    branch.messages[index] = { q, fileId, refsUsed, createdAt, requestId, userEntry, userOnly: true };
+    const { q, fileId, refsUsed, carriedUploads, createdAt, requestId, userEntry } = last;
+    branch.messages[index] = { q, fileId, refsUsed, carriedUploads, createdAt, requestId, userEntry, userOnly: true };
   }
   if (!cutoff) {
     if (existsSync(path) && source.conversationId) fault("无法定位这条消息的 Pi 记录", 409);
