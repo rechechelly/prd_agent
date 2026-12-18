@@ -1,5 +1,6 @@
 import { ui } from "../i18n.js";
 import { api, flush } from "../service";
+import { questionLabel } from "../../shared/chat-sessions.mjs";
 
 const states = new WeakMap();
 export function queueState(session) {
@@ -47,14 +48,14 @@ export function renderQueue(session, pending, hold, prioritize, recall) {
   for (const item of items) {
     const row = document.createElement("li");
     const text = document.createElement("span");
-    text.textContent = text.title = item.question;
+    text.textContent = text.title = questionLabel(item.question);
     const controls = document.createElement("div");
     controls.append(text);
     for (const [label, action] of [[ui("立即发送"), prioritize], [ui("撤回"), recall]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;
-      button.ariaLabel = label + "：" + item.question;
+      button.ariaLabel = label + "：" + text.title;
       button.disabled = !!state.changing || (action === prioritize && !!hold);
       button.onclick = () => action(item);
       controls.append(button);

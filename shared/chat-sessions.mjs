@@ -12,5 +12,11 @@ export function relatedFiles(session) {
   }
   return [...ids];
 }
-export const sessionName = (s, fallback = "新会话") => s.name || s.messages?.[0]?.q || s.pausedQuestion || s.failedAttempts?.[0]?.q || fallback;
+// Bound the work before normalizing whitespace, even for pasted source files.
+export function questionLabel(text) {
+  const prefix = text.length > 100 ? text.slice(0, 99).replace(/[\uD800-\uDBFF]$/, "") + "…" : text;
+  return prefix.replace(/\s+/g, " ").trim();
+}
+export const sessionName = (s, fallback = "新会话") =>
+  questionLabel(s.name || s.messages?.[0]?.q || s.pausedQuestion || s.failedAttempts?.[0]?.q || fallback) || fallback;
 export const targetsFile = (message, session, file) => (message.fileId || session.sourceId) === file.id;

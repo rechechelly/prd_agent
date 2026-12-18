@@ -51,7 +51,8 @@ export function editableTab(button, session, rename) {
     input.className = "sessionNameInput";
     input.ariaLabel = ui("会话名称");
     input.maxLength = 100;
-    input.value = sessionName(session);
+    const initial = sessionName(session);
+    input.value = initial;
     button.replaceWith(input);
     input.focus();
     input.select();
@@ -60,7 +61,7 @@ export function editableTab(button, session, rename) {
       if (finished) return;
       finished = true;
       input.replaceWith(button);
-      if (commit && input.value.trim()) rename(input.value.trim());
+      if (commit && input.value.trim() && input.value !== initial) rename(input.value.trim());
     };
     input.onblur = () => finish(true);
     input.onkeydown = e => {
@@ -98,6 +99,6 @@ export function historyPopover(entries, select, remove, busy) {
   }
   const rect = anchor.getBoundingClientRect();
   pop.style.top = rect.bottom + 4 + "px";
-  pop.style.right = Math.max(8, innerWidth - rect.right) + "px";
   pop.showPopover();
+  pop.style.right = Math.max(8, Math.min(innerWidth - rect.right, innerWidth - pop.offsetWidth - 8)) + "px";
 }

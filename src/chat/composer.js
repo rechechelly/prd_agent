@@ -1,6 +1,7 @@
 import { ui } from "../i18n.js";
 import { Editor } from "@tiptap/core";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { Paragraph } from "@tiptap/extension-paragraph";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import { Slice } from "@tiptap/pm/model";
@@ -8,9 +9,18 @@ import { EditorState, Selection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { Marked, Tokenizer } from "marked";
 import { $ } from "../shared";
+import { QUESTION_PAGE_SIZE } from "./markdown";
 
 function literal(token) {
   return token && { type: "text", raw: token.raw, text: token.raw.replaceAll("&", "&amp;") };
+}
+
+// A follow-up typed after Shift+Enter can put the request in another paragraph.
+// Serializing the whole paste as Markdown would escape the original source.
+function longPlainText(fragment) {
+  if (fragment.size <= QUESTION_PAGE_SIZE || !fragment.content.every(p =>
+    p.type.name === "paragraph" && p.children.every(n => n.isText && !n.marks.length))) return;
+  return fragment.textBetween(0, fragment.size, "\n\n");
 }
 
 // Agent prompts often contain HTML source. Keep raw tags and image references as
@@ -72,7 +82,10 @@ export function installComposer(ask) {
     element: input,
     enablePasteRules: false,
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: false, linkOnPaste: false }, trailingNode: false }),
+      StarterKit.configure({ link: { openOnClick: false, autolink: false, linkOnPaste: false }, paragraph: false, trailingNode: false }),
+      // Keep pasted newlines in the text node when the next keystroke reparses
+      // the DOM. Otherwise each line becomes a hard break and HTML is escaped.
+      Paragraph.extend({ whitespace: "pre" }),
       TaskList, TaskItem.configure({ nested: true }), TableKit, Markdown.configure({ marked: parser }),
     ],
     editorProps: {
@@ -106,7 +119,7 @@ export function installComposer(ask) {
           if (!text) return true;
           const { state } = view;
           const tr = state.tr;
-          if (state.selection.$from.parent.type.spec.code) {
+          if (text.length > QUESTION_PAGE_SIZE || state.selection.$from.parent.type.spec.code) {
             tr.insertText(text.replace(/\r\n?/g, "\n"));
           } else {
             const parsed = state.schema.nodeFromJSON(editor.markdown.parse(text));
@@ -118,7 +131,7 @@ export function installComposer(ask) {
         },
       },
       clipboardTextSerializer(slice) {
-        return editor.markdown.serialize({ type: "doc", content: slice.content.toJSON() || [] });
+        return longPlainText(slice.content) ?? editor.markdown.serialize({ type: "doc", content: slice.content.toJSON() || [] });
       },
       handleKeyDown(view, e) {
         if (e.key !== "Enter" || e === split) return false;
@@ -134,16 +147,21 @@ export function installComposer(ask) {
     if (doc.childCount === 1 && first.type.name === "paragraph" &&
         first.childCount === 1 && first.firstChild.isText && !first.firstChild.marks.length)
       return first.textContent;
-    return editor.getMarkdown();
+    return longPlainText(doc.content) ?? editor.getMarkdown();
   }
   function stateFor(doc) {
     const { schema, plugins } = editor.state;
     return EditorState.create({ schema, doc, selection: Selection.atEnd(doc), plugins });
   }
-  function setText(text) {
+  function draftDocument(text) {
     const { schema } = editor.state;
-    const doc = text ? schema.nodeFromJSON(editor.markdown.parse(text)) : schema.topNodeType.createAndFill();
-    editor.view.updateState(stateFor(doc));
+    if (!text) return schema.topNodeType.createAndFill();
+    if (text.length > QUESTION_PAGE_SIZE)
+      return schema.node("doc", null, schema.node("paragraph", null, schema.text(text)));
+    return schema.nodeFromJSON(editor.markdown.parse(text));
+  }
+  function setText(text) {
+    editor.view.updateState(stateFor(draftDocument(text)));
   }
   function getDraft() {
     const view = editor.view, state = view.state;
@@ -187,7 +205,7 @@ export function installComposer(ask) {
       } catch { /* Ignore unreadable browser data. */ }
     },
     appendDraft(draft, text) {
-      const addition = editor.schema.nodeFromJSON(editor.markdown.parse(text));
+      const addition = draftDocument(text);
       if (!draft || draft.doc.eq(editor.schema.topNodeType.createAndFill())) return stateFor(addition);
       const tr = draft.tr.insert(draft.doc.content.size, addition.content);
       return draft.apply(tr.setSelection(Selection.atEnd(tr.doc)));

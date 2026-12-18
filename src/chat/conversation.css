@@ -94,6 +94,17 @@
 #composerGrip::after { content: ""; width: 34px; height: 3px; background: #d6d3df; border-radius: 4px; }
 #composerGrip:is(:hover, :focus-visible)::after { background: var(--purple); }
 .userTurn .questionBody { white-space: normal; padding: 0; margin: 0; color: inherit; }
+.questionExcerpt {
+  white-space: pre-wrap;
+  max-height: 32vh;
+  overflow: auto;
+}
+.questionControls {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
+  margin-top: 6px; color: var(--muted); font-size: 12px;
+}
+.questionControls button { padding: 4px 6px; color: var(--purple); }
+.questionControls button:disabled { cursor: default; }
 .userTurn .turnTokenUsage { font-size: 10px; font-variant-numeric: tabular-nums; }
 .userTurn .turnTokenUsage[hidden] { display: none; }
 .questionBody > :first-child { margin-top: 0; }

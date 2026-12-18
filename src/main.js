@@ -16,12 +16,12 @@ import { emptyHtml, sourceEdits } from "./workspace/html-source";
 import { installSheetImport, spreadsheetPage } from "./workspace/spreadsheet/page";
 import { createDocumentEditor } from "./editor/document-editor";
 import { sceneVersion } from "../shared/canvas-model.mjs";
-import { relatedFiles, targetsFile } from "../shared/chat-sessions.mjs";
+import { questionLabel, relatedFiles, targetsFile } from "../shared/chat-sessions.mjs";
 import { editableTab, historyPopover, installContextWindow } from "./chat/session-controls";
 import { configureNavigation, addressKey, visitFile, loadFile } from "./workspace/navigation";
 import { chats, sessions, newSession, latestSession, chooseSession, selectedSession, sessionName } from "./chat/chat-sessions";
 import { installComposer } from "./chat/composer";
-import { renderChatMarkdown } from "./chat/markdown";
+import { QUESTION_PAGE_SIZE, renderChatMarkdown, renderQuestion } from "./chat/markdown";
 import { installReferenceInput } from "./chat/reference-input";
 import { contentDigest, documentRange, rangeReference } from "./editor/selection-reference";
 import { installWorkspaceSettings } from "./workspace/settings";
@@ -905,7 +905,9 @@ function mountQuestionEditor(box, session, message) {
 function openChatHistory() {
   const file = doc;
   historyPopover(sessions(file), s => selectChat(file, s), s => {
-    chats.splice(chats.indexOf(s), 1);
+    const index = chats.indexOf(s);
+    if (index < 0 || sending.has(s)) return;
+    chats.splice(index, 1);
     latestSession(file);
     switchComposer(selectedSession(file));
     changed();
@@ -1135,7 +1137,7 @@ function chat(focusIndex) {
     question.className = "userTurn";
     const body = document.createElement("div");
     body.className = "agentReply questionBody";
-    renderChatMarkdown(editor, body, m.q || "");
+    renderQuestion(editor, body, m.q || "");
     question.append(body);
     block.append(question);
     if (online && (session.messages.includes(m) || findTurn(turns, m)?.entry)) question.append(branchButton(file, session, m, "user"));
@@ -1703,7 +1705,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       : ui("围绕「") +
         doc.title +
         ui("」补充「") +
-        q +
+        (q.length > QUESTION_PAGE_SIZE ? questionLabel(q) : q) +
         ui("」时，请记录触发条件、用户操作、页面反馈和待确认事项。");
     msg.draft = true;
   }

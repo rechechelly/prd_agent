@@ -13,6 +13,7 @@ async function fixture(t, docs) {
   let directory;
   const provider = createServer(async (req, res) => {
     let body = "";
+    req.setEncoding("utf8");
     for await (const chunk of req) body += chunk;
     const { messages } = JSON.parse(body);
     const { content } = messages.findLast(message => message.role === "user");
@@ -56,8 +57,11 @@ async function fixture(t, docs) {
     await chips.filter({ hasText: file.title }).waitFor();
   }
   async function send(file, question) {
-    const previous = prompts.length;
     await page.locator("#question .ProseMirror").fill(question);
+    return submit(file, question);
+  }
+  async function submit(file, question) {
+    const previous = prompts.length;
     const [response] = await Promise.all([page.waitForResponse(r =>
       r.url().endsWith("/api/agent") && r.request().postDataJSON()?.mode === "chat"),
       page.locator("#askForm .send").click()]);
@@ -74,8 +78,33 @@ async function fixture(t, docs) {
     assert.ok(active, "current file and references must resolve in the same task");
     return { sent: input.refs, refs, images };
   }
-  return { page, chips, quote, send };
+  return { page, chips, quote, send, submit };
 }
+
+test("Agent 只折叠长提问的显示，原始 HTML 和末尾输入的请求完整到达模型", { timeout: 30000 }, async t => {
+  const html = { id: randomUUID(), title: "资源包.html", type: "交互 HTML", html: "<main>资源包</main>" };
+  const { page, submit } = await fixture(t, [html]);
+  const source = '<html lang="zh-CN">\n<body>\n' +
+    '<section class="card"><a href="?plan=one&amp;lang=zh">购买资源包</a></section>\n'.repeat(1800) +
+    '</body>\n</html>';
+  const request = "请把购买资源包的入口改为余额充值。";
+  const composer = page.locator("#question .ProseMirror");
+  await composer.click();
+  await composer.evaluate((el, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, source);
+  await page.keyboard.insertText("<!--原型-->");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.insertText(request);
+  await submit(html, source + "<!--原型-->\n\n" + request);
+  const body = page.locator("#conversation .userTurn .questionBody");
+  const preview = await body.textContent();
+  assert.ok(preview.includes('<html lang="zh-CN">'));
+  assert.ok(preview.length < source.length / 2);
+  assert.equal(await body.locator("section, a").count(), 0);
+});
 
 test("多文件引用与选区通过 Agent 队列到达模型", { timeout: 60000 }, async t => {
   const doc = { id: randomUUID(), title: "订阅需求", type: "文档",
