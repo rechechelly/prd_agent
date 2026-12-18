@@ -50,6 +50,7 @@ import { $, esc, icon, decorate, dialog, toast } from "./shared";
 import DOMPurify from "dompurify";
 import { installLayout } from "./workspace/layout";
 import { directoryView } from "./workspace/directory-view";
+import { installDirectorySearch } from "./workspace/directory-search";
 import { installImageViewer } from "./workspace/image-viewer";
 import {
   api,
@@ -83,6 +84,7 @@ initLanguage(async () => {
   }
 });
 const folders = [], docs = [];
+const updateFileSearch = installDirectorySearch(openDoc);
 const compactLayout = matchMedia("(max-width: 820px)");
 let viewImage;
 const date = new Intl.DateTimeFormat(locale, {
@@ -442,6 +444,7 @@ function renderFolderContents(index) {
 function tree() {
   const index = directory();
   renderFolderContents(index);
+  updateFileSearch(index, doc);
   renderDirectory({
     index,
     view: treeView,

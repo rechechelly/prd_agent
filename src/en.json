@@ -1,6 +1,10 @@
 {
   "PaperSail · 产品需求工作台": "PaperSail · Product workspace",
   "文件目录": "Files",
+  "搜索文件名": "Search files",
+  "匹配的文件数": "Matching files",
+  "清空搜索": "Clear search",
+  "未找到匹配的文件": "No matching files",
   "新建根目录文件": "New file at root",
   "工作区设置": "Workspace settings",
   "进入登录版工作台 ↗": "Open online ↗",

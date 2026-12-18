@@ -12,7 +12,7 @@
       <aside id="sidebar" aria-label="文件目录">
         <div class="treelabel">
           <button type="button" id="menu" aria-label="收起文件目录"
-            aria-controls="tree agentDraftList newDoc directorySettings" aria-expanded="true"
+            aria-controls="directorySearch directoryResults tree agentDraftList newDoc directorySettings" aria-expanded="true"
             title="收起文件目录">☰</button>
           <span class="brand"><svg viewBox="0 0 32 32" width="25" height="25" aria-hidden="true"><path fill="#5943c0" d="M15 2v19H3z"/><path fill="#a697ff" d="M18 8l10 13H18z"/><path fill="#4833a0" d="M1 23h30l-7 7H8z"/></svg>PaperSail</span>
           <button
@@ -23,6 +23,16 @@
             <i data-ico="plus"></i>
           </button>
         </div>
+        <div id="directorySearch" role="search">
+          <i data-ico="search"></i>
+          <input id="fileNameSearch" type="search" placeholder="搜索文件名" aria-label="搜索文件名"
+            aria-controls="directoryResults" autocomplete="off" spellcheck="false" />
+          <output id="fileMatchCount" for="fileNameSearch" aria-label="匹配的文件数"></output>
+          <button id="clearFileSearch" type="button" aria-label="清空搜索" title="清空搜索" hidden>
+            <i data-ico="close"></i>
+          </button>
+        </div>
+        <div id="directoryResults" hidden></div>
         <div id="agentDraftList" hidden></div>
         <div id="tree"></div>
         <div class="sidefoot" id="directorySettings">
