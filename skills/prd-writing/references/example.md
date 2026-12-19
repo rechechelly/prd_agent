@@ -1,23 +1,21 @@
-# Example: trial reminders
+# Trial reminders
 
-## 3.1 Trial list
+## Trial list
 
-**Figure 1. Active trials** shows the default list sorted by expiry date. Annotate that delivery times and workspace names are simulated. Admins use the list to decide which teams still need a reminder.
+The page header shows “Trial reminders” and the number of teams. A team search box and a status filter sit above the list. The filter shows “All” by default and also offers “Due soon” and “Notified”.
 
-### 3.1.1 Filters
+| Team | Trial ends | Status | Last sent | Action |
+| --- | --- | --- | --- | --- |
+| Orbit | Mar 12, 2026 | Due soon | — | Send reminder |
 
-Select All, Due soon or Notified. Default to All. Changing status resets pagination and updates the matching count. Show “No matching teams” with a Clear filters action for an empty result.
+## Send reminder dialog
 
-### 3.1.2 Columns
+“Send reminder” opens a dialog titled “Send reminder” with the team name “Orbit” under the title.
 
-| Field | Rule | Example |
+| Field | Control | Initial display |
 | --- | --- | --- |
-| Team | Workspace display name, linked to its details | Orbit |
-| Trial ends | Subscription expiration in workspace time | 2026-03-12 18:00 UTC |
-| Status | Due soon within 72 hours unless already notified | Due soon |
-| Last sent | Most recent successful send, or a dash | — |
-| Action | Send reminder, disabled after a successful send | Send reminder |
+| Recipient | Dropdown | Team admins |
+| Subject | Text input | Your trial ends soon |
+| Message | Multiline text box | Your Orbit trial ends on March 12. |
 
-## 3.2 Confirmation
-
-**Figure 2. Send reminder** shows the team and recipient count. Recheck eligibility on confirmation. If the team has upgraded, cancel delivery and refresh the list. Otherwise send once, update status and show the timestamp. Retrying keeps the same delivery ID. A failed request keeps the dialog open and enables retry. Cancel changes nothing.
+“Cancel” and “Send” appear at the bottom right.

@@ -2,6 +2,7 @@ import { ui } from "../../i18n.js";
 import { address, ROWS, COLS } from "./geometry";
 import { paintCell } from "./cell-format";
 import { translateFormula, cellFromText } from "../../../shared/workbook.mjs";
+import { documentCellInput } from "../../../shared/document-cell-formulas.mjs";
 
 import { parseDelimited, quoteField } from "../../../shared/delimited.mjs";
 
@@ -24,6 +25,9 @@ function documentTable(html) {
   if (!table && !/^\s*<(?:tbody|tr|td|th)\b/i.test(html)) return;
   const root =
     table || new DOMParser().parseFromString("<table>" + html + "</table>", "text/html").querySelector("table");
+  const top = Number(root.dataset.xuyeRow), left = Number(root.dataset.xuyeCol);
+  const fromDocument = Number.isInteger(top) && top >= 0 && top < ROWS &&
+    Number.isInteger(left) && left >= 0 && left < COLS;
   const matrix = [];
   for (const [r, tr] of Array.from(root.rows).entries()) {
     const row = (matrix[r] ||= []);
@@ -38,9 +42,9 @@ function documentTable(html) {
         for (let x = col; x < col + width; x++) dest[x] = {};
       }
       for (const br of el.querySelectorAll("br")) br.replaceWith("\n");
-      const content = Array.from(el.childNodes, (n) => n.textContent)
-        .join(el.children.length && el.firstElementChild?.tagName === "P" ? "\n" : "")
-        .trim();
+      const text = Array.from(el.childNodes, (n) => n.textContent)
+        .join(el.children.length && el.firstElementChild?.tagName === "P" ? "\n" : "");
+      const content = fromDocument ? text : text.trim();
       const attrs = el.style,
         style = {};
       if (el.querySelector("b,strong") || attrs.fontWeight === "bold" || Number(attrs.fontWeight) >= 600)
@@ -66,10 +70,14 @@ function documentTable(html) {
           /* Treat other HTML as ordinary table content. */
         }
       }
-      row[col] = { ...cellFromText(content), ...(Object.keys(style).length && { style }) };
+      const input = fromDocument && !el.dataset.formula
+        ? documentCellInput(content, el.dataset.cellType)
+        : cellFromText(content);
+      row[col] = { ...input, ...(Object.keys(style).length && { style }) };
       if (copied && Number.isSafeInteger(copied.row) && Number.isSafeInteger(copied.col)) row[col] = copied;
       else if (el.dataset.formula?.startsWith("="))
-        row[col] = { formula: el.dataset.formula, result: cellFromText(content).value ?? content, style };
+        row[col] = { formula: el.dataset.formula, result: input.value ?? content, style,
+          ...(fromDocument && { row: top + r, col: left + col }) };
       else if (el.dataset.cellType === "text") row[col] = { value: content, style };
       col += width;
     }

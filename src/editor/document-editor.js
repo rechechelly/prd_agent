@@ -2,12 +2,14 @@ import { ui } from "../i18n.js";
 import { Editor, Extension, Mark } from "@tiptap/core";
 import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { closeHistory } from "@tiptap/pm/history";
-import { NodeSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { cellAround, CellSelection, selectedRect } from "@tiptap/pm/tables";
 import StarterKit from "@tiptap/starter-kit";
 import { CellAlignment } from "./cell-alignment";
 import { DocumentCellFormulas } from "./document-cell-formulas";
 import { DocumentCellStatistics } from "./document-cell-statistics";
 import { TableRulers } from "./table-rulers";
+import { cellRangeText } from "./table-csv";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import { $ } from "../shared";
@@ -17,6 +19,26 @@ import { installBlockTools } from "./block-tools";
 import { installDocumentOutline } from "./document-outline";
 import { createTranscription } from "./transcription";
 import { searchHighlights } from "./text-search";
+
+function copyTableCells(view, event) {
+  if (!event.clipboardData || !view.hasFocus()) return false;
+  const { state } = view;
+  const { selection } = state;
+  const cursor = selection instanceof TextSelection && selection.empty && cellAround(selection.$head);
+  if (!cursor && !(selection instanceof CellSelection)) return false;
+  const rect = selectedRect(state);
+  const cells = cursor ? new CellSelection(cursor) : selection;
+  // Keep ProseMirror's slice metadata for document pastes and the source position for relative formulas.
+  const { dom, text } = view.serializeForClipboard(cells.content());
+  const table = dom.querySelector("table");
+  if (!table) return false;
+  table.dataset.xuyeRow = rect.top;
+  table.dataset.xuyeCol = rect.left;
+  event.clipboardData.setData("text/html", dom.innerHTML);
+  event.clipboardData.setData("text/plain", cursor ? cellRangeText(rect) : text);
+  event.preventDefault();
+  return true;
+}
 
 function colorMark(name, property) {
   return Mark.create({
@@ -65,6 +87,10 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
     ],
     editorProps: {
       attributes: { "aria-label": ui("文档正文") },
+      handleDOMEvents: { copy: copyTableCells },
+      clipboardTextSerializer(_, {state}) {
+        if (state.selection instanceof CellSelection) return cellRangeText(selectedRect(state));
+      },
       handleDrop: (view, event) => {
         const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
         return !!target && transferDocumentVideo(editor, getFile, event.dataTransfer, target.pos);

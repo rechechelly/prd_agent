@@ -16,70 +16,36 @@
   .doc { max-width: 920px; margin: 0 auto; padding: 48px 28px 80px; }
   h1 { font-size: 28px; line-height: 1.35; margin: 0 0 8px; letter-spacing: -.02em; }
   .meta { color: #646a73; margin: 0 0 28px; }
-  .meta b { color: #1f2329; font-weight: 650; }
   h2 { font-size: 20px; margin: 36px 0 12px; padding-top: 8px; }
   h3 { font-size: 16px; margin: 28px 0 8px; }
-  h4 { font-size: 15px; margin: 22px 0 8px; }
   p { margin: 8px 0 12px; }
   a { color: #1456f0; text-decoration: none; }
   a:hover { text-decoration: underline; }
-  ol, ul { margin: 8px 0 14px; padding-left: 1.4em; }
-  li { margin: 4px 0; }
-  strong { font-weight: 650; }
-  .toc { background: #fff; border: 1px solid #e5e6eb; border-radius: 10px; padding: 14px 18px 10px; }
-  .toc ol { margin: 6px 0 4px; }
-  .toc ol ol { margin: 2px 0 6px; }
   figure { margin: 14px 0 8px; }
   figure img { width: 100%; height: auto; display: block; background: #f4f7fb; border: 1px solid #e5e6eb; border-radius: 10px; }
   figcaption { color: #8f959e; font-size: 13px; text-align: center; margin-top: 8px; }
   table { width: 100%; border-collapse: collapse; background: #fff; margin: 12px 0 16px; font-size: 14px; }
   th, td { border: 1px solid #e5e6eb; padding: 8px 10px; text-align: left; vertical-align: top; }
   th { background: #f7f8fa; font-weight: 650; }
-  .anno { color: #d83931; margin: 10px 0 14px; }
-  .foot { color: #8f959e; font-size: 13px; margin-top: 36px; }
 </style>
 </head>
 <body>
 <main class="doc">
-  <h1>{{Page}} requirements</h1>
-  <p class="meta">Version {{version}} · {{date}} · {{owner}} · <a href="../prototype.html">View prototype</a></p>
-  <nav class="toc" aria-label="Contents">
-    <ol>
-      <li><a href="#overview">Overview</a></li>
-      <li><a href="#flow">Flow</a></li>
-      <li><a href="#pages">Page details</a><ul><li><a href="#list">Main list</a></li></ul></li>
-      <li><a href="#states">States and errors</a></li>
-      <li><a href="#scope">Prototype boundaries</a></li>
-    </ol>
-  </nav>
-  <h2 id="overview">1. Overview</h2>
-  <p>{{Audience, goal and change}}</p>
-  <h2 id="flow">2. Flow</h2>
-  <ol><li>{{Action and visible outcome}}</li></ol>
-  <h2 id="pages">3. Page details</h2>
-  <h3 id="list">3.1 Main list</h3>
+  <h1>{{Page title}}</h1>
+  <p class="meta"><a href="../prototype.html">View prototype</a></p>
+  <h2>{{Section heading}}</h2>
+  <p>{{Visible content, controls and layout}}</p>
   <figure>
-    <img src="assets/page-slug/01-list.png" alt="{{List and active filters}}">
-    <figcaption>Figure 1. {{State and sample conditions}}</figcaption>
+    <img src="assets/page-slug/01-list.png" alt="{{Visible page content}}">
+    <figcaption>{{Page caption}}</figcaption>
   </figure>
-  <p class="anno"><strong>Note</strong> {{Differences from production}}</p>
-  <p>{{Purpose of this view}}</p>
-  <h4>3.1.1 Filters</h4>
-  <ul>
-    <li><strong>Options</strong> {{Values and defaults}}</li>
-    <li><strong>Interaction</strong> {{Trigger and outcome}}</li>
-  </ul>
-  <h4>3.1.2 Fields</h4>
-  <table><thead><tr><th>Field</th><th>Type</th><th>Definition and source</th><th>Example</th></tr></thead>
-    <tbody><tr><td>{{Label}}</td><td>{{Type}}</td><td>{{Rule}}</td><td>{{Value}}</td></tr></tbody>
+  <h3>{{Dialog title}}</h3>
+  <p>{{Button that opens the dialog and text above the form}}</p>
+  <table>
+    <thead><tr><th>Field</th><th>Control</th><th>Initial display</th></tr></thead>
+    <tbody><tr><td>{{Label}}</td><td>{{Input type and options}}</td><td>{{Default or placeholder}}</td></tr></tbody>
   </table>
-  <h2 id="states">4. States and errors</h2>
-  <table><thead><tr><th>Condition</th><th>Visible response</th></tr></thead>
-    <tbody><tr><td>{{Condition}}</td><td>{{Message and recovery}}</td></tr></tbody>
-  </table>
-  <h2 id="scope">5. Prototype boundaries</h2>
-  <p>{{Sample data, reset rules, small screens and exclusions}}</p>
-  <p class="foot">{{Capture conditions}} · <a href="../prototype.html">Open prototype</a></p>
+  <p>{{Dialog buttons in display order}}</p>
 </main>
 </body>
 </html>

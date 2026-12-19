@@ -730,6 +730,9 @@ export function mountSpreadsheet(container, initial = createWorkbook(), options 
     completion?.clear();
     if (!formulaOrigin) formula.value = cellText(sheet.cells[address(a.row, a.column)]);
   };
+  // Chromium can route clipboard events to a hidden document selection despite grid focus.
+  // The grid tracks its own cell range independently of the browser selection.
+  gridEl.addEventListener("focus", () => gridEl.ownerDocument.getSelection()?.removeAllRanges());
   gridEl.addEventListener("blur", () => completion?.clear());
   root.onpointerdown = (e) => {
     if (!gridEl.contains(e.target)) grid.resetClick();

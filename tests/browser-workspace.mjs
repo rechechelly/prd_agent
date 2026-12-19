@@ -44,11 +44,12 @@ export async function savedWorkspace(t, browser, file, onDirectory) {
   const page = await browser.newPage({locale: "zh-CN", baseURL: origin, viewport: {width: 1500, height: 950}});
   t.after(() => page.close());
   page.setDefaultTimeout(5000);
+  const docs = Array.isArray(file) ? file : file ? [file] : [];
   for (const [endpoint, body] of [["login", {username: "qa", password: "fixture-local"}],
-    ["workspace", {revision: 0, data: {docs: file ? [file] : [], folders: [], chats: []}}]]) {
+    ["workspace", {revision: 0, data: {docs, folders: [], chats: []}}]]) {
     const response = await page.request.post("/api/" + endpoint, {data: body});
     assert.ok(response.ok(), await response.text());
   }
-  await page.goto(file ? "/qa/" + file.id : "/");
+  await page.goto(docs.length ? "/qa/" + docs[0].id : "/");
   return page;
 }

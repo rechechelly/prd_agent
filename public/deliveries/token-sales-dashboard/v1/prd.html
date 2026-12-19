@@ -6,7 +6,7 @@
 <body><main>
 <h1>Token 销量看板</h1>
 <p class="meta"><strong>版本</strong> 1.0 示例<br><strong>日期</strong> 2026-11-23<br><strong>负责人</strong> 产品经理<br><strong>原型</strong> <a href="prototype.html">打开交互原型</a></p>
-<nav aria-label="目录"><ul><li><a href="#scope">1. 项目概述</a></li><li><a href="#flow">2. 整体流程</a></li><li><a href="#pages">3. 页面说明</a></li><li><a href="#states">4. 状态与异常</a></li><li><a href="#boundary">5. 原型边界</a></li></ul></nav>
+<nav aria-label="目录"><ul><li><a href="#scope">1. 项目概述</a></li><li><a href="#flow">2. 整体流程</a></li><li><a href="#pages">3. 页面说明</a></li></ul></nav>
 <section id="scope"><h2>1. 项目概述</h2><p>产品经理和模型运营使用本看板观察 API 实际用量，先发现消耗变化，再用模型明细定位变化来源。这里把「销量」定义为 Token 使用量，金额、定价与结算口径留待确认。</p></section>
 <section id="flow"><h2>2. 整体流程</h2><ol><li>打开看板，读取默认七天的五项合计。</li><li>选择日期或模型并应用，三个页面区域同步联动。</li><li>切换趋势指标，悬停或键盘聚焦某天的柱条查看精确值。</li><li>在模型表格点击数字列列头排序，定位高用量模型；用「重置」回到初始视图。</li></ol></section>
 <section id="pages"><h2>3. 页面说明</h2>
@@ -34,12 +34,5 @@
 <p class="anno"><strong>标注</strong> 四个名称均为虚构，正式模型来源于实际目录。</p>
 <p><strong>页面简述</strong> 对比模型用量，查看哪个模型贡献了最多输入、输出或请求。</p>
 <h4>明细列与排序</h4><ul><li><strong>内容</strong> 从左到右为模型（文本）、输入 Token、输出 Token、缓存命中 Token、缓存创建 Token、调用次数。五列数值为整数，口径对应图 1，各自按模型聚合。模型名称旁条形表示该模型输入量÷当前筛选范围内的总输入量，悬停可查看百分比。</li><li><strong>交互</strong> 默认输入 Token 降序。点击新的数字列按该列降序排列，再点击反转。相同数值按模型名称排序。窄屏可滚动，模型列固定在左侧。</li></ul></section>
-<section id="states"><h2>4. 状态与异常</h2>
-<div class="table-scroll"><table><thead><tr><th>情况</th><th>显示与处理</th></tr></thead><tbody>
-<tr><td>开始日晚于结束日</td><td>显示「开始日期不能晚于结束日期」，保留上一组有效结果。</td></tr>
-<tr><td>筛选无匹配记录</td><td>指标显示「—」，趋势和模型区域分别显示无数据，日期和模型选择保留。</td></tr>
-<tr><td>数值实际为 0</td><td>有效的零值显示 0；输入占比分母为 0 时样机条形为空。</td></tr>
-<tr><td>上游字段缺失或未归集</td><td>正式运维需区分缺失、延迟和 0。展示与归集策略待确认。</td></tr></tbody></table></div></section>
-<section id="boundary"><h2>5. 原型边界</h2><p>样例内置 7 天 × 4 模型共 28 条虚构聚合记录。生产接入前，需要确认供应商 usage 字段映射、调用成功与失败的归集范围、重试去重和统计延迟。</p></section>
 </main>
 </body></html>

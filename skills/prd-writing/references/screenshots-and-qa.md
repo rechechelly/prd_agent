@@ -1,7 +1,7 @@
-# Screenshot and acceptance checklist
+# Page and dialog screenshots
 
-Use one real screenshot of a reachable state per page-detail h3. Include the full controls, key numbers, table edges and final actions. For a dialog, show its context. Split very long pages by meaningful section. Wait for fonts, transitions, charts and images. Inspect for clipping, overlap, accidental hover effects and unreadable text. Avoid unrelated browser chrome.
+Capture the requested view with its labels, fields and buttons visible. For dialogs, include enough of the underlying page to show where the dialog opens. Keep browser chrome out of the image.
 
-Use embed_view_screenshots for online delivery. For offline delivery use relative paths such as assets/trials/01-list.png, meaningful alt text, a numbered caption, and a separate red annotation for simulated behavior. Keep the image aspect ratio.
+For online delivery, pair each img[data-prd-shot] in the PRD with a matching data-prd-view in the prototype. Use a short identifier such as trial-list or reminder-dialog. Call embed_view_screenshots for the pair of files. For offline delivery, use relative image paths such as assets/trials/01-list.png, descriptive alt text and a short caption.
 
-Check every link and anchor. Compare each label, default, option, sample, total and action against the prototype. Verify initial, updated, canceled, empty, invalid, repeated, refreshed and narrow-screen states. Verify that the prototype opens offline and no sensitive customer information or credentials appear.
+Check that each requested image is readable and matches the nearby description. Use sample data and keep private information out of screenshots.

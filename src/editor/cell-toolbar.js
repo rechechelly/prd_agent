@@ -25,13 +25,7 @@ export function installCellToolbar(editor, button, quote, getFile) {
   const refreshAlign = installAlignmentMenu(bar, editor, button);
   const refreshMarks = installMarkControls(bar, editor, button, () => cellMarkRanges(editor.state));
   const csv = button(ui("下载所选单元格为 CSV"), "", () => {
-    const rect = selectedRect(editor.state);
-    downloadCellRange(rect, getFile()?.title, (row, col) => {
-      const { map, table } = rect, i = row * map.width + col, offset = map.map[i];
-      if ((col > 0 && map.map[i - 1] === offset) || (row > 0 && map.map[i - map.width] === offset)) return "";
-      const cell = table.nodeAt(offset);
-      return cell.textBetween(0, cell.content.size, "\n", node => node.type.name === "hardBreak" ? "\n" : node.attrs.alt || "");
-    });
+    downloadCellRange(selectedRect(editor.state), getFile()?.title);
   });
   csv.className = "cellExport";
   csv.innerHTML = icon("download");
