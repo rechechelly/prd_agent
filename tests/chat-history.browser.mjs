@@ -5,10 +5,6 @@ import { launchBrowser, savedWorkspace } from "./browser-workspace.mjs";
 
 test("百万字提问多次失败后，历史会话可预览、切换和单独删除", { timeout: 30000 }, async t => {
   const file = { id: randomUUID(), type: "交互 HTML", title: "工作台.html", html: "<main>预览</main>" };
-  const page = await savedWorkspace(t, await launchBrowser(t), file);
-  const errors = [];
-  page.on("pageerror", e => errors.push(e.message));
-  const { revision } = await (await page.request.get("/api/workspace")).json();
   const prefix = '&lt;html lang="zh-CN"&gt;\n';
   const q = prefix.padEnd(99, "a") + "🌊" + "b".repeat(8090) + "🚀" +
     "&lt;div class=card&gt;".repeat(60000) + "\n请改成余额充值";
@@ -19,11 +15,9 @@ test("百万字提问多次失败后，历史会话可预览、切换和单独�
     })) };
   const keep = { id: randomUUID(), sourceId: file.id, updatedAt: now - 1000,
     messages: [{ q: "普通提问", answer: "**保留此对话**", createdAt: now - 1000 }] };
-  const result = await page.request.post("/api/workspace", { data: {
-    revision, data: { docs: [file], folders: [], chats: [failed, keep], completionEnabled: false },
-  } });
-  assert.ok(result.ok());
-  await page.reload();
+  const page = await savedWorkspace(t, await launchBrowser(t), file, {chats:[failed,keep], completionEnabled:false});
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
   const bodies = page.locator("#conversation .questionBody");
   await bodies.nth(2).waitFor();
   const body = bodies.last();

@@ -30,16 +30,22 @@ export function agentStream(res) {
   };
 }
 
-export function diagnostic(value) {
+export function diagnostic(value, tail = false) {
+  const clean = scrub(value);
+  return tail ? clean.slice(-650) : clean.slice(0, 300);
+}
+
+function scrub(value) {
   return String(value || "")
+    .replace(/-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)/g, "[已隐藏]")
     .replace(/Bearer\s+\S+|(?:sk-|sk_)[\w.-]{8,}/gi, "[已隐藏]")
     .replace(/https?:\/\/[^\s"']+/gi, "[接口地址]")
     .replace(
-      /(api[_-]?key|token|password|authorization)(["'\s]*[:=]\s*["']?)[^"',\s}]+/gi,
+      /(api[_-]?key|token|secret|password|authorization)(["'\s]*[:=]\s*["']?)[^"',\s}]+/gi,
       "$1$2[已隐藏]",
     )
     .replace(/[A-Za-z0-9+/=]{60,}/g, "…")
-    .slice(0, 300);
+    .trim();
 }
 
 // These summaries drive live UI. Call arguments, results and submission state

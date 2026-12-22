@@ -80,9 +80,10 @@ const fullToolValue = (key, value) => {
     return "[已隐藏]";
   return typeof value === "string"
     ? value
-        .replace(/(Bearer\s+)\S+|\bsk-[\w.-]{8,}/gi, "[已隐藏]")
+        .replace(/Bearer\s+\S+|\bsk[-_][\w.-]{8,}|-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)/gi, "[已隐藏]")
+        .replace(/(https?:\/\/)[^\s/]+:[^\s/]+@/gi, "$1[已隐藏]@")
         .replace(
-          /((?:api[_-]?key|password|access[_-]?token)\s*[:=]\s*["']?)[^"',\s}]+/gi,
+          /((?:api[_-]?key|password|secret|authorization|token)["'\s]*[:=]\s*["']?)[^"',\s}]+/gi,
           "$1[已隐藏]",
         )
         .replace(/data:image\/[\w.+-]+;base64,[a-z0-9+/=]+/gi, "[内嵌图片]")
@@ -92,7 +93,8 @@ const fullToolValue = (key, value) => {
 function toolDetail(db, entry, index) {
   const row = db
     .prepare(
-      "SELECT conversation_id, record FROM entries WHERE id=? AND json_extract(record,'$.kind')='pi.assistant'",
+      `SELECT conversation_id, record FROM entries WHERE id=? AND json_extract(record,'$.kind')='pi.assistant'
+       AND conversation_id IN (SELECT id FROM conversations WHERE owner_task_id IS NULL)`,
     )
     .get(entry);
   const assistant = row && JSON.parse(row.record).model[0];
@@ -156,6 +158,11 @@ export function agentHistory(docId, sessionId, tool) {
       missingUsage = new Set(),
       byEntry = new Map(),
       calls = new Map();
+    // Child model calls are already in the live meter. On history replay count
+    // their usage once against the owning turn, never as chat turns or tools.
+    const owners = new Map(db.prepare(
+      "SELECT id, owner_conversation_id AS owner FROM conversations WHERE owner_task_id IS NOT NULL",
+    ).all().map(({ id, owner }) => [id, owner]));
     // Select metadata only. Tool arguments, output and image bytes are loaded on expansion.
     const rows =
       db.prepare(`SELECT id, conversation_id AS conv, json_extract(record,'$.kind') AS kind,
@@ -170,6 +177,9 @@ export function agentHistory(docId, sessionId, tool) {
       EXISTS (SELECT 1 FROM json_each(entries.record,'$.data.diagnostics') d WHERE json_extract(d.value,'$.code') IN ('aborted','abandoned','interrupted')) AS interrupted,
       json_extract(record,'$.model[0].durationMs') AS elapsed FROM entries ORDER BY id`);
     for (const r of rows.iterate()) {
+      const child = owners.has(r.conv);
+      if (child && !active.has(r.conv)) active.set(r.conv, active.get(owners.get(r.conv)));
+      if (child && r.kind !== "pi.assistant") continue;
       if (r.kind === "pi.user") {
         const user = userInput(r.prompt || "");
         if (user && !continuation.test(user.q)) {
@@ -189,12 +199,13 @@ export function agentHistory(docId, sessionId, tool) {
       const turn = active.get(r.conv);
       if (!turn) continue;
       if (r.kind === "pi.assistant") {
-        turn.lastAssistant = r.id;
         const usage = reportedTokenUsage(r.usage && JSON.parse(r.usage));
         if (usage) {
           turn.tokenUsage = addTokenUsage(turn.tokenUsage, usage);
-          if (!["error", "aborted", "deferred"].includes(r.stop)) turn.contextTokens = usage.total;
         } else missingUsage.add(turn);
+        if (child) continue;
+        turn.lastAssistant = r.id;
+        if (usage && !["error", "aborted", "deferred"].includes(r.stop)) turn.contextTokens = usage.total;
         for (const t of JSON.parse(r.tools || "[]")) {
           const call = {
             name: t.name,
@@ -219,7 +230,9 @@ export function agentHistory(docId, sessionId, tool) {
     }
     const current = new Map();
     for (const r of db
-      .prepare("SELECT record FROM submissions ORDER BY id")
+      .prepare(`SELECT record FROM submissions
+        WHERE conversation_id IN (SELECT id FROM conversations WHERE owner_task_id IS NULL)
+        ORDER BY id`)
       .iterate()) {
       const s = JSON.parse(r.record),
         turn = byEntry.get(s.entry) || current.get(s.conversationId);
@@ -298,6 +311,8 @@ export function lastSubmittedConversation(path) {
 export function submittedUserEntry(path, requestId) {
   const db = new DatabaseSync(path, {readOnly:true});
   try {
-    return db.prepare("SELECT json_extract(record,'$.entry') AS entry FROM submissions WHERE request_id=? ORDER BY id LIMIT 1").get(JSON.stringify(requestId))?.entry;
+    // Before the first 1.11 open, a 1.6 store still has JSON-encoded request IDs.
+    return db.prepare(`SELECT json_extract(record,'$.entry') AS entry FROM submissions
+      WHERE request_id IN (?, ?) ORDER BY id LIMIT 1`).get(requestId, JSON.stringify(requestId))?.entry;
   } finally { db.close(); }
 }

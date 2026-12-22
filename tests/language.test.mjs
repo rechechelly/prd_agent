@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, after } from "node:test";
@@ -19,6 +19,9 @@ const { userInput } = await import("../server/agent/history.mjs");
 const { sessionOnline } = await import("../server/runtime/session-online.mjs");
 const { onlineSnapshots } = await import("../server/workspace/online-snapshots.mjs");
 const { onlineWorkspace, contentVersion } = await import("../server/workspace/online-files.mjs");
+const { onlineFileTools } = await import("../server/workspace/file-tools.mjs");
+
+const current = text => JSON.parse(/Current online file: (.*)/.exec(text)[1]);
 
 test("the default skills and task instructions use English across file types", () => {
   const skills = skillRuntime(discoverSkills());
@@ -40,6 +43,71 @@ test("the default skills and task instructions use English across file types", (
       references: {list: [{type, id: doc.id}], pictures: []}});
     assert.ok(input.text.includes(JSON.stringify({ type: key, id: doc.id })));
     assert.doesNotMatch(input.text, /\p{Script=Han}/u);
+  }
+});
+
+test("instructions and bundled skills route edits by destination, including continuations and uploads", () => {
+  const doc = {id:"doc",type:"文档"};
+  const instructions = agentInstructions({doc});
+  const skills = skillRuntime(discoverSkills());
+  const prd = skills.load("prd-writing");
+  const analysis = skills.load("workbook-analysis");
+  for (const kind of ["doc","html","canvas","table"]) {
+    for (const verb of ["write","edit"]) assert.ok(instructions.includes(verb + "_online_" + kind));
+  }
+  assert.match(instructions, /Move or rename any file with edit_online_file/);
+  assert.match(instructions, /write_online_file with type:'folder'/);
+  for (const text of [instructions, prd]) {
+    assert.match(text, /insert_image.*image_id.*insert_video.*video_id.*path/);
+    assert.match(text, /anchor:.*B1.*T1.*side:.*before.*after/);
+    assert.match(text, /edit_online_doc/);
+    assert.match(text, /write_online_html\(\{parent_id/);
+    assert.match(text, /edit_online_html\(\{id,base_version,replace_all:true,import_file:/);
+  }
+  assert.doesNotMatch(prd, /edit_online_table|(?:edit|write)_online_file\b/);
+  assert.doesNotMatch(instructions + prd + analysis, /draw_online_canvas|type:['"](?:document|spreadsheet|canvas|html)['"]/);
+  assert.match(continuationInput(true, false)[0].text, /edit_online_doc\(\{id,append:true,content\}\)/);
+  const [upload] = agentInput({doc,docs:[doc],html:"",req:{question:"Import"},images:[],
+    references:{list:[], pictures:[], hasTableUpload:true}});
+  for (const text of [analysis,upload.text]) {
+    for (const kind of ["doc","table"]) {
+      for (const verb of ["write","edit"]) assert.ok(text.includes(verb + "_online_" + kind));
+    }
+    assert.doesNotMatch(text, /write_online_file/);
+  }
+});
+
+test("imported skills with former tool names get current file-type guidance", async () => {
+  const dir = await mkdtemp(path.join(directory, "legacy-"));
+  const name = "legacy";
+  const original = "Use write_file, edit_file or draw_online_canvas. For HTML use write_online_file and edit_online_file.";
+  await writeFile(path.join(dir, "SKILL.md"), original);
+  const skill = {dir, name, file:"skills/legacy/SKILL.md", description:"Legacy tools"};
+  const instructions = skillRuntime({skills:new Map([[name,skill]])}).load(name);
+  assert.match(instructions, /draw_online_canvas → edit_online_canvas/);
+  assert.match(instructions, /write_file → write_online_doc.*write_online_table.*write_online_html/);
+  assert.match(instructions, /edit_file → edit_online_doc.*edit_online_table.*edit_online_html/);
+  assert.match(instructions, /write_online_file → write_online_html for HTML/);
+  assert.match(instructions, /edit_online_file → edit_online_html for HTML/);
+  assert.match(instructions, /Omit type/);
+  assert.match(instructions, /write_online_file with type:'folder' for folders and edit_online_file for moves and renames/);
+  assert.ok(instructions.includes(original));
+});
+
+test("scoped prompts use only the selection editor for their file type", () => {
+  for (const type of ["文档", "需求文档", "交互 HTML"]) {
+    const doc = {id:"doc",type};
+    const scoped = agentInstructions({doc,scoped:true,workbookReferenced:true});
+    assert.deepEqual([...new Set(scoped.match(/(?:write|edit)_online_\w+/g))],
+      [type === "交互 HTML" ? "edit_online_html" : "edit_online_doc"]);
+    if (type === "交互 HTML") {
+      assert.match(scoped, /edit_online_html\(\{id,content\}\)/);
+      continue;
+    }
+    const cells = agentInstructions({doc,scoped:true,scopedImport:true});
+    assert.match(cells, /edit_online_doc.*import_file/);
+    assert.match(cells, /edit_online_doc\(\{id,base_version,operations\}\)/);
+    assert.doesNotMatch(cells, /edit_online_file|edit_online_html|edit_online_table/);
   }
 });
 
@@ -71,7 +139,6 @@ test("Agent prompts pass through task-relative paths and versions only for prepa
         html:doc.html, images:[], references:{list:[ref],pictures:[]} });
       return input.text;
     }
-    const current = text => JSON.parse(/Current online file: (.*)/.exec(text)[1]);
     const text = prompt(currentFile);
     const [reference] = JSON.parse(/References: (.*)/.exec(text)[1]);
     for (const file of [current(text), reference]) {
@@ -89,4 +156,49 @@ test("Agent prompts pass through task-relative paths and versions only for prepa
   assert.match(limited, /inside the selection/);
   assert.doesNotMatch(agentInstructions({doc, scoped:true}), /\bbash\b/i);
   assert.match(agentInstructions({doc:{ ...doc, type:"表格" }}), /pip install and npm install/);
+});
+
+test("a truncated HTML prompt supports one batched search and one verified online edit", async () => {
+  const stage = await mkdtemp(path.join(directory, "html-"));
+  const online = await sessionOnline(stage, "html");
+  const prefix = "<main>" + "<p>🖥️</p>".repeat(8000);
+  const html = prefix + "<h1>主机名称</h1><button>购买资源包</button></main>";
+  const doc = { id:"hosts", type:"交互 HTML", title:"Hosts", html };
+  const workspace = onlineWorkspace([doc], doc.id);
+  workspace.snapshots = onlineSnapshots(online, workspace);
+  const currentFile = await workspace.snapshots.prepare(doc.id, []);
+  const [input] = agentInput({doc, docs:[doc], html, currentFile, images:[],
+    references:{list:[], pictures:[]}, req:{question:"Update the labels"}});
+  assert.match(input.text, /simple wording or style changes.*edit_online_html.*No local draft or browser check/i);
+  assert.match(input.text, /add another HTML page.*write_online_html/);
+  assert.doesNotMatch(input.text, /(?:write|edit)_online_file\b/);
+  assert.match(agentInstructions({doc}), /new PRD use write_online_doc\(\{parent_id,title,content\}\)/);
+  assert.match(agentInstructions({doc}), /replace_all:true,import_file:/);
+  assert.doesNotMatch(agentInstructions({doc,scoped:true}), /import_file/);
+  const page = current(input.text);
+  assert.equal(page.truncated, true);
+  assert.equal(page.length, html.length);
+  assert.ok(!page.content.includes("主机名称"));
+
+  const tools = onlineFileTools(workspace);
+  async function call(name, args) {
+    const result = await tools.find(tool => tool.name === name).execute(args);
+    assert.equal(result.isError, false, result.output[0].text);
+    return JSON.parse(result.output[0].text);
+  }
+  const found = await call("read_online_file", {id:page.id, list:[{search:"主机名称"}, {search:"购买资源包"}]});
+  const labels = ["主机ID", "余额充值"];
+  const edits = found.map(({matches}, i) => ({old_text:matches[0].text, new_text:labels[i]}));
+  const receipt = await call("edit_online_html", {id:page.id, base_version:page.content_version, list:edits});
+  const updated = prefix + "<h1>主机ID</h1><button>余额充值</button></main>";
+  assert.equal(receipt.count, 2);
+  for (const [index, label] of labels.entries()) {
+    const change = receipt.changes.find(change => change.item === index + 1);
+    assert.ok(change?.snippet.includes(label));
+    assert.equal(change.snippet, updated.slice(change.snippet_offset, change.snippet_offset + change.snippet.length));
+  }
+  assert.equal(receipt.content_version, contentVersion(updated));
+  assert.equal(receipt.path, page.path);
+  assert.equal(await readFile(path.resolve(stage, "work", page.path), "utf8"), updated);
+  assert.equal(doc.html, html);
 });

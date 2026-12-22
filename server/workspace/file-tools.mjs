@@ -1,40 +1,125 @@
 import { arr, nullable, obj, oneOf, opt, str, int, bool } from "@earendil-works/pi-schema";
-import { onlineFileTypes } from "../../shared/workspace-files.mjs";
+import { isUtf8 } from "node:buffer";
+import { onlineFileTypes, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { defineOnlineTool, onlineBatchTool } from "./batch-tool.mjs";
 import { loadImports } from "./table-import.mjs";
-import { documentFormat } from "./document-format.mjs";
+import { documentParameters, editTable } from "../agent/table-tool.mjs";
+import { withDocumentOperations } from "./document-import.mjs";
+import { editDocumentTables } from "../agent/document-tables.mjs";
+import { canvasElements } from "./canvas-tools.mjs";
+import { documentContent, documentFormat } from "./document-format.mjs";
 import { initialOperations, normalizeTableRequest, validateInitialOperations } from "./spreadsheet.mjs";
 
-const id = str({ pattern: "\\S", description: "Online file ID. Required for a single request." });
-const parentId = nullable(str({ pattern: "\\S" }), { description: "Parent ID, or null at the root." });
+const id = str({pattern:"\\S"});
+const parentId = nullable(str({pattern:"\\S"}));
+const destination = {parent_id:parentId, title:str({minLength:1})};
+const htmlImport = opt(str({minLength:1}));
+const location = {id, title:opt(str()), parent_id:opt(parentId)};
+const textEdits = {
+  ...location, base_version:opt(str()),
+  content:opt(str()), replace_all:opt(bool()), old_text:opt(str()), new_text:opt(str()),
+  list:opt(arr(obj({old_text:str(), new_text:str()}), {minItems:1})),
+};
+const docEdits = {...textEdits, format:documentFormat, append:opt(bool())};
+
+// Resolve the file only during execution. Keep the source out of model arguments
+// and let ordinary draft writes perform the final version and size checks.
+async function importHtml(workspace, { import_file: path, ...args }, editing) {
+  const type = editing ? storedDocumentType(workspace.source({ id: args.id }).type) : onlineFileTypes[args.type];
+  if (type !== onlineFileTypes.html) throw Error("顶层 import_file 仅适用于 HTML 文件。表格导入请使用 operations 中的 import_file。");
+  if (editing && (args.replace_all !== true || !args.base_version))
+    throw Error("导入替换 HTML 需要 replace_all:true 和 base_version（原文件的 content_version）。");
+  const conflict = ["content", "format", "operations", "old_text", "new_text", "list", "append"].find(k => args[k] !== undefined);
+  if (conflict) throw Error("import_file 不能与 " + conflict + " 同时使用。");
+  if (typeof path !== "string" || !/\.html?$/i.test(path) || /^(?:\/|[a-z]+:)|[\\\0]/i.test(path) || path.split("/").includes(".."))
+    throw Error("import_file 请传当前任务目录内的相对路径，例如 outputs/page.html。");
+  if (!workspace.readImportFile) throw Error("当前环境无法读取任务文件，请使用 content。");
+  const bytes = await workspace.readImportFile(path);
+  if (!isUtf8(bytes) || bytes.includes(0)) throw Error("import_file 需要不含空字符的 UTF-8 HTML 文件。");
+  const content = bytes.toString("utf8");
+  if (!content.trim()) throw Error("导入的 HTML 文件为空。");
+  return { ...args, content };
+}
+
+async function createFile(target, args) {
+  if (args.import_file !== undefined) return target.create(await importHtml(target, args, false));
+  if (args.type !== "spreadsheet" || !args.operations?.some(op => op.op === "import_file")) return target.create(args);
+  validateInitialOperations(args.operations);
+  return target.create(args, await loadImports(args.operations, target.readImportFile));
+}
+
+function createTypedFile(workspace, name, parameters, execute, extra = {}) {
+  return onlineBatchTool(workspace, {
+    name, parameters, strict:true, description:toolDescriptions[name],
+    addressHint:"Pass title and parent_id (null at root).", execute, ...extra,
+  });
+}
+
+function htmlTools(workspace) {
+  return [
+    createTypedFile(workspace, "write_online_html",
+      obj({...destination, content:opt(str()), import_file:htmlImport}),
+      (target, args) => createFile(target, {...args, type:"html"})),
+    defineOnlineTool({
+      workspace,
+      name:"edit_online_html",
+      description:toolDescriptions.edit_online_html,
+      parameters:obj({...textEdits, import_file:htmlImport}),
+      strict:true,
+      addressHint:"Use id and a unique old_text/new_text pair or list. For a full page use replace_all:true, base_version and content or import_file.",
+      async execute(args) {
+        if (storedDocumentType(workspace.target(args.id).type) !== onlineFileTypes.html)
+          throw Error("仅适用于 HTML 原型，请核对文件类型和 ID。");
+        return workspace.edit(args.import_file === undefined ? args : await importHtml(workspace, args, true));
+      },
+    }),
+  ];
+}
+
+function documentTools(workspace) {
+  return [
+    onlineBatchTool(workspace, {
+      name:"write_online_doc",
+      description:toolDescriptions.write_online_doc,
+      ...documentParameters({...destination, content:opt(str()), format:documentFormat}),
+      addressHint:"Pass title and parent_id. Use content and/or operations.",
+      async execute(target, {operations, format, content, ...args}) {
+        const html = documentContent(content, format, true);
+        if (!operations) return target.create({...args, type:"document", content:html});
+        return withDocumentOperations(target, operations, edits => {
+          const result = editDocumentTables(html ?? "", edits);
+          return {...target.create({...args, type:"document", content:result.html}), results:result.results};
+        });
+      },
+    }),
+    defineOnlineTool({
+      workspace,
+      name:"edit_online_doc",
+      description:toolDescriptions.edit_online_doc,
+      ...documentParameters(docEdits),
+      addressHint:"Pass id and a text edit, or id, base_version and operations.",
+      execute(args) {
+        if (storedDocumentType(workspace.target(args.id).type) !== onlineFileTypes.document)
+          throw Error("仅适用于文档，请核对文件类型和 ID。");
+        if (!args.operations) return workspace.edit(args);
+        const {id, base_version, operations, ...extra} = args;
+        if (!base_version || Object.keys(extra).length)
+          throw Error("表格或媒体操作只需 id、base_version、operations。正文替换请另行提交。");
+        return editTable(workspace, null, {id, base_version, operations});
+      },
+    }),
+  ];
+}
 
 export function onlineFileTools(workspace, scope) {
   return [
-    onlineBatchTool(workspace, {
-      name: "write_online_file",
-      normalize: normalizeTableRequest,
-      strict: true,
-      description: toolDescriptions.write_online_file,
-      addressHint: "Create with parent_id, title and type. Use parent_id:null for the root. Use the appropriate edit tool for existing files.",
-      parameters: obj({
-        parent_id: parentId,
-        title: str({ minLength: 1 }),
-        format: documentFormat,
-        type: oneOf(Object.keys(onlineFileTypes)),
-        operations: initialOperations,
-        content: opt(
-          str({
-            description:
-              "For documents use Markdown (format:markdown) or rich HTML. For HTML pass complete source and omit format. For a canvas use a JSON string with elements. For spreadsheets omit content.",
-          }),
-        ),
-      }),
-      async execute(target, args) {
-        if (args.type !== "spreadsheet" || !args.operations?.some(op => op.op === "import_file")) return target.create(args);
-        validateInitialOperations(args.operations);
-        return target.create(args, await loadImports(args.operations, target.readImportFile));
-      },
+    // Publish only folder creation and metadata changes under the generic names.
+    // Keep the full validators for calls already recorded by earlier sessions.
+    createTypedFile(workspace, "write_online_file", obj({...destination, type:oneOf(["folder"])}), createFile, {
+      normalize:normalizeTableRequest,
+      validation:obj({...destination, type:oneOf(Object.keys(onlineFileTypes)), content:opt(str()),
+        format:documentFormat, operations:initialOperations, import_file:htmlImport}),
     }),
     onlineBatchTool(workspace, {
       name: "read_online_file",
@@ -51,13 +136,11 @@ export function onlineFileTools(workspace, scope) {
       },
       addressHint: "Pass id. For cells, use sheet and range for a workbook or table and range for a document.",
       description: toolDescriptions.read_online_file,
-      parameters: obj({ id, selection: opt(bool({ description: "Set true only to read the attached selection." })),
-        search: opt(str({ maxLength: 256, description: "Literal search in document text or HTML source. Workbook search covers only sheet names, IDs and header summaries. Pass id alone for all sheet names." })),
-        view:opt(oneOf(["tables"], {description:"List document tables and blocks. For a workbook sheet list pass id alone."})), table:opt(str()), sheet:opt(str({description:"Worksheet ID or name."})), range:opt(str({description:"For example B2:D8."})),
+      parameters: obj({ id, selection:opt(bool()), search:opt(str({maxLength:256})),
+        view:opt(oneOf(["tables"])), table:opt(str()), sheet:opt(str()), range:opt(str()),
         table_offset:opt(int({minimum:0})), block_offset:opt(int({minimum:0})),
-        version: opt(int()), file: opt(oneOf(["prd", "html"])),
-        offset: opt(int({ minimum: 0, description: "UTF-16 start offset, default 0. Read to the end of the source when limit is omitted." })),
-        limit: opt(int({ minimum: 1, description: "Optional maximum characters to read, or match count for search." })) }),
+        version:opt(int()), file:opt(oneOf(["prd", "html"])),
+        offset:opt(int({minimum:0})), limit:opt(int({minimum:1})) }),
       // Pi otherwise truncates the serialized JSON at its default byte limit.
       maxResultBytes: Infinity,
       execute: (target, args) => target.read(args, scope),
@@ -66,21 +149,12 @@ export function onlineFileTools(workspace, scope) {
       workspace,
       name: "edit_online_file",
       description: toolDescriptions.edit_online_file,
-      addressHint: "Use {id,old_text,new_text} for one change, {id,list:[{old_text,new_text}]} for several.",
-      parameters: obj({
-        id,
-        title: opt(str()),
-        parent_id: opt(parentId),
-        content: opt(str({ description: "Replacement or appended content. For the whole file supply replace_all:true and base_version." })),
-        format: documentFormat,
-        replace_all: opt(bool({ description: "Set true explicitly to replace all content." })),
-        base_version: opt(str({ description: "Use the read content_version. Required for full replacements and optional for local edits." })),
-        append: opt(bool({ description: "Append to the document and keep existing content." })),
-        old_text: opt(str()),
-        new_text: opt(str({description:"Use with old_text for both single and batched edits."})),
-        list: opt(arr(obj({ old_text: str({ description: "A nonempty unique exact substring." }), new_text: str() }), { minItems: 1 })),
-      }),
-      execute: workspace.edit,
+      addressHint: "Pass id and title or parent_id. Edit page content with edit_online_html.",
+      parameters:obj(location),
+      validation:obj({...docEdits, import_file:htmlImport}),
+      async execute(args) {
+        return workspace.edit(args.import_file === undefined ? args : await importHtml(workspace, args, true));
+      },
     }),
     defineOnlineTool({
       name: "list_online_files",
@@ -90,5 +164,11 @@ export function onlineFileTools(workspace, scope) {
       parameters: obj({ parent_id: parentId, offset: opt(int()), limit: opt(int()) }),
       execute: workspace.list,
     }),
+    ...documentTools(workspace),
+    ...htmlTools(workspace),
+    createTypedFile(workspace, "write_online_table", obj({...destination, operations:initialOperations}),
+      (target, args) => createFile(target, {...args, type:"spreadsheet"}), {normalize:normalizeTableRequest}),
+    createTypedFile(workspace, "write_online_canvas", obj({...destination, elements:canvasElements}),
+      (target, {elements, ...args}) => target.create({...args, type:"canvas", content:JSON.stringify({elements})})),
   ];
 }

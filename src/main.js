@@ -6,6 +6,7 @@ import { initModels, setModels, selectedModel } from "./workspace/providers";
 import { editorCompletion } from "./editor/inline-completion";
 import { queueState, syncQueue, renderQueue } from "./chat/chat-queue";
 import { renderAgentDrafts } from "./chat/agent-drafts";
+import { renderLiveTools } from "./chat/live-tools";
 import { readTurns, findTurn, tracePanel } from "./chat/chat-trace";
 import { boardType, onlineFileTypes } from "../shared/workspace-files.mjs";
 import { markdownInsertion } from "./editor/completion-range";
@@ -704,6 +705,7 @@ async function openDoc(d, replace = false) {
   visitFile(d, replace);
   if (!d) {
     renderAgentDrafts(null, null, {});
+    renderLiveTools(null, null);
     $("agentTaskBar").hidden = true;
     doc = null;
     loadedDoc = null;
@@ -997,12 +999,14 @@ function renderTurnUsage(label, usage) {
 function taskStatus(label, disabled, elapsed = "") {
   const bar = $("agentTaskBar"), status = bar.querySelector("[role=status]");
   if (status.textContent !== label) status.textContent = status.title = label;
-  bar.querySelector("time").textContent = elapsed;
-  bar.querySelector("button").disabled = !!disabled;
+  const time = bar.querySelector("time"), control = bar.querySelector("button");
+  if (time.textContent !== elapsed) time.textContent = elapsed;
+  if (control.disabled !== !!disabled) control.disabled = !!disabled;
 }
 function updateChatProgress(pending) {
   // Only the selected chat owns the dock. Other sessions may still be streaming.
   if (!pending.panel?.isConnected) return;
+  renderLiveTools(composerSession, pending.ending ? null : pending);
   renderTurnUsage(pending.usageLabel, pending.tokenUsage);
   if (pending.panel.textContent !== pending.partial) pending.panel.textContent = pending.partial;
   const seconds = Math.max(0, Math.floor((Date.now() - pending.createdAt) / 1000));
@@ -1022,11 +1026,14 @@ function showSessionTask(session) {
     if (pending) return interrupt(session, pending);
     if (state.pausingAttempt === running.attemptId) return;
     state.pausingAttempt = running.attemptId;
+    renderLiveTools(session, running, true);
     taskStatus(ui("正在暂停并保存执行记录…"), true);
     return sendPause(session, running);
   };
   const bar = $("agentTaskBar");
   bar.hidden = !turn || !!pending?.action;
+  if (bar.hidden || !pending)
+    renderLiveTools(session, bar.hidden ? null : running, state.pausingAttempt === running?.attemptId);
   const button = bar.querySelector("button");
   button.onclick = null;
   if (!bar.hidden) {
@@ -1470,6 +1477,8 @@ function watchQueue(file, session) {
       state.pollDelay = 0;
       if (state.running?.attemptId !== attempt || state.running?.draftRevision !== revision || before.length !== state.items.length ||
           before.some((item,i) => item.requestId !== state.items[i]?.requestId)) refreshChat(session);
+      else if (state.running && composerSession === session && !sending.has(session))
+        renderLiveTools(session, state.running, state.pausingAttempt === state.running.attemptId);
     } catch {
       state.pollDelay = Math.min(30000, (state.pollDelay || 2000) * 2);
     } finally {
@@ -1623,6 +1632,13 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
         },
         pending.controller,
         (event) => {
+          if (event.liveTools) {
+            pending.liveTools = event.liveTools;
+            if (Object.keys(event).length === 1) {
+              if (pending.panel?.isConnected) renderLiveTools(session, pending);
+              return;
+            }
+          }
           if (event.drafts) {
             pending.drafts = event.drafts;
             if (session === composerSession) {

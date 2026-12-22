@@ -1,6 +1,7 @@
 import { parse, parseFragment, serializeOuter } from "parse5";
-import { cellImages } from "./cell-images.mjs";
+import { cellImages, editCellImage } from "./cell-images.mjs";
 import { cellAddress, forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
+import { VIDEO_ID_PATTERN } from "../../shared/document-video.mjs";
 import { maxTableSlots } from "../../shared/table-grid.mjs";
 import { FormulaErrors } from "../workspace/formula-errors.mjs";
 import { describeCells, formulaAudit, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
@@ -68,7 +69,7 @@ function tableEditHint(before, matches) {
       const index = cellImages(cell).findIndex(img =>
         img.sourceCodeLocation?.startOffset <= match.from && img.sourceCodeLocation.endOffset >= match.to);
       return item + "!" + address + "。" + (index < 0 ? "" :
-        "修改该图片属性用 edit_online_table 的 edit_image，image_index 为 " + (index + 1) + "。");
+        "修改该图片属性用 edit_online_doc 的 edit_image，image_index 为 " + (index + 1) + "。");
     }
     return item + "。";
   }
@@ -90,7 +91,7 @@ export function preserveDocumentTables(before, after, matches = []) {
     if (table.done) return;
   }
   throw Error("本批正文未修改。" + tableEditHint(before, matches) +
-    "正文编辑请原样保留已有表格，移除涉及表格内部的项再批量提交其余项。表格修改用 edit_online_table，位置不明时用 read_online_file 的 tables 视图。");
+    "正文编辑请原样保留已有表格，移除涉及表格内部的项再批量提交其余项。表格修改用 edit_online_doc，位置不明时用 read_online_file 的 tables 视图。");
 }
 
 export function documentTableAt(html, index) {
@@ -248,6 +249,17 @@ function numberCreatedTables(tables, patches, states) {
   });
 }
 
+function insertedBlock(op) {
+  if (op.op === "create_table") return newTable(op);
+  if (op.op === "insert_video") {
+    if (!VIDEO_ID_PATTERN.test(op.video_id)) throw Error("请使用已上传视频的 video_id");
+    return '<video data-video-id="' + op.video_id + '" controls playsinline preload="metadata"></video>';
+  }
+  const fragment = parseFragment("");
+  editCellImage(fragment, op);
+  return serializeOuter(fragment.childNodes[0]);
+}
+
 export function editDocumentTables(html, operations) {
   if (!Array.isArray(operations) || !operations.length) throw Error("请提供非空的表格操作数组");
   const {tables,blocks,appendAt} = documentIndex(html);
@@ -263,15 +275,15 @@ export function editDocumentTables(html, operations) {
         return;
       }
     }
-    if (op.op === "create_table") {
+    if (!table && ["create_table", "insert_image", "insert_video"].includes(op.op)) {
       let at = appendAt;
       if (op.anchor) {
         const node = op.anchor.startsWith("T") ? required(tables,op.anchor,"表格").node : required(blocks,op.anchor,"正文块");
-        if (op.side !== "before" && op.side !== "after") throw Error("请用 side 指定在定位点的 before 或 after 插入表格");
+        if (op.side !== "before" && op.side !== "after") throw Error("请用 side 指定在定位点的 before 或 after 插入");
         const loc = node.sourceCodeLocation;
         at = op.side === "before" ? loc.startOffset : loc.endOffset;
       } else if (op.side) throw Error("指定 side 时还需提供现有 B 或 T 编号作为 anchor");
-      patches.push({start:at,end:at,content:newTable(op),created:report});
+      patches.push({start:at, end:at, content:insertedBlock(op), ...(op.op === "create_table" && {created:report})});
       return;
     }
     const {node} = required(tables, table, "表格");

@@ -84,8 +84,7 @@ export const workbookOperations = [
   obj({ op: oneOf(["delete_sheet"]), sheet }),
 ];
 
-// New workbooks use the same validators without repeating the complete edit
-// schema twice in the single-file and batch forms of write_online_file.
+// New workbooks share the edit validators without repeating their full schema.
 export const initialOperations = opt(arr(obj({
   op: oneOf(workbookOperations.flatMap(schema => schema.properties.op.enum)),
 }, { additionalProperties: true }), {

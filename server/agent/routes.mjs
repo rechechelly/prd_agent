@@ -8,7 +8,7 @@ import { relatedFiles, targetsFile } from "../../shared/chat-sessions.mjs";
 import { agentHistory, pausedRequest, sessionStore, transcriptPath } from "./history.mjs";
 import { messageQueue, workspaceSnapshot } from "./queue.mjs";
 import { readDraft } from "./workspace-checkpoint.mjs";
-import { pauseAgent, recoverableRequest, runAgent, runningRequest } from "./run.mjs";
+import { pauseAgent, stopAgentTool, recoverableRequest, runAgent, runningRequest } from "./run.mjs";
 import { agentStream } from "./stream.mjs";
 import { retainSources } from "./upload-lifecycle.mjs";
 
@@ -92,7 +92,7 @@ export async function agentRoute(url, req, res, files, chats, input) {
     }
     return history;
   }
-  if (req.method !== "POST" || !["/api/agent", "/api/agent/pause", "/api/agent/queue"].includes(path))
+  if (req.method !== "POST" || !["/api/agent", "/api/agent/pause", "/api/agent/stop-tool", "/api/agent/queue"].includes(path))
     fault("无此接口", 404);
   requireFileId(input, input.doc);
   if (Array.isArray(input.refs)) {
@@ -114,6 +114,7 @@ export async function agentRoute(url, req, res, files, chats, input) {
   const session = findSession(file, input.chatId);
   if (!session) fault("会话不存在，请刷新工作区", 409);
   const storeId = session.storeDoc ?? session.sourceId, storeChat = session.storeChat ?? session.id;
+  if (path === "/api/agent/stop-tool") return stopAgentTool(storeId, storeChat, input.attemptId, input.taskId);
   if (path === "/api/agent/pause") return pauseAgent(storeId, storeChat, input.attemptId);
   if (path === "/api/agent/queue" || input.queued) {
     const store = transcriptPath(storeId, storeChat);

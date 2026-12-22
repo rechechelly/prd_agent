@@ -66,13 +66,19 @@ export function onlineImages() {
       }),
       resultOutput: image => [image],
       async execute({image_id, ...target}) {
-        const node = workspace.readTarget(target);
+        // Some models repeat a file type for a current screenshot. Its content
+        // ID must still belong to the requested file at the requested revision.
+        const node = workspace.readTarget(target.version === undefined ? { id: target.id } : target);
         if (!node.imageIds?.has(image_id)) throw Error("此文件或版本中没有指定图片，请按文件 ID 核对正文中的图片 ID。");
         return forModel(image_id, node.title, model);
       },
     });
   }
   return { projectHtml, restoreHtml, readTool, forModel,
-    registerAttachment(id, load) { if (!originals.has(id)) originals.set(id, load); },
+    registerAttachment(id, load) {
+      if (originals.has(id)) return;
+      originals.set(id, load);
+      return () => originals.delete(id);
+    },
   };
 }

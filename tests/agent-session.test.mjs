@@ -59,7 +59,7 @@ for (const [action, title] of [
       requests.push(JSON.parse(body).messages);
       if (requests.length === 1) return respond(res,[
         ["read_online_file",{id:other.id}],
-        ["edit_online_file",{id:other.id,old_text:"old",new_text:"draft"}],
+        ["edit_online_html",{id:other.id,old_text:"old",new_text:"draft"}],
         ["write",{path:"scratch.csv",content:"A,B\n1,2"}],
       ]);
       if (requests.length === 2) return controller.abort();
@@ -178,7 +178,7 @@ test("forks inherit the selected turn's file version and stay independent after 
     const question = text.split("User: ").at(-1);
     if (question === "inspect") return respond(res,[["read",{path:currentPath}]]);
     const from = question === "branch" ? "draft" : "original";
-    respond(res,[["edit_online_file",{id:doc.id,base_version:version(from),old_text:from,new_text:question}]]);
+    respond(res,[["edit_online_doc",{id:doc.id,base_version:version(from),old_text:from,new_text:question}]]);
   });
   await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -235,10 +235,10 @@ test("forked canvas references and restored secondary files agree across a pause
     requests.push(messages);
     switch (requests.length) {
       case 1: return respond(res,[
-        ["draw_online_canvas",{id:board.id,elements:[{id:"start", type:"rectangle", text:"Draft box", x:0,y:0,width:150,height:70}]}],
-        ["edit_online_file",{id:page.id,old_text:"saved",new_text:"draft"}],
+        ["edit_online_canvas",{id:board.id,elements:[{id:"start", type:"rectangle", text:"Draft box", x:0,y:0,width:150,height:70}]}],
+        ["edit_online_html",{id:page.id,old_text:"saved",new_text:"draft"}],
       ]);
-      case 3: return respond(res,[["edit_online_file",{id:page.id,old_text:"draft",new_text:"saved"}]]);
+      case 3: return respond(res,[["edit_online_html",{id:page.id,old_text:"draft",new_text:"saved"}]]);
       case 4: return controller.abort();
       case 5: return respond(res,[
         ["read",{path:"../online/" + page.id + ".html"}],
@@ -358,4 +358,79 @@ test("source cleanup keeps queued, failed and unsent copies until their owning s
   assert.equal(attachment(draft.id).characters, draft.characters);
   releaseSources([editing], []);
   assert.throws(() => attachment(draft.id), {status:404});
+});
+
+test("HTML draft status is temporary and does not block further local work", {timeout:20000}, async t => {
+  const doc = {id:randomUUID(), type:"交互 HTML", title:"Prototype", html:"<main>Before</main>"};
+  const session = {id:randomUUID(),sourceId:doc.id,messages:[]};
+  const requests = [];
+  const server = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    requests.push(JSON.parse(body).messages);
+    if (requests.length <= 6) return respond(res,[["read",{path:"../online/" + doc.id + ".html"}]]);
+    if (requests.length === 7) return respond(res,[["edit_online_html",{id:doc.id,old_text:"Before",new_text:"After"}]]);
+    respond(res);
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const provider = {name:"test",model:"test",secret:"local",base:"http://127.0.0.1:" + server.address().port + "/v1"};
+  const req = {mode:"chat",doc:doc.id,question:"Update this page",refs:[],requestId:randomUUID()};
+  const result = await runAgent({doc,docs:[doc],session},req,provider,{signal:t.signal});
+  assert.equal(result.proposed,"<main>After</main>");
+  assert.equal(requests.length,8);
+  assert.equal(requests.filter(messages => JSON.stringify(messages).includes("Workspace status: no online draft")).length,1);
+  assert.deepEqual(requests.at(-1).filter(m => m.role === "tool").slice(0,6).map(m => m.content),Array(6).fill(doc.html));
+});
+
+test("Pi validates the eight typed tools and returns a single up-to-date draft of each file", {timeout:15000}, async t => {
+  const doc = {id:randomUUID(),type:"文档",title:"Root",html:"<p>Original</p>"};
+  const session = {id:randomUUID(),sourceId:doc.id,messages:[],contextWindow:200000};
+  const results = [];
+  const server = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const {messages} = JSON.parse(body);
+    if (!results.length && messages.at(-1).role === "user") return respond(res, [
+      ["write_online_doc", {parent_id:null,title:"Requirements",content:"<h1>Report</h1>",
+        operations:[{op:"create_table",headers:["Unit price","Total"],rows:[["4",""]]}]}],
+      ["write_online_table", {parent_id:null,title:"Revenue",operations:[
+        {op:"set_cells",sheet:"Sheet1",cells:[{cell:"B2",value:106}]}]}],
+      ["write_online_canvas", {parent_id:null,title:"Flow",elements:[{id:"start",type:"rectangle",text:"Start"}]}],
+      ["write_online_html", {parent_id:null,title:"Dashboard.html",content:"<main>Draft</main>"}],
+    ]);
+    const receipts = messages.filter(m => m.role === "tool").slice(-4).map(m => {
+      try {return JSON.parse(m.content);} catch {return {error:m.content};}
+    });
+    results.push(receipts);
+    if (results.length > 1 || receipts.length !== 4 || !receipts.every(r => r.id)) return respond(res);
+    const [document,book,canvas,page] = receipts;
+    respond(res, [
+      ["edit_online_doc", {id:document.id,base_version:document.content_version,operations:[
+        {op:"set_cells",table:"T1",cells:[{cell:"B2",formula:"=A2*3"}]}]}],
+      ["edit_online_table", {id:book.id,base_version:book.content_version,operations:[
+        {op:"fill_range",sheet:"Sheet1",range:"C2:C2",formula:"=B2/1.06"}]}],
+      ["edit_online_canvas", {id:canvas.id,elements:[
+        {id:"end",type:"ellipse",text:"End"},{id:"link",type:"arrow",from:"start",to:"end"}]}],
+      ["edit_online_html", {id:page.id,base_version:page.content_version,old_text:"Draft",new_text:"Revenue"}],
+    ]);
+  });
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const provider = {name:"test",model:"test",secret:"local",base:"http://127.0.0.1:"+server.address().port+"/v1"};
+  const result = await runAgent({doc,docs:[doc],session}, {requestId:randomUUID(),question:"Prepare the reports",refs:[]}, provider, {signal:t.signal});
+  assert.equal(result.toolCalls.length,8, JSON.stringify(results).slice(-1000));
+  assert.ok(result.toolCalls.every(c => c.status === "done"),JSON.stringify(result.toolCalls));
+  assert.equal(result.workspaceFiles.length,4);
+  const page = result.workspaceFiles.find(f=>f.title==="Dashboard.html");
+  assert.equal(page.type,"交互 HTML");
+  assert.equal(page.html,"<main>Revenue</main>");
+  const created = results[0][3], edited = results[1][3];
+  assert.equal(edited.id,created.id);
+  assert.equal(edited.path,created.path);
+  assert.equal(edited.content_version,contentVersion(page.html));
+  assert.notEqual(edited.content_version,created.content_version);
+  assert.equal(results[1][1].sample[0].value,100);
+  assert.equal(result.workspaceFiles.find(f=>f.title==="Flow").drawing.elements.length,3);
+  assert.match(result.workspaceFiles.find(f=>f.title==="Requirements").html,/A2\*3/);
 });

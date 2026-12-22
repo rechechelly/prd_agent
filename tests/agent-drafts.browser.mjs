@@ -16,15 +16,10 @@ async function fixture(t, initial = { title: "项目说明", type: "文档", htm
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => { server.closeAllConnections(); server.close(); });
-  const page = await savedWorkspace(t, await launchBrowser(t), source);
+  const page = await savedWorkspace(t, await launchBrowser(t), source, { completionEnabled: false });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  const { revision } = await (await page.request.get("/api/workspace")).json();
-  const initialized = await page.request.post("/api/workspace", { data: {
-    revision, data: { docs: [source], folders: [], chats: [], completionEnabled: false },
-  } });
-  assert.ok(initialized.ok(), await initialized.text());
   const saved = await page.request.post("/api/providers/save", { data: {
     name: "Local", base: "http://127.0.0.1:" + server.address().port + "/v1", apiKey: "local", models: ["fixture"],
   } });
@@ -49,6 +44,15 @@ async function fixture(t, initial = { title: "项目说明", type: "文档", htm
     const { res, messages } = await request();
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     res.flushHeaders();
+    function replyTools(tools) {
+      const delta = tools ? { tool_calls: tools.map(([name, args], index) => ({
+        index, id: "call_" + randomUUID(), type: "function", function: { name, arguments: JSON.stringify(args) },
+      })) } : { content: "核验完成" };
+      for (const [part, finish_reason] of [[{ role: "assistant", ...delta }, null], [{}, tools ? "tool_calls" : "stop"]])
+        res.write("data: " + JSON.stringify({ id: "test", model: "fixture", object: "chat.completion.chunk",
+          choices: [{ index: 0, delta: part, finish_reason }] }) + "\n\n");
+      res.end("data: [DONE]\n\n");
+    }
     return {
       messages,
       result() {
@@ -56,14 +60,8 @@ async function fixture(t, initial = { title: "项目说明", type: "文档", htm
         assert.equal(last.role, "tool");
         return JSON.parse(last.content);
       },
-      reply(name, args) {
-        const delta = name ? { tool_calls: [{ index: 0, id: "call_" + randomUUID(), type: "function",
-          function: { name, arguments: JSON.stringify(args) } }] } : { content: "核验完成" };
-        for (const [part, finish_reason] of [[{ role: "assistant", ...delta }, null], [{}, name ? "tool_calls" : "stop"]])
-          res.write("data: " + JSON.stringify({ id: "test", model: "fixture", object: "chat.completion.chunk",
-            choices: [{ index: 0, delta: part, finish_reason }] }) + "\n\n");
-        res.end("data: [DONE]\n\n");
-      },
+      replyTools,
+      reply: (name, args) => replyTools(name ? [[name, args]] : undefined),
     };
   }
   const row = title => page.locator(".agentDraftRow").filter({ hasText: title });
@@ -84,7 +82,7 @@ async function fixture(t, initial = { title: "项目说明", type: "文档", htm
   return { page, source, send, next, request, row, card, pause, snapshot, savedState, calls: () => calls };
 }
 
-const document = { type: "document", parent_id: null, title: "结算需求", content: "<p>初版规则</p>" };
+const document = { parent_id: null, title: "结算需求", content: "<p>初版规则</p>" };
 
 test("展开长工具记录时暂停始终固定在输出区底部，切换会话后只控制当前任务", { timeout: 30000 }, async t => {
   const { page, source, send, next, savedState } = await fixture(t);
@@ -139,7 +137,7 @@ test("展开长工具记录时暂停始终固定在输出区底部，切换会�
 test("另一窗口可在英文窄屏中暂停同一会话，草稿标识和底部按钮同步更新", { timeout: 30000 }, async t => {
   const { page, send, next, row } = await fixture(t);
   const input = await send("创建结算需求");
-  (await next()).reply("write_online_file", document);
+  (await next()).reply("write_online_doc", document);
   await next();
   await row(document.title).waitFor();
   const viewer = await page.context().browser().newPage({
@@ -169,7 +167,7 @@ test("另一窗口可在英文窄屏中暂停同一会话，草稿标识和底�
 test("接手的文档正常支持双 Tab 补全、保存并基于该文件新开会话", { timeout: 30000 }, async t => {
   const { page, send, next, request, row, card, pause, savedState, snapshot } = await fixture(t);
   const original = await send("创建一份结算需求");
-  (await next()).reply("write_online_file", document);
+  (await next()).reply("write_online_doc", document);
   const { id } = (await next()).result();
   await row(document.title).waitFor();
   await pause();
@@ -210,7 +208,7 @@ test("接手的文档正常支持双 Tab 补全、保存并基于该文件新开
 test("一次新建、四次编辑只更新同一份只读草稿，任务完成后才可直接编辑", { timeout: 30000 }, async t => {
   const { page, source, send, next, row, snapshot, savedState } = await fixture(t);
   await send("生成并逐步修订结算需求");
-  (await next()).reply("write_online_file", document);
+  (await next()).reply("write_online_doc", document);
   let pending = await next();
   const { id, content_version } = pending.result();
   let version = content_version;
@@ -221,7 +219,7 @@ test("一次新建、四次编辑只更新同一份只读草稿，任务完成�
   await frame.getByText(text, { exact: true }).waitFor();
   for (let i = 1; i <= 4; i++) {
     const revised = "第" + i + "次修订";
-    pending.reply("edit_online_file", { id, base_version: version, old_text: text, new_text: revised });
+    pending.reply("edit_online_doc", { id, base_version: version, old_text: text, new_text: revised });
     pending = await next();
     const edit = pending.result();
     assert.equal(edit.id, id);
@@ -249,17 +247,17 @@ test("一次新建、四次编辑只更新同一份只读草稿，任务完成�
 test("后续编辑失败时暂停并接手，保留上一次成功的内容", { timeout: 30000 }, async t => {
   const { page, send, next, row, pause, snapshot, savedState, calls } = await fixture(t);
   await send("生成结算需求并更新规则");
-  (await next()).reply("write_online_file", document);
+  (await next()).reply("write_online_doc", document);
   const write = await next();
   const { id, content_version } = write.result();
-  write.reply("edit_online_file", { id, base_version: content_version, old_text: "初版规则", new_text: "已修订规则" });
+  write.reply("edit_online_doc", { id, base_version: content_version, old_text: "初版规则", new_text: "已修订规则" });
   const edit = await next();
   assert.notEqual(edit.result().content_version, content_version);
   await row(document.title).click();
   const preview = page.locator(".draftPreview[open]");
   const frame = preview.frameLocator("iframe");
   await frame.getByText("已修订规则").waitFor();
-  edit.reply("edit_online_file", { id, base_version: content_version, old_text: "初版规则", new_text: "过期写入" });
+  edit.reply("edit_online_doc", { id, base_version: content_version, old_text: "初版规则", new_text: "过期写入" });
   const failed = (await next()).messages.at(-1);
   assert.equal(failed.role, "tool");
   assert.match(failed.content, /版本|version/i);
@@ -275,45 +273,73 @@ test("后续编辑失败时暂停并接手，保留上一次成功的内容", { 
   assert.equal(doc.html, "<p>已修订规则</p>");
 });
 
+test("本地 HTML 导入后实时预览，替换同一份草稿，暂停接手保留最后一次导入", { timeout: 30000 }, async t => {
+  const { page, send, next, row, pause, snapshot, savedState } = await fixture(t);
+  const file = { title: "账户余额.html", parent_id: null, import_file: "view.html" };
+  await send("新建一个余额充值的 HTML 原型");
+  (await next()).reply("write", { path: file.import_file, content: "<button>充值</button>" });
+  (await next()).reply("write_online_html", file);
+  const created = await next();
+  const { id, content_version } = created.result();
+  await row(file.title).click();
+  const preview = page.locator(".draftPreview[open]");
+  const frame = preview.frameLocator("iframe");
+  await frame.getByRole("button", { name: "充值" }).waitFor();
+  const html = '<button onclick="this.textContent=\'已点击\'">余额充值</button>';
+  created.reply("write", { path: file.import_file, content: html });
+  (await next()).reply("edit_online_html", { id, base_version: content_version, replace_all: true, import_file: file.import_file });
+  const edited = (await next()).result();
+  assert.equal(edited.id, id);
+  assert.notEqual(edited.content_version, content_version);
+  await frame.getByRole("button", { name: "余额充值" }).click();
+  await frame.getByRole("button", { name: "已点击" }).waitFor();
+  assert.equal(await row(file.title).count(), 1);
+  await pause(preview.locator(".draftPause"));
+  await preview.locator(".draftTakeover").click();
+  await page.locator('[data-node="' + id + '"]').waitFor();
+  await savedState();
+  assert.equal((await snapshot([id])).docs.find(d => d.id === id).html, html);
+});
+
 test("四类新文件实时预览，暂停刷新后直接接手，原会话按用户新保存的正文修改", { timeout: 45000 }, async t => {
   const { page, source, send, next, row, card, pause, snapshot, savedState, calls } = await fixture(t);
-  const list = [
-    { type: "html", parent_id: null, title: "结算页.html", content: "<button>提交账单</button>" },
-    document,
-    { type: "spreadsheet", parent_id: null, title: "结算清单", operations: [
+  const files = {
+    html: { parent_id: null, title: "结算页.html", content: "<button>提交账单</button>" },
+    doc: document,
+    table: { parent_id: null, title: "结算清单", operations: [
       { op: "set_cells", sheet: "Sheet1", cells: [{ cell: "A1", value: 12 }, { cell: "B1", formula: "=A1*2" }] },
     ] },
-    { type: "canvas", parent_id: null, title: "结算流程", content: JSON.stringify({ elements: [
+    canvas: { parent_id: null, title: "结算流程", elements: [
       { id: "bill", type: "rectangle", text: "生成账单", x: 20, y: 20, width: 160, height: 60 },
-    ] }) },
-  ];
+    ] },
+  };
   const input = await send("新建需求文档、结算页、表格和画布");
-  (await next()).reply("write_online_file", { list });
+  (await next()).replyTools(Object.entries(files).map(([type, file]) => ["write_online_" + type, file]));
   const written = await next();
-  const receipts = written.result();
-  assert.deepEqual(receipts.map(r => r.title), list.map(f => f.title));
+  const receipts = written.messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
+  assert.deepEqual(receipts.map(r => r.title), Object.values(files).map(f => f.title));
   const ids = receipts.map(r => r.id);
   const [, notes] = receipts;
   const preview = page.locator(".draftPreview[open]");
-  for (const file of list) {
+  for (const [type, file] of Object.entries(files)) {
     await card.filter({ hasText: file.title }).first().waitFor();
     assert.equal(await row(file.title).locator(".draftBadge").textContent(), "正在生成");
     assert.equal(await row(file.title).locator("i").getAttribute("data-ico"),
-      { html:"code", document:"doc", spreadsheet:"table", canvas:"board" }[file.type]);
+      { html:"code", doc:"doc", table:"table", canvas:"board" }[type]);
     assert.equal(await row(file.title).getAttribute("aria-haspopup"), "dialog");
     await row(file.title).click();
     await preview.waitFor();
     assert.match(await preview.locator(".draftPreviewBar [role=status]").textContent(), /只读/);
     assert.equal(await page.locator("#newChat").evaluate(el => document.elementFromPoint(
       el.getBoundingClientRect().left + 2, el.getBoundingClientRect().top + 2)?.closest("#newChat") != null), false);
-    if (file.type === "document") await preview.frameLocator("iframe").getByText("初版规则").waitFor();
-    if (file.type === "html") {
+    if (type === "doc") await preview.frameLocator("iframe").getByText("初版规则").waitFor();
+    if (type === "html") {
       const frame = preview.frameLocator("iframe");
       await frame.getByRole("button", { name: "提交账单" }).waitFor();
       assert.ok(await preview.locator("iframe").evaluate(el => el.contentDocument === null));
     }
-    if (file.type === "spreadsheet") await preview.locator(".ss-cell[data-cell=B1]").filter({ hasText: "24" }).waitFor();
-    if (file.type === "canvas") await preview.locator("img").waitFor();
+    if (type === "table") await preview.locator(".ss-cell[data-cell=B1]").filter({ hasText: "24" }).waitFor();
+    if (type === "canvas") await preview.locator("img").waitFor();
     await page.keyboard.press("Escape");
     await preview.waitFor({ state: "hidden" });
   }
@@ -323,7 +349,7 @@ test("四类新文件实时预览，暂停刷新后直接接手，原会话按�
   await frame.getByText("初版规则").waitFor();
   assert.equal(await frame.locator("body").evaluate(node => node.isContentEditable), false);
   assert.equal(await preview.locator(".draftTakeover").count(), 0);
-  written.reply("edit_online_file", { id: notes.id, old_text: "初版规则", new_text: "修订规则" });
+  written.reply("edit_online_doc", { id: notes.id, old_text: "初版规则", new_text: "修订规则" });
   const edited = (await next()).result();
   assert.notEqual(edited.content_version, notes.content_version);
   await frame.getByText("修订规则").waitFor();
@@ -345,7 +371,7 @@ test("四类新文件实时预览，暂停刷新后直接接手，原会话按�
   assert.equal(state.docs.length, 5);
   const [html, doc, book, board] = ids.map(id => state.docs.find(d => d.id === id));
   assert.match(doc.html, /修订规则/);
-  assert.equal(html.html, list[0].content);
+  assert.equal(html.html, files.html.content);
   assert.equal(book.workbook.sheets[0].cells.B1.formula, "=A1*2");
   assert.ok(board.scene.some(e => e.text === "生成账单"));
   assert.ok(state.chats.find(c => c.id === input.chatId).messages.some(m => ids.every(id => m.written?.includes(id))));
@@ -370,7 +396,7 @@ test("四类新文件实时预览，暂停刷新后直接接手，原会话按�
   change.reply("read", { path: notes.path });
   const read = await next();
   assert.equal(read.messages.at(-1).content, saved.html);
-  read.reply("edit_online_file", { id: doc.id, base_version: current.content_version,
+  read.reply("edit_online_doc", { id: doc.id, base_version: current.content_version,
     old_text: "有效合同", new_text: "有效合同，续租时新增一条记录" });
   const review = await next();
   assert.equal(review.result().id, doc.id);
@@ -383,13 +409,13 @@ test("四类新文件实时预览，暂停刷新后直接接手，原会话按�
 test("已有文件拒绝同名新建，多次编辑保留正式文件，完成时合并审阅", { timeout: 30000 }, async t => {
   const { page, source, send, next, snapshot, savedState } = await fixture(t);
   await send("更新现有项目说明");
-  (await next()).reply("write_online_file", { ...document, title:source.title });
+  (await next()).reply("write_online_doc", { ...document, title:source.title });
   const duplicate = await next();
   assert.match(duplicate.messages.at(-1).content, /同名文件已存在/);
-  duplicate.reply("edit_online_file", { id:source.id, old_text:"已保存的原文", new_text:"中间版本" });
+  duplicate.reply("edit_online_doc", { id:source.id, old_text:"已保存的原文", new_text:"中间版本" });
   const first = await next();
   assert.equal(first.result().id, source.id);
-  first.reply("edit_online_file", { id:source.id, old_text:"中间版本", new_text:"最后修订" });
+  first.reply("edit_online_doc", { id:source.id, old_text:"中间版本", new_text:"最后修订" });
   const done = await next();
   assert.equal(done.result().id, source.id);
   assert.equal(await page.locator(".agentDraftRow, .agentDraftCard").count(), 0);
@@ -415,10 +441,10 @@ test("接手新增 PRD 时原 HTML 改动仍须审阅，Undo 仅撤回原文件�
     title: "续租原型.html", type: "交互 HTML", html: "<main>原始列表</main>",
   });
   const input = await send("按当前原型生成一份 PRD，同时修改原型中的列表标题");
-  (await next()).reply("write_online_file", { ...document, parent_id: source.id });
+  (await next()).reply("write_online_doc", { ...document, parent_id: source.id });
   const write = await next();
   const { id } = write.result();
-  write.reply("edit_online_file", { id: source.id, old_text: "原始列表", new_text: "续租列表" });
+  write.reply("edit_online_html", { id: source.id, old_text: "原始列表", new_text: "续租列表" });
   assert.equal((await next()).result().id, source.id);
   assert.equal(await page.locator("#agentReview").isVisible(), false);
   await pause();
@@ -452,7 +478,7 @@ for (const discard of [true, false]) {
   test(discard ? "放弃草稿不会归档文件或再次调用模型" : "继续执行使用同一份新建草稿并只交付一次", { timeout: 30000 }, async t => {
     const { page, send, next, row, card, pause, snapshot, savedState, calls } = await fixture(t);
     await send("生成结算需求文档");
-    (await next()).reply("write_online_file", document);
+    (await next()).reply("write_online_doc", document);
     const { id, content_version } = (await next()).result();
     await row(document.title).waitFor();
     await pause();
@@ -464,7 +490,7 @@ for (const discard of [true, false]) {
       await page.locator("#modal #submit").click();
     } else {
       await page.locator("#agentTaskBar .requestControl").filter({ hasText: "继续" }).click();
-      (await next()).reply("edit_online_file", { id, base_version: content_version, old_text: "初版规则", new_text: "恢复后的规则" });
+      (await next()).reply("edit_online_doc", { id, base_version: content_version, old_text: "初版规则", new_text: "恢复后的规则" });
       const final = await next();
       assert.equal(final.result().id, id);
       final.reply();
@@ -482,3 +508,22 @@ for (const discard of [true, false]) {
     if (!discard) assert.match(files[0].html, /恢复后的规则/);
   });
 }
+
+test("真实 Bash 进度可见，停止单个工具后原会话继续接收回答", { timeout: 20000 }, async t => {
+  const { page, send, next } = await fixture(t);
+  await send("查看工具运行进度");
+  (await next()).reply("bash", { command: "echo progress-marker; sleep 25" });
+  const panel = page.locator("#agentLiveTools");
+  await panel.getByText("progress-marker").waitFor({ timeout: 8000 });
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/api/agent/stop-tool")),
+    panel.locator("button").click(),
+  ]);
+  assert.ok(response.ok(), await response.text());
+  const follow = await next();
+  assert.equal(follow.messages.at(-1).role, "tool");
+  assert.match(follow.messages.at(-1).content, /abort|interrupt|cancel|stopped/i);
+  await panel.waitFor({ state: "hidden" });
+  follow.reply();
+  await page.locator("#conversation").getByText("核验完成").first().waitFor();
+});

@@ -122,15 +122,19 @@ export function skillRuntime(catalog, prior = []) {
     const body = text.replace(frontmatter, "").trim();
     if (!body) throw Error("技能正文为空：" + name);
     const previousTools = {
-      read_file: "read_online_file", write_file: "write_online_file",
-      edit_file: "edit_online_file", list_file: "list_online_files", draw_canvas: "draw_online_canvas",
+      read_file: "read_online_file", list_file: "list_online_files",
+      write_file: "write_online_doc, write_online_table, write_online_canvas or write_online_html",
+      edit_file: "edit_online_doc, edit_online_table, edit_online_canvas or edit_online_html",
+      write_online_file: "write_online_html for HTML", edit_online_file: "edit_online_html for HTML",
+      draw_canvas: "edit_online_canvas", draw_online_canvas: "edit_online_canvas",
     };
     const renames = Object.entries(previousTools)
       .filter(([old]) => new RegExp("\\b" + old + "\\b").test(body))
       .map(([old, current]) => old + " → " + current);
     const toolNote = renames.length
-      ? "Use the current tool names: " + renames.join(", ") +
-        ". Read, edit and draw with id. List by parent_id. Create with parent_id, title and type. Root parent_id is null.\n"
+      ? "Use these tool mappings. " + renames.join(", ") +
+        ". Read and edit by id. List by parent_id. Create with parent_id (null at root) and title. " +
+        "Use the suffix doc for documents including their tables, table for workbooks, canvas for diagrams and html for HTML. Omit type for these tools. Use write_online_file with type:'folder' for folders and edit_online_file for moves and renames.\n"
       : "";
     // This short rule is required for every new PRD. Serve it with the bundled
     // entry so one model round can load both. Imported skills own their references.

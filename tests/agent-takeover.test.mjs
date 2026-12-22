@@ -24,7 +24,7 @@ after(async () => {
 });
 
 // Real HTTP model transport, Pi checkpoints, task directories and delivery routes.
-// The stub asks for a file batch, then updates a draft and an existing file.
+// The stub creates four files in one turn, then updates a draft and an existing file.
 function respond(res, tools) {
   const delta = tools ? {tool_calls:tools.map(([name,args],index) => ({
     index, id:"call_" + randomUUID(), type:"function",
@@ -51,24 +51,24 @@ async function pauseAfterWrite(t) {
     const { messages } = JSON.parse(body);
     requests.push(messages);
     switch (requests.length) {
-      case 1: return respond(res,[["write_online_file",{list:[
-        {parent_id:doc.id,type:"document",title:"Notes",content:"<p>Draft</p>"},
-        {parent_id:doc.id,type:"html",title:"Page",content:"<p>HTML</p>"},
-        {parent_id:doc.id,type:"canvas",title:"Map",content:JSON.stringify({elements:[
-          {id:"start",type:"rectangle",text:"Start",x:0,y:0,width:120,height:50} ]})},
-        {parent_id:doc.id,type:"spreadsheet",title:"Report",operations:[
-          {op:"set_cells",sheet:"Sheet1",cells:[{cell:"A1",value:42}]}]},
-      ]}]]);
+      case 1: return respond(res,[
+        ["write_online_doc",{parent_id:doc.id,title:"Notes",content:"<p>Draft</p>"}],
+        ["write_online_html",{parent_id:doc.id,title:"Page",content:"<p>HTML</p>"}],
+        ["write_online_canvas",{parent_id:doc.id,title:"Map",elements:[
+          {id:"start",type:"rectangle",text:"Start",x:0,y:0,width:120,height:50} ]}],
+        ["write_online_table",{parent_id:doc.id,title:"Report",operations:[
+          {op:"set_cells",sheet:"Sheet1",cells:[{cell:"A1",value:42}]}]}],
+      ]);
       case 2:
-        files = JSON.parse(messages.at(-1).content);
+        files = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
         return respond(res,[
-          ["edit_online_file",{id:files[0].id,old_text:"Draft",new_text:"Updated"}],
-          ["edit_online_file",{id:doc.id,old_text:"Source",new_text:"Proposal"}],
+          ["edit_online_doc",{id:files[0].id,old_text:"Draft",new_text:"Updated"}],
+          ["edit_online_doc",{id:doc.id,old_text:"Source",new_text:"Proposal"}],
         ]);
       case 3: return controller.abort();
       case 4:
         if (JSON.stringify(messages.at(-1)).includes("Inspect source")) return respond(res);
-        return respond(res,[["edit_online_file",{id:files[0].id,base_version:contentVersion("<p>Manual edit</p>"),
+        return respond(res,[["edit_online_doc",{id:files[0].id,base_version:contentVersion("<p>Manual edit</p>"),
           old_text:"Manual edit",new_text:"New suggestion"}]]);
       default:
         if (messages.at(-1).role === "user" && JSON.stringify(messages.at(-1)).includes("Read revised files"))
@@ -102,12 +102,15 @@ test("draft previews resolve only a committed creation in the requested chat and
   const preview = (id, fields = {}) => agentRoute(new URL("http://localhost/api/agent/draft?" +
     new URLSearchParams({doc:data.doc.id, chatId:data.session.id, requestId:req.requestId, id, ...fields})),
     {method:"GET"}, {}, data.docs, [data.session,other]);
-  assert.equal(published.length,2);
+  // Intermediate manifests can arrive after each of the four separate writes.
+  for (const drafts of published)
+    assert.deepEqual(drafts.map(d => d.id),identities.slice(0,drafts.length));
+  const complete = published.filter(drafts => drafts.length === 4);
+  assert.equal(complete.length,2);
   assert.deepEqual(history().drafts,published.at(-1));
-  assert.deepEqual(published[0].map(d => d.id),identities);
   assert.ok(published.flat().every(d => Object.keys(d).every(k => ["id","title","parent","type","revision"].includes(k))));
-  assert.notEqual(published[0][0].revision,published[1][0].revision);
-  assert.deepEqual(published[0].slice(1),published[1].slice(1));
+  assert.notEqual(complete[0][0].revision,complete[1][0].revision);
+  assert.deepEqual(complete[0].slice(1),complete[1].slice(1));
   const notes = await preview(identities[0]);
   assert.equal(notes.html,"<p>Updated</p>");
   const book = await preview(identities[3]);

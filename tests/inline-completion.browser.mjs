@@ -52,7 +52,7 @@ async function fixture(t) {
     if (typeof output !== "string") {
       const fileEdit = Array.isArray(output);
       message.tool_calls = [{id:"edit",type:"function",function:{
-        name:fileEdit ? "edit_online_file" : "edit_online_table",
+        name:fileEdit ? (input.blockPath === "source" ? "edit_online_html" : "edit_online_file") : "edit_online_table",
         arguments:JSON.stringify({id:input.id,...(fileEdit ? {list:output} : output)}),
       }}];
     }
@@ -311,6 +311,7 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     const { input, trigger } = await complete(edit(">测试</title>"));
     assert.equal(trigger, "manual");
     assert.equal(input.codeLanguage, "html");
+    assert.equal(input.blockPath, "source");
     assert.ok(input.before.endsWith("<title"));
     assert.ok(input.after.startsWith("\n<style>"));
     await accept(code);
@@ -641,9 +642,11 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
     await accept(prose);
     assert.ok((await saved(sections.id)).includes("设备编号：必填。"));
   });
-  for (const {input, tools, choice, parallel} of calls) {
+  for (const {input, tools, choice, parallel, system} of calls) {
     const names = tools.map(tool => tool.function.name);
-    assert.deepEqual(names, [input.cellContext ? "edit_online_table" : "edit_online_file"]);
+    const expected = input.cellContext ? "edit_online_table" : input.id === source.id ? "edit_online_html" : "edit_online_file";
+    assert.deepEqual(names, [expected]);
+    if (input.id === source.id) assert.match(system, /Call edit_online_html exactly once/);
     assert.equal(choice,"required");
     assert.equal(parallel,false);
   }
@@ -664,6 +667,7 @@ test("长 HTML 补全在截断后仍识别脚本，保留右移运算符和光�
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   const input = await request;
+  assert.deepEqual(calls.at(-1).tools.map(tool => tool.function.name), ["edit_online_html"]);
   assert.match(calls.at(-1).system,/JavaScript expression/);
   assert.doesNotMatch(JSON.stringify(input),/hidden-prefix/);
   assert.equal(input.before.length,3500);

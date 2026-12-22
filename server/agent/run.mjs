@@ -1,3 +1,5 @@
+import { sharedDrafts } from "./shared-drafts.mjs";
+import { childCwd } from "./subagent.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { selectionScope } from "./selection.mjs";
 import { workbookReferences } from "./workbook-references.mjs";
@@ -14,11 +16,13 @@ import { loopPolicy, EndToolRound, compactionSettings, repeatedToolFailures } fr
 import {
   agentInstructions,
   agentInput,
+  prototypeDraftStatus,
   continuationInput,
   continueProse,
   correctToolResult,
 } from "./prompts.mjs";
 import { agentHistory, pausedRequest, pauseKind, transcriptPath, sessionStore, submittedUserEntry } from "./history.mjs";
+import { executionTools, liveToolState, ToolReview } from "./tool-supervision.mjs";
 import { diagnostic, toolProgress } from "./stream.mjs";
 import { requestTokenMeter } from "./token-usage.mjs";
 import { contentVersion, onlineWorkspace } from "../workspace/online-files.mjs";
@@ -55,6 +59,13 @@ export const isSessionRunning = session => active.has(sessionStore(session));
 export const runningRequest = identity => active.get(identity)?.request ?? null;
 const validId = (id) => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id);
 const paused = Symbol("paused");
+export async function stopAgentTool(docId, sessionId, attemptId, taskId) {
+  const run = active.get(transcriptPath(docId, sessionId));
+  if (!validId(attemptId) || !Number.isSafeInteger(taskId) || run?.request.attemptId !== attemptId ||
+      run.pause.signal.aborted || !await run.stopTool?.(taskId))
+    fault("工具已结束或当前不可停止", 409);
+  return { status: "stopping", taskId };
+}
 export async function pauseAgent(docId, sessionId, attemptId) {
   const identity = transcriptPath(docId, sessionId);
   const run = active.get(identity);
@@ -75,7 +86,7 @@ export async function runAgent(
   { doc, docs, session },
   req,
   p,
-  { progress, signal } = {},
+  { progress, signal, reviewDelayMs } = {},
 ) {
   const ownerId = doc.id;
   const storeDoc = session.storeDoc ?? session.sourceId, storeChat = session.storeChat ?? session.id;
@@ -194,6 +205,7 @@ export async function runAgent(
     const model = models.getModel("workspace", p.model);
     const canvas = boardType(doc.type),
       drawing = { patch: saved?.drawing, touched: saved?.drawingTouched ?? !!saved?.drawing };
+    const shared = sharedDrafts(continuing && saved?.delegated);
     const workspace = onlineWorkspace(
       docs,
       ownerId,
@@ -212,7 +224,7 @@ export async function runAgent(
           currentHtml = value;
         },
       },
-      { entries: saved?.entries, changes: saved?.changes, images, drafts, readImportFile: name => readImportFile(name) },
+      { entries: saved?.entries, changes: saved?.changes, images, drafts, readImportFile: shared.readImportFile },
     );
     const documents = saved || drafts.size ? workspace.effective().map(node =>
       node.drawing ? { ...node, scene: [...effectiveCanvas(node).values()] } : node) : docs;
@@ -231,8 +243,8 @@ export async function runAgent(
       ],
       files, scope, model, images, sheetReferences,
     );
-    const { env, inputs, mountSkills, online, readImportFile } =
-      await taskEnvironment(stage, files, skillSet, continuing, identity);
+    const environment = await taskEnvironment(stage, files, skillSet, continuing, identity);
+    const { env, inputs, mountSkills, online, childEnvironment } = environment;
     network = await openTaskNetwork(stage, req.externalApi);
     const toolCalls = continuing
       ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
@@ -255,7 +267,7 @@ export async function runAgent(
       externalApi: req.externalApi ? seal(JSON.stringify(req.externalApi)) : undefined,
       baseHtml: doc.html || "", baseScene: canvas ? doc.scene : undefined,
     }, () => ({
-      current: currentHtml,
+      current: currentHtml, delegated: shared.delegated,
       onlineFiles: workspace.snapshots.references(), inheritedIds: workspace.inheritedIds,
       tableSelection: scope?.checkpoint?.(), appendedLength: scope?.appendedLength?.(),
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch, drawingTouched: drawing.touched,
@@ -267,7 +279,12 @@ export async function runAgent(
       name: "compact_context",
       description: toolDescriptions.compact_context,
       parameters: obj({ focus: opt(str()) }),
-      async execute({ focus }) {
+      async execute({ focus }, api, context) {
+        if (api.env !== env) {
+          const child = await api.conversation(api.conversationId, context);
+          await child.compact(focus, context);
+          return toolReply("Compaction requested for this subtask.");
+        }
         if (rounds.size - lastCompactRound < 2)
           return toolReply("Compaction checked recently. Continue the task.", true);
         lastCompactRound = rounds.size;
@@ -286,7 +303,7 @@ export async function runAgent(
       /统计|汇总|计算|绩效|报价|比价|年表|公式|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|calculate|summari[sz]e|formula|totals?|revenue|commission|performance|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
     const usesTaskFiles = /导入|终端|脚本|技能|命令行|附件|import|csv|tsv|excel|xlsx?|attachment|script|skill|python|pandas|polars|duckdb|bash|shell|cli\b|node\b|npm|pip\d*\b/i.test(req.question);
     const scopedImport = !!scope?.cells && (usesTaskFiles || references.hasTableUpload);
-    const taskTools = createAgentTools({
+    const tools = createAgentTools({
       scopedImport,
       workspace,
       imageTool: images.readTool(workspace, model),
@@ -299,6 +316,8 @@ export async function runAgent(
       compactTool,
       env,
     });
+    const harness = () => h;
+    const taskTools = executionTools(shared.bind(tools, { environment, harness, work }), harness, req.question, reviewDelayMs);
     const registry = createRegistry();
     const rounds = new Set();
     const checkToolFailures = repeatedToolFailures();
@@ -339,13 +358,19 @@ export async function runAgent(
       );
     }
 
+    let draftStatusShown = false;
+    const sharedExt = defineExtension({
+      name: "papersail.workspace",
+      tools: taskTools.filter(t => t.name !== "subagent"),
+      tasks: [ToolReview],
+      hooks: [work.resultHook],
+    });
     const ext = defineExtension({
       name: "documents",
-      tools: taskTools,
+      tools: taskTools.filter(t => t.name === "subagent"),
       tasks: [EndToolRound],
       hooks: [
         toolProgress(toolCalls, progress),
-        work.resultHook,
         hook(CompactionTask, {
           beforeCompact() {
             compactions++;
@@ -354,8 +379,15 @@ export async function runAgent(
         }),
         hook(GenerationTask, {
           beforeRequest({ messages }) {
-            requestTokens = estimateContextTokens(messages).tokens;
+            const context = !draftStatusShown && rounds.size >= 4 && !scope &&
+              doc.type === "交互 HTML" && currentHtml === html && !hasFiles()
+              ? prototypeDraftStatus(messages) : messages;
+            requestTokens = estimateContextTokens(context).tokens;
             progress?.({ label: "正在等待模型响应", contextTokens: requestTokens });
+            if (context !== messages) {
+              draftStatusShown = true;
+              return { messages: context };
+            }
           },
           afterResponse(message) {
             if (message.stopReason === "error" || message.stopReason === "aborted") return;
@@ -380,6 +412,7 @@ export async function runAgent(
               correctionCount++;
               progress?.({ label: "正在核对工具结果并修正" });
               return {
+                kind: "continue",
                 continue: scope ? "Check tool results. Answer questions directly. Submit edits with the tool bound to this selection." : correctToolResult,
               };
             }
@@ -387,13 +420,14 @@ export async function runAgent(
         }),
       ],
     });
+    registry.install(sharedExt);
     registry.install(ext);
     h = await openChatHarness(
       identity,
       {
         models,
         registry,
-        env: () => env,
+        env: async ({ conversationId, cwd }) => cwd === childCwd ? (await childEnvironment(conversationId)).env : env,
         settings: loopPolicy.settings,
       },
     );
@@ -408,7 +442,7 @@ export async function runAgent(
       model: { provider: "workspace", modelId: p.model },
       compaction: compactionSettings(session.contextWindow),
       ...(deepseek && { thinkingLevel: "off" }),
-      extensions: [ext],
+      extensions: [sharedExt, ext],
       tools: taskTools,
       maxTurns: loopPolicy.maxTurns,
       instructions: agentInstructions({
@@ -455,6 +489,7 @@ export async function runAgent(
       skillContext,
       images: currentPictures,
     });
+    const publishLive = liveToolState(active.get(identity), toolCalls, progress, h);
     async function observeSubmission(submission) {
       const abort = () => {
         void root.abort(ctx).catch(() => {});
@@ -465,39 +500,39 @@ export async function runAgent(
       let watch;
       try {
         progress?.({ label: "正在等待模型响应" });
-        if (progress) {
-          let previous = "",
-            lastPartial = 0;
-          const update = (view) => {
-            work.committed(view.docs["pi.live"]?.tools || []);
-            const state = view.docs["pi.live"]?.generation;
-            if (!state) {
-              previous = "";
-              return;
-            }
-            const text =
-              state.message?.content
-                ?.filter((c) => c.type === "text")
-                .map((c) => c.text)
-                .join("") || "";
-            if (!state.retry && !text) return;
-            const label = state.retry ? "模型请求失败，正在重试：" + diagnostic(state.retry.error) : "模型正在输出";
-            const partial = text.slice(-480);
-            if (
-              previous === label + partial ||
-              (partial && Date.now() - lastPartial < 500)
-            )
-              return;
-            previous = label + partial;
-            if (partial) lastPartial = Date.now();
-            progress({ label, partial });
-          };
-          watch = await root.watch(ctx, { min: 1, max: 1 });
-          update(watch.value);
-          watch.start(async (call) => {
-            if (call.kind === "value") update(call.value);
-          });
-        }
+        let previous = "",
+          lastPartial = 0;
+        const update = async (view) => {
+          await publishLive(view.docs["pi.live"]);
+          work.committed(view.docs["pi.live"]?.tools || []);
+          if (!progress) return;
+          const state = view.docs["pi.live"]?.generation;
+          if (!state) {
+            previous = "";
+            return;
+          }
+          const text =
+            state.message?.content
+              ?.filter((c) => c.type === "text")
+              .map((c) => c.text)
+              .join("") || "";
+          if (!state.retry && !text) return;
+          const label = state.retry ? "模型请求失败，正在重试：" + diagnostic(state.retry.error) : "模型正在输出";
+          const partial = text.slice(-480);
+          if (
+            previous === label + partial ||
+            (partial && Date.now() - lastPartial < 500)
+          )
+            return;
+          previous = label + partial;
+          if (partial) lastPartial = Date.now();
+          progress({ label, partial });
+        };
+        watch = await root.watch(ctx, { min: 1, max: 1 });
+        await update(watch.value);
+        watch.start(async (call) => {
+          if (call.kind === "value") await update(call.value);
+        });
         const result = await submission.wait(ctx);
         if ((pause.signal.aborted || signal?.aborted) && result.reason === "aborted") {
           await root.waitForIdle(ctx);
@@ -509,6 +544,7 @@ export async function runAgent(
         signal?.removeEventListener("abort", abort);
         pause.signal.removeEventListener("abort", abort);
         await watch?.stop();
+        await publishLive();
       }
     }
     async function waitSubmission(submission) {
@@ -561,7 +597,7 @@ export async function runAgent(
     async function admit(draft, { initial = false, omitAnswer } = {}) {
       const admission = randomUUID();
       const snapshot = await work.snapshot();
-      work.bind(admission);
+      work.bind(admission, root.id);
       const next = {
         status: "submitted", admission, snapshot, requestId, fileId: ownerId,
         stage: path.basename(stage), conversationId: root.id,
@@ -571,7 +607,7 @@ export async function runAgent(
       };
       const id = await root.commit(async (tx) => {
         if (initial && req.queued) await consumeQueued(tx, requestId);
-        const id = await root.submit(tx, draft);
+        const id = await root.admit(tx, draft);
         if (omitAnswer !== undefined)
           await tx.appendEntry(root.id, { kind: "xuye.retry", edits: [{ target: omitAnswer, action: "omit" }] });
         (await tx.doc(WorkspaceRun)).current = { ...next, submissionId: id };
@@ -607,7 +643,7 @@ export async function runAgent(
     };
     let sub;
     if (recovering) {
-      work.bind(bookmark.admission);
+      work.bind(bookmark.admission, root.id);
       keepStage = admitted = true;
       sub = await h.submission(bookmark.submissionId, ctx);
       const receipt = await sub.status(ctx);
@@ -640,11 +676,9 @@ export async function runAgent(
         .join("")
         .trim() || "";
     let modelReply = await answerModel();
+    const drawingTool = ({ name }) => ["edit_online_canvas", "draw_online_canvas", "draw_canvas"].includes(name);
     const attemptedDrawing = () =>
-      toolCalls.some((t) => t.name === "draw_online_canvas" || t.name === "draw_canvas") ||
-      modelReply?.content?.some(
-        (v) => v.type === "toolCall" && v.name === "draw_online_canvas",
-      );
+      toolCalls.some(drawingTool) || modelReply?.content?.some(v => v.type === "toolCall" && drawingTool(v));
     // A length-stopped tool batch was never executed. Omit only that answer
     // from the next model request, keeping the original image and tool receipts.
     let lastState,

@@ -29,6 +29,26 @@ function upload(name, bytes, pasted = false) {
   return uploadAttachment(request, name, pasted);
 }
 
+test("a captured page offers a separate UI index without inlining extracted text or changing the original", async () => {
+  const source = '<html><body><nav><a>余额充值</a></nav><button>立即兑换</button>' +
+    '<script>' + '/*never-inline*/'.repeat(800) + '</script></body></html>';
+  const bytes = Buffer.from(source);
+  const ref = await upload("pasted-1.html", bytes, true);
+  const file = "upload-" + ref.id + ".html";
+  const index = "upload-" + ref.id + ".outline.txt";
+  for (const historyOnly of [false, true]) {
+    const files = {};
+    const { list } = await prepareReferences([], [{ ...ref, historyOnly }], files);
+    assert.equal(list[0].file, file);
+    assert.equal(list[0].outline_file, index);
+    assert.doesNotMatch(JSON.stringify(list), /余额充值|立即兑换|never-inline/);
+    assert.match(files[index], /余额充值/);
+    assert.match(files[index], /立即兑换/);
+    assert.doesNotMatch(files[index], /never-inline/);
+    assert.deepEqual(Buffer.from(files[file]()), bytes);
+  }
+});
+
 test("text sources preserve original bytes and stay out of inline previews even below the reference budget", async () => {
   const source = "\uFEFF原文🍃,value\r\n" + "0001,name\r\n".repeat(900);
   const bytes = Buffer.from(source);

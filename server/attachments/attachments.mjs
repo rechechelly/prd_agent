@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { db, fault } from "../storage.mjs";
 import { maxAttachmentBytes } from "../../shared/assistant-context.mjs";
 import { decodeDelimited } from "../../shared/delimited.mjs";
-import { TEXT_ATTACHMENT_EXTENSIONS } from "../../shared/pasted-text.mjs";
+import { PASTE_ATTACHMENT_THRESHOLD, TEXT_ATTACHMENT_EXTENSIONS } from "../../shared/pasted-text.mjs";
 import { embeddedImageId, imageDataUrl } from "./image-source.mjs";
 
 db.exec(
@@ -73,7 +73,7 @@ export async function extract(ext, bytes, table) {
   });
   try {
     return await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => child.kill("SIGKILL"), 45000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), ext === "html" || ext === "htm" ? 3000 : 45000);
       child.once("close", () => {
         clearTimeout(timer);
         reject(Error("附件解析中断或超时，请拆分文件后重试。"));
@@ -119,9 +119,15 @@ export async function uploadAttachment(req, title, pasted = false) {
       fault("文本附件需要使用 UTF-8 编码，且不能包含空字符", 422);
     // Each paste has its own lifetime. Forks share this ID, independent drafts do not.
     const id = randomBytes(32).toString("hex");
-    const characters = bytes.toString("utf8").length;
-    db.prepare("INSERT INTO chat_attachments(id,title,content,bytes,characters) VALUES(?,?,'',?,?)")
-      .run(id, title, bytes, characters);
+    const sourceText = bytes.toString("utf8");
+    const characters = sourceText.length;
+    // Parse a large captured page once, off the request thread. An optional
+    // index must never prevent the original attachment from being available.
+    const capturedPage = (ext === "html" || ext === "htm") && characters > PASTE_ATTACHMENT_THRESHOLD &&
+      bytes.length <= 4 * 1024 * 1024 && /<(?:html|body)\b/i.test(sourceText.slice(0, PASTE_ATTACHMENT_THRESHOLD));
+    const outline = capturedPage ? await extract(ext, bytes).catch(() => "") : "";
+    db.prepare("INSERT INTO chat_attachments(id,title,content,bytes,characters) VALUES(?,?,?,?,?)")
+      .run(id, title, outline, bytes, characters);
     return { kind: "upload", id, title, characters };
   }
   const id = createHash("sha256")

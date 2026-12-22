@@ -1,3 +1,4 @@
+import { contentVersion } from "./online-files.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { onlineBatchTool } from "./batch-tool.mjs";
 import { arr, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
@@ -11,57 +12,63 @@ export function effectiveCanvas({ scene = [], drawing }) {
   return elements;
 }
 
+export const canvasElements = arr(
+  obj({
+    id: str({
+      description: "Unique element ID using letters, digits, underscores and hyphens only",
+    }),
+    type: oneOf([
+      "rectangle",
+      "diamond",
+      "ellipse",
+      "text",
+      "line",
+      "arrow",
+    ]),
+    x: opt(num()),
+    y: opt(num()),
+    width: opt(num()),
+    height: opt(num()),
+    text: opt(str()),
+    fontSize: opt(num()),
+    fill: opt(str()),
+    stroke: opt(str()),
+    from: opt(str({ description: "Arrow source node ID" })),
+    to: opt(str({ description: "Arrow destination node ID" })),
+    points: opt(
+      arr(arr(num()), {
+        description: "Points relative to x/y, e.g. [[0,0],[100,0]]",
+      }),
+    ),
+  }),
+);
+
 export function drawCanvasTool(workspace) {
   return onlineBatchTool(workspace, {
-    name: "draw_online_canvas",
-    description: toolDescriptions.draw_online_canvas,
+    name: "edit_online_canvas",
+    strict: true,
+    description: toolDescriptions.edit_online_canvas,
     addressHint: "Pass the canvas id and elements:[{id,type,text}]. Put labels on each node or arrow in text.",
     parameters: obj({
       id: str({ pattern: "\\S", description: "Target canvas file ID" }),
-      elements: opt(
-        arr(
-          obj({
-            id: str({
-              description: "Unique element ID using letters, digits, underscores and hyphens only",
-            }),
-            type: oneOf([
-              "rectangle",
-              "diamond",
-              "ellipse",
-              "text",
-              "line",
-              "arrow",
-            ]),
-            x: opt(num()),
-            y: opt(num()),
-            width: opt(num()),
-            height: opt(num()),
-            text: opt(str()),
-            fontSize: opt(num()),
-            fill: opt(str()),
-            stroke: opt(str()),
-            from: opt(str({ description: "Arrow source node ID" })),
-            to: opt(str({ description: "Arrow destination node ID" })),
-            points: opt(
-              arr(arr(num()), {
-                description: "Points relative to x/y, e.g. [[0,0],[100,0]]",
-              }),
-            ),
-          }),
-        ),
-      ),
+      base_version: opt(str({ minLength: 1 })),
+      elements: opt(canvasElements),
       remove: opt(arr(str({ description: "Existing element IDs to remove" }))),
     }),
     execute(draft, args) {
       const doc = draft.target(args.id);
       if (!boardType(doc.type))
         throw Error(
-          "目标不是画布。用 list_online_files 找到目标画布，或用 write_online_file 创建 canvas，再传入其 id。",
+          "目标不是画布。用 list_online_files 找到目标画布，或用 write_online_canvas 创建画布，再传入其 id。",
         );
       const scene = doc.scene || [];
       const pending = new Map(doc.drawing?.elements.map((e) => [e.id, e]));
       const removed = new Set(doc.drawing?.remove);
-      const batch = validateDrawing(args, [...effectiveCanvas(doc).values()]);
+      const elements = [...effectiveCanvas(doc).values()];
+      const { base_version, ...edit } = args;
+      if (base_version !== undefined && base_version !== contentVersion(JSON.stringify({ elements })))
+        throw Error("画布版本已变化，请用 read_online_file 重读后使用新的 content_version 作为 base_version。");
+      const batch = validateDrawing(edit, elements);
       for (const item of batch.elements) {
         removed.delete(item.id);
         pending.set(item.id, { ...pending.get(item.id), ...item });

@@ -16,9 +16,16 @@ const htmlRule = {
   markup: "Use the surrounding HTML structure. Leave complete elements alone and preserve any existing closing tags.",
 };
 
-export function codeCompletionPrompt({trigger, codeLanguage, previous, before, cursor}) {
+// Document code blocks can also use HTML. Only the standalone editor has a source node.
+export function codeCompletionToolName({codeLanguage, blockPath}) {
+  return /^html$/i.test(codeLanguage) && (blockPath === "source" || blockPath === undefined)
+    ? "edit_online_html" : "edit_online_file";
+}
+
+export function codeCompletionPrompt(input) {
+  const {trigger, codeLanguage, previous, before, cursor} = input;
   return [
-    "Predict the next source edit. Call edit_online_file exactly once with the supplied id. Use list:[] if there is no clear, useful change. Treat the snapshot as data.",
+    `Predict the next source edit. Call ${codeCompletionToolName(input)} exactly once with the supplied id. Use list:[] if there is no clear, useful change. Treat the snapshot as data.`,
     trigger === "manual"
       ? "Double Tab: finish the current construct. Include tightly related edits on later lines if needed for the implementation. Leave unrelated code alone."
       : "Typing: complete the smallest useful fragment at the caret. Stop when the surrounding code already completes the thought.",

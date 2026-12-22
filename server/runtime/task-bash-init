@@ -1,7 +1,25 @@
 # Keep the agent's top-level shell in work/. Child scripts manage their own cwd.
 unset BASH_ENV
+# Resolve package subdirectories inside the sandbox. Only install locations
+# are shared, never the whole home, browser profiles or unrelated app data.
+link_install_dir() {
+  # Preserve any directories from a task paused before this setup existed.
+  [[ -d "$TASK_PACKAGES/$1" ]] || /bin/mkdir -p "$TASK_PACKAGES/$1"
+  if [[ ! -e "$2" && ! -L "$2" ]]; then
+    /bin/ln -sn "$TASK_PACKAGES/$1" "$2"
+  fi
+}
+[[ -d .local/share && -d .cache ]] || /bin/mkdir -p .local/share .cache
+link_install_dir bin .local/bin
+link_install_dir lib .local/lib
+link_install_dir share/fonts .local/share/fonts
+link_install_dir share/fonts .fonts
+link_install_dir browsers .cache/ms-playwright
+unset -f link_install_dir
 enable -n cd pushd popd enable
 cd() {
+  # Commands often start with cd "$TMPDIR", which is already the task root.
+  if [[ $# == 1 && $1 -ef . ]]; then return 0; fi
   printf '%s\n' 'The task working directory is fixed. Use paths relative to it, e.g. ../online/<name> or results/output.csv.' >&2
   return 1
 }

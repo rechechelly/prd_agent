@@ -15,6 +15,18 @@ after(async () => {
   await fs.rm(directory, { recursive: true, force: true });
 });
 
+function sandboxTest(name, fn) {
+  test(name, async t => {
+    const sandbox = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "/usr/bin/bwrap";
+    if (!existsSync(sandbox)) return t.skip(`requires ${sandbox}`);
+    try { await fn(); }
+    catch (error) {
+      if (process.platform === "linux" && /bwrap: .*namespace/.test(error.message)) return t.skip(error.message);
+      throw error;
+    }
+  });
+}
+
 async function runTask(identity, command) {
   const stage = await createStage();
   const { env } = await taskEnvironment(stage, {}, { mountForShell() {} }, false, identity);
@@ -54,28 +66,54 @@ with tarfile.open("fixture.tgz", "w:gz") as archive:
     add("cli.js", b"""#!/usr/bin/env node\nconsole.log(require("./index.js"))\n""")
 `;
 
-test("Bash shares installed packages and CLIs across sessions but discards task files", async t => {
-  const sandbox = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "/usr/bin/bwrap";
-  if (!existsSync(sandbox)) return t.skip(`requires ${sandbox}`);
-  try {
-    await runTask("install", `
-      touch scratch.txt
-      python3 -c '${packages}'
-      pip install --no-index --no-deps ./ps_fixture-1.0-py3-none-any.whl
-      npm install --offline --no-audit --no-fund --ignore-scripts ./fixture.tgz
-    `);
-  } catch (error) {
-    if (process.platform === "linux" && /bwrap: .*namespace/.test(error.message)) return t.skip(error.message);
-    throw error;
-  }
+sandboxTest("Bash shares installed packages and CLIs across sessions but discards task files", async () => {
+  await runTask("install", `
+    touch scratch.txt
+    python3 -c '${packages}'
+    pip install --no-index --no-deps ./ps_fixture-1.0-py3-none-any.whl
+    npm install --offline --no-audit --no-fund --ignore-scripts ./fixture.tgz
+  `);
   const output = await runTask("reuse", `
     test ! -e scratch.txt
     test ! -e fixture.tgz
-    python3 -c 'import ps_fixture; print(ps_fixture.value)'
+    python -c 'import ps_fixture; print(ps_fixture.value)'
     ps-python
     node -e 'console.log(require("ps-fixture"))'
     node --input-type=module -e 'import value from "ps-fixture"; console.log(value)'
     ps-node
   `);
   assert.deepEqual(output.split("\n"), ["42", "42", "73", "73", "73"]);
+});
+
+sandboxTest("CLI install paths survive task cleanup without sharing credentials, profiles or unrelated caches", async () => {
+  await runTask("install-cli", `
+    mkdir -p ~/.config/chromium ~/.cache/other ~/.local/share/other
+    touch ~/.config/chromium/Cookies ~/.cache/other/token ~/.local/share/other/data ~/.netrc
+    echo reusable > ~/.local/lib/ps-asset
+    cat > ~/.local/bin/ps-cli <<'SCRIPT'
+#!/bin/sh
+cat "$TASK_PACKAGES/lib/ps-asset"
+SCRIPT
+    chmod +x ~/.local/bin/ps-cli
+    touch "$PLAYWRIGHT_BROWSERS_PATH/ps-browser"
+    touch ~/.fonts/ps-font
+    touch ~/.local/share/fonts/ps-second-font
+  `);
+  const output = await runTask("reuse-cli", `
+    test "$HOME" = "$PWD"
+    cd "$TMPDIR"
+    test "$PWD" = "$HOME"
+    if cd .. 2>/dev/null; then exit 1; fi
+    test ! -e ~/.netrc
+    test ! -e ~/.config/chromium/Cookies
+    test ! -e ~/.cache/other/token
+    test ! -e ~/.local/share/other/data
+    test -e "$PLAYWRIGHT_BROWSERS_PATH/ps-browser"
+    test -e ~/.cache/ms-playwright/ps-browser
+    test -e ~/.local/share/fonts/ps-font
+    test -e ~/.fonts/ps-second-font
+    test -e "$TASK_PACKAGES/share/fonts/ps-font"
+    ps-cli
+  `);
+  assert.equal(output, "reusable");
 });

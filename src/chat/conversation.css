@@ -21,6 +21,22 @@
 }
 .textPreview .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
+#agentLiveTools {
+  margin: 4px 0 6px; padding: 0 9px;
+  border: 1px solid var(--line); border-radius: 10px;
+  color: var(--muted); background: #faf9fc; font-size: 12px;
+}
+#agentLiveTools summary { cursor: pointer; padding: 7px 0; font-weight: 550; color: #514b69; }
+#agentLiveTools ul { margin: 0; padding: 0; list-style: none; max-height: 18vh; overflow: auto; scrollbar-width: thin; }
+#agentLiveTools li { padding: 4px 0; border-top: 1px solid var(--line); }
+#agentLiveTools li[data-parent] { padding-left: 12px; }
+#agentLiveTools li > div { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+#agentLiveTools strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #38354a; }
+#agentLiveTools time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#agentLiveTools button { padding: 4px 6px; color: #ab3831; }
+#agentLiveTools button:hover { background: #fae9e8; }
+#agentLiveTools pre { margin: 0 0 4px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font: 11px/1.5 ui-monospace, monospace; }
+#agentLiveTools pre:empty { display: none; }
 #agentTaskBar {
   display: flex; align-items: center; gap: 8px;
   padding: 6px 2px; border-top: 1px solid var(--line);

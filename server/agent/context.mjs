@@ -62,9 +62,12 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
         originalFile = key + "." + title.split(".").at(-1).toLowerCase();
         files[originalFile] = () => attachmentBytes(ref.id);
         if (item.characters != null) {
-          // The original is the source. Keep even short pastes out of model history.
+          // Keep source and derived text out of model history until requested.
+          const outline = content && /\.html?$/.test(originalFile) ? key + ".outline.txt" : null;
+          if (outline) files[outline] = content;
           list.push({
             title, file: originalFile, characters: item.characters,
+            ...(outline && { outline_file: outline }),
             ...(/\.(csv|tsv)$/.test(originalFile) && { originalFile }),
             ...(ref.historyOnly && { historyOnly: true }),
           });

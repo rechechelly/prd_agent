@@ -5,9 +5,12 @@ const defaultHint = "Pass an online file id. Find it with list_online_files({par
 
 // Pi coerces inputs before execution. Check addressing on the original call so e.g.
 // a boolean parent cannot become null (the root), and stale selectors get a useful error.
-export function defineOnlineTool({ workspace, parameters, addressHint = defaultHint, strict = false, refineErrors, normalize, batch = false, batchContext, execute, ...definition }) {
-  const itemValidator = compile(parameters);
+export function defineOnlineTool({ workspace, parameters, validation = parameters, addressHint = defaultHint, strict = false, refineErrors, normalize, batch = false, batchContext, execute, ...definition }) {
+  // The model can use a compact operation schema. Always validate the complete
+  // item here, including calls restored from an earlier conversation.
+  let itemValidator;
   function checkItem(item, location) {
+    itemValidator ??= compile(validation);
     if (itemValidator.check(item)) return;
     const raw = itemValidator.errors(item);
     const errors = refineErrors?.(item, raw) ?? raw;
@@ -47,9 +50,9 @@ export function defineOnlineTool({ workspace, parameters, addressHint = defaultH
     return args;
   }
   const { required, ...single } = parameters;
-  const batchItem = batchContext
-    ? { ...parameters, required: required.filter(key => !batchContext.fields.includes(key)) }
-    : parameters;
+  // Repeating the full schema in list.items doubles every batch tool's cost.
+  // prepare() already checks each item after merging shared fields.
+  const batchItem = {type:"object", properties:{}, additionalProperties:true};
   return defineTextTool({
     ...definition,
     parameters: batch ? {

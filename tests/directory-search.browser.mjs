@@ -4,13 +4,7 @@ import test from "node:test";
 import { launchBrowser, savedWorkspace } from "./browser-workspace.mjs";
 
 async function workspace(t, docs, folders = []) {
-  const page = await savedWorkspace(t, await launchBrowser(t), docs[0]);
-  const { revision } = await (await page.request.get("/api/workspace")).json();
-  const saved = await page.request.post("/api/workspace", { data: {
-    revision, data: { docs, folders, chats: [], completionEnabled: false },
-  } });
-  assert.ok(saved.ok(), await saved.text());
-  await page.reload();
+  const page = await savedWorkspace(t, await launchBrowser(t), docs, { folders, completionEnabled: false });
   await page.locator("#tree .active").waitFor();
   return page;
 }

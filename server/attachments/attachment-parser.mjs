@@ -3,6 +3,10 @@ import { decodeDelimited } from "../../shared/delimited.mjs";
 // Runs in a short-lived process so a slow parser cannot block the workspace.
 const limit = 2_000_000;
 async function parse(ext, bytes) {
+  if (ext === "html" || ext === "htm") {
+    const { htmlOutline } = await import("./html-outline.mjs");
+    return htmlOutline(bytes.toString("utf8"));
+  }
   if (ext === "csv" || ext === "tsv") {
     const text = decodeDelimited(bytes);
     if (text.includes("\0") || !text.trim()) throw Error("文件内容不是有效的分隔文本。");

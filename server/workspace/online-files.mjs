@@ -4,6 +4,7 @@ import { boardType, onlineFileTypes, sameFileSlot, storedDocumentType } from "..
 import { preserveDocumentTables, readDocumentTables } from "../agent/document-tables.mjs";
 import { editSourceBody, textEditOperations } from "../../shared/online-file-edit.mjs";
 import { changedSourceRanges, searchSource } from "./source-search.mjs";
+import { htmlSyntaxReceipt } from "./html-syntax.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
 import { applyWorkbookOperations, createWorkbook, workbookSheet } from "../../shared/workbook.mjs";
 import { workbookDeliveryChange } from "../../shared/workbook-review.mjs";
@@ -18,8 +19,9 @@ import {
   validateDrawing,
 } from "../../shared/canvas-model.mjs";
 
-function checkOnlineFileSize(content) {
-  if (Buffer.byteLength(content) > 12_000_000) throw Error("单文件超过 12 MB");
+export function checkOnlineFileSize(content) {
+  const size = typeof content === "number" ? content : Buffer.byteLength(content);
+  if (size > 12_000_000) throw Error("单文件超过 12 MB");
 }
 
 export function contentVersion(body) {
@@ -89,13 +91,20 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       entries: entries.map(entry => ({ ...entry })),
       changes: changes.map(change => ({ ...change, base: { ...change.base } })),
     });
-    const result = await apply(draft);
-    if (Object.hasOwn(pending, "html")) await current.write(pending.html);
-    if (Object.hasOwn(pending, "drawing")) current.writeDrawing(pending.drawing);
-    entries = draft.entries;
-    changes = draft.changes;
-    drafts = batchDrafts;
-    return result;
+    const rollback = [];
+    draft.onRollback = fn => rollback.push(fn);
+    try {
+      const result = await apply(draft);
+      if (Object.hasOwn(pending, "html")) await current.write(pending.html);
+      if (Object.hasOwn(pending, "drawing")) current.writeDrawing(pending.drawing);
+      entries = draft.entries;
+      changes = draft.changes;
+      drafts = batchDrafts;
+      return result;
+    } catch (error) {
+      await Promise.allSettled(rollback.map(fn => fn()));
+      throw error;
+    }
   }
   function effective() {
     return [...nodes, ...entries].map((n) => ({
@@ -165,6 +174,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
 
   function read({ id, selection, version, file, view, table, sheet, range, search, table_offset, block_offset, offset, limit, ...extra }, scope) {
     checkFields(extra);
+    if (selection === false && !scope) selection = undefined;
     if (selection !== undefined && (selection !== true || !scope || id !== scope.fileId || version !== undefined || file !== undefined))
       throw Error("补读选区须传本轮选区的 id 和 selection:true。读取整个文件请省略 selection。");
     const n = readTarget({ id, version, file });
@@ -321,6 +331,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       ...receipt,
       id: item.id, parent_id, title, type,
       ...(source !== undefined && { content_version: contentVersion(source), length: source.length }),
+      ...(type === "html" && htmlSyntaxReceipt(source)),
       ...(type === "spreadsheet" && {
         content_version: receipt?.content_version ?? contentVersion(JSON.stringify(item.workbook)),
         sheets: item.workbook.sheets.map(({ id, name }) => ({ id, name })),
@@ -389,7 +400,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     ) {
       if (fileType === onlineFileTypes.spreadsheet) throw Error("修改工作簿请用 edit_online_table：零散单元格用 set_cells，连续区域用 fill_range。");
       if (fileType === onlineFileTypes.canvas)
-        throw Error("编辑画布图元请使用 draw_online_canvas");
+        throw Error("编辑画布图元请使用 edit_online_canvas");
       if ((!richDocument && fileType !== onlineFileTypes.html) || (content === undefined && list === undefined))
         throw Error("该类型不支持此正文操作");
       const body = n.html || "";
@@ -404,7 +415,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       try { edited = editSourceBody(n.id, body, edits); }
       catch (error) {
         if (error.code === "ambiguous_text" && richDocument && /<table\b/i.test(body))
-          error.message += "\n按表或列统一修改时，请用 read_online_file({id,view:'tables'}) 取得表号，再用 edit_online_table 按范围批量处理。";
+          error.message += "\n按表或列统一修改时，请用 read_online_file({id,view:'tables'}) 取得表号，再用 edit_online_doc 按范围批量处理。";
         throw error;
       }
       const after = edited.content;
@@ -415,6 +426,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         update.html = original;
         const projected = images ? images.projectHtml(original) : after;
         receipt = { content_version: contentVersion(projected), length: projected.length,
+          ...(fileType === onlineFileTypes.html && htmlSyntaxReceipt(projected)),
           ...(partial && changedSourceRanges(body, after, edited.matches, projected === after)) };
       }
     }
@@ -518,6 +530,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     get inheritedIds() { return [...(drafts?.keys() ?? [])]; },
     original: id => nodes.find(node => node.id === id),
     effective, target, source, readTarget, readImportFile, saveDrawing, read, list, create, editWorkbook, transaction,
+    registerImage: images?.registerAttachment,
     edit: args => applyEdit(args, preserveDocumentTables),
     async saveDocumentHtml(id, base_version, content) {
       const result = await applyEdit({ id, base_version, content, replace_all: true });

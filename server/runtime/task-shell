@@ -31,11 +31,14 @@ case "$(/usr/bin/uname -s)" in
     ;;
   Linux)
     if [ ! -x /usr/bin/bwrap ]; then echo 'Bash requires bubblewrap (bwrap) on this server' >&2; exit 126; fi
+    tmp="${work%/*}/tmp"
+    case "${work##*/}" in child-*) tmp="$tmp-${work##*/}" ;; esac
     # Recreate the mount points and node_modules link per invocation, even
     # when the workspace itself lives under the task's persistent /tmp.
     exec /usr/bin/bwrap --unshare-all --die-with-parent --new-session --ro-bind /usr /usr \
       --ro-bind /bin /bin --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
-      --dev /dev --proc /proc --bind "${work%/*}/tmp" /tmp \
+      --ro-bind-try /etc/fonts /etc/fonts --ro-bind-try /etc/alternatives /etc/alternatives \
+      --dev /dev --proc /proc --bind "$tmp" /tmp \
       --tmpfs "${work%/*}" --bind "$work" "$work" \
       --ro-bind "${work%/*}/inputs" "${work%/*}/inputs" \
       --ro-bind "${work%/*}/online" "${work%/*}/online" \

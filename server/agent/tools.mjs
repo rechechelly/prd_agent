@@ -1,5 +1,7 @@
+import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { defineTextTool } from "./text-tool.mjs";
 import { onlineBatchTool } from "../workspace/batch-tool.mjs";
+import { subagentTool } from "./subagent.mjs";
 import { selectionEditTool } from "./selection-tool.mjs";
 import { onlineTableTool } from "./table-tool.mjs";
 import { onlineFileTools } from "../workspace/file-tools.mjs";
@@ -7,7 +9,6 @@ import { contentVersion } from "../workspace/online-files.mjs";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
-import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { drawCanvasTool } from "../workspace/canvas-tools.mjs";
 import { renderDelivery } from "../render.mjs";
 import { discoverSkills } from "../skills.mjs";
@@ -54,6 +55,7 @@ export function createAgentTools({
     ...taskFileTools(env.cwd, inputs),
     onlineBatchTool(workspace, {
       name: "embed_view_screenshots",
+      strict: true,
       description: toolDescriptions.embed_view_screenshots,
       addressHint: "Pass the target document_id and prototype html_id.",
       parameters: obj({
@@ -94,11 +96,12 @@ export function createAgentTools({
     drawCanvasTool(workspace),
     compactTool,
   ];
-  if (!scope) return [...availableTools, onlineTableTool(workspace)];
+  if (!scope) return [...availableTools, onlineTableTool(workspace), subagentTool];
   const scopedTools = availableTools.filter(tool =>
     ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name) ||
     (scopedImport && scope.cells && ["bash", "write", "edit"].includes(tool.name))
   );
-  scopedTools.push(scope.cells ? onlineTableTool(workspace, scope) : selectionEditTool(workspace, scope));
+  if (scope.cells) scopedTools.push(onlineTableTool(workspace, scope));
+  else scopedTools.push(selectionEditTool(workspace, scope));
   return scopedTools;
 }

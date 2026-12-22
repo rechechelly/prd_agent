@@ -13,6 +13,7 @@ const { onlineWorkspace, contentVersion } = await import("../server/workspace/on
 const { onlineSnapshots } = await import("../server/workspace/online-snapshots.mjs");
 const { onlineFileTools } = await import("../server/workspace/file-tools.mjs");
 const { onlineImages } = await import("../server/workspace/online-images.mjs");
+const { sharedDrafts } = await import("../server/agent/shared-drafts.mjs");
 const { drawCanvasTool } = await import("../server/workspace/canvas-tools.mjs");
 const { onlineTableTool } = await import("../server/agent/table-tool.mjs");
 const { selectionScope } = await import("../server/agent/selection.mjs");
@@ -152,6 +153,7 @@ test("a selection never mounts the containing HTML and projection failures do no
   assert.equal(current.path_scope,"selection");
   assert.equal(await contents(current),"before");
   const edit = selectionEditTool(workspace,scope);
+  assert.equal(edit.name, "edit_online_html");
   const receipt = await ok(edit,{id:"page",content:"after"});
   assert.equal(await contents(receipt),"after");
   online.put = async () => { throw Error("disk full"); };
@@ -160,4 +162,74 @@ test("a selection never mounts the containing HTML and projection failures do no
   assert.match(warning.path_warning,/unavailable/);
   assert.equal(workspace.target("page").html,"<p>final</p>");
   await assert.rejects(contents(receipt),{code:"ENOENT"});
+});
+
+test("a redundant file hint for a current screenshot never changes image membership or version", async () => {
+  const images = onlineImages();
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const current = {...doc, html:'<img src="data:image/png;base64,' + pixel + '">'};
+  const workspace = onlineWorkspace([current, page], doc.id, null, {images});
+  const tool = images.readTool(workspace, {input:["text","image"]});
+  const [image_id] = workspace.readTarget({id:doc.id}).imageIds;
+  const args = {id:doc.id, image_id, file:"html"};
+  const result = await tool.execute(args);
+  assert.ok(!result.isError, result.output[0].text);
+  assert.equal(result.output[0].type, "image");
+  assert.equal((await tool.execute({...args,version:3})).isError, true);
+  assert.equal((await tool.execute({...args,id:page.id})).isError, true);
+});
+
+test("parent and child compare versions under one commit lock for every online file type", async () => {
+  const {workspace, write, read, table, contents} = await start("cas");
+  const board = await ok(write, {parent_id:null, title:"Flow", type:"canvas"});
+  const shared = sharedDrafts(true);
+  const env = {}, child = {};
+  const environment = {env, childEnvironment: async () => ({env:child})};
+  const firstCommit = Promise.withResolvers();
+  let waiting = 0;
+  const harness = () => ({
+    async waitForTask(id) {
+      waiting++;
+      if (id === 1) await firstCommit.promise;
+      return {state:{outcome:{status:"completed"}}};
+    }
+  });
+  const published = [];
+  const work = {committedForTask: id => published.push(id)};
+  const tools = shared.bind([...onlineFileTools(workspace), table, drawCanvasTool(workspace)], {environment, harness, work});
+  let next = 0;
+  const execute = (type, args, who) => tools.find(t => t.name === "edit_online_" + type)
+    .execute(args, {env:who, conversationId:who === env ? 1 : 2, taskId:++next}, {});
+  const cases = [
+    ["html", "page", text => ({old_text:"before", new_text:text})],
+    ["doc", "doc", text => ({append:true, content:"<p>"+text+"</p>"})],
+    ["table", "book", text => ({operations:[{op:"set_cells",sheet:"Sheet1",cells:[{cell:"A1",value:text}]}]})],
+    ["canvas", board.id, text => ({elements:[{id:"box",type:"rectangle",text}]})],
+  ];
+  for (const [type, id, edit] of cases) {
+    const before = await ok(read,{id,selection:false});
+    const base = {id,base_version:before.content_version};
+    assert.ok(base.base_version);
+    const a = execute(type,{...base,...edit("Winner")}, env);
+    const b = execute(type,{...base,...edit("Stale")}, child);
+    const first = await a;
+    assert.equal(first.isError,false,first.output[0].text);
+    if (type === "html") {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(waiting,1);
+      assert.deepEqual(published,[]);
+      firstCommit.resolve();
+    }
+    const second = await b;
+    assert.ok(second.isError);
+    assert.match(second.output[0].text,/版本|base_version/);
+    const unversioned = await execute(type,{id,...edit("Stale")}, env);
+    assert.ok(unversioned.isError);
+    const current = await ok(read,{id});
+    assert.notEqual(current.content_version,before.content_version);
+    assert.equal(current.content_version,JSON.parse(first.output[0].text).content_version);
+    assert.match(await contents(current),/Winner/);
+    assert.doesNotMatch(await contents(current),/Stale/);
+  }
+  assert.equal(waiting,12);
 });

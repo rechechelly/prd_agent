@@ -35,16 +35,21 @@ async function resourceMime(file, size) {
 
 export async function uploadVideo(req) {
   const mime = req.headers["content-type"]?.split(";")[0].trim().toLowerCase();
-  if (!Object.values(VIDEO_TYPES).includes(mime) || (req.headers["content-encoding"] || "identity") !== "identity")
+  if ((req.headers["content-encoding"] || "identity") !== "identity")
     fault("请上传 MP4、WebM 或 MOV 视频", 415);
+  return storeVideo(req, mime, Number(req.headers["content-length"]));
+}
+
+export async function storeVideo(stream, mime, length) {
+  if (!Object.values(VIDEO_TYPES).includes(mime)) fault("请上传 MP4、WebM 或 MOV 视频", 415);
   function tooLarge() {
-    req.resume();
+    stream.resume();
     fault("每个视频最多 128 MiB", 413);
   }
-  if (Number(req.headers["content-length"]) > MAX_VIDEO_BYTES) tooLarge();
+  if (length > MAX_VIDEO_BYTES) tooLarge();
   let size = 0;
   async function* chunks() {
-    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
       size += chunk.length;
       if (size > MAX_VIDEO_BYTES) tooLarge();
       yield chunk;
@@ -64,6 +69,21 @@ export async function uploadVideo(req) {
   } finally {
     await file.close();
     await fs.rm(temporary, { force: true });
+  }
+}
+
+// Public image resources and uploaded videos share one ID namespace.
+export async function isStoredVideo(id) {
+  if (!VIDEO_ID_PATTERN.test(id)) return false;
+  const file = await fs.open(path.join(resourceDirectory, id),
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch(() => null);
+  if (!file) return false;
+  try {
+    const stat = await file.stat();
+    return stat.isFile() && stat.size <= MAX_VIDEO_BYTES &&
+      Object.values(VIDEO_TYPES).includes(await resourceMime(file, stat.size));
+  } finally {
+    await file.close();
   }
 }
 

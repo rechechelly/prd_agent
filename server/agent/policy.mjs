@@ -8,7 +8,7 @@ export const loopPolicy = {
   maxStalledContinuations: 2,
   maxIdenticalFailedRounds: 3,
   settings: {
-    toolExecution: "sequential",
+    toolExecution: "parallel",
     stream: { timeoutMs: 120000 },
     retry: { enabled: true },
   },

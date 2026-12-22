@@ -2,6 +2,7 @@ import { arr, bool, compile, num, obj, oneOf, opt, str, union } from "@earendil-
 import { maxCompletionChanges } from "../../shared/completion-targets.mjs";
 import { cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
 import { checkCompletionBounds, inCompletionBounds } from "./completion-scope.mjs";
+import { codeCompletionToolName } from "./code-completion.mjs";
 import { workbookRangeUpdates } from "../../shared/workbook.mjs";
 import { axisOperations, cell, formatDatesOperation } from "../workspace/table-operation-schema.mjs";
 import { workbookFillSeries } from "../workspace/spreadsheet.mjs";
@@ -40,7 +41,7 @@ function completionTool(input) {
   }
   const code = typeof input.codeLanguage === "string";
   const hasTables = !code && (input.table || input.tables?.length || input.referenceTables?.length);
-  return {name:"edit_online_file",
+  return {name:code ? codeCompletionToolName(input) : "edit_online_file",
     description:"Preview replacements and insertions across editable targets. An empty old_text inserts according to append. Use an empty list for no change. " +
       (code ? "Match the source language." : hasTables ? "Use Markdown and pipe tables. Edit later tables and prose together. Use {{value}} with calc for numeric summaries." :
         "For insertions new_text contains only the missing fragment, excluding all existing text on both sides."),

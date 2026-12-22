@@ -9,6 +9,7 @@ import { createReadTool, createWriteTool, createEditTool } from "@earendil-works
 import { managedSkillDirectory } from "../skills.mjs";
 import { modelImages } from "../attachments/model-images.mjs";
 import { maxAttachmentBytes } from "../../shared/assistant-context.mjs";
+import { MAX_VIDEO_BYTES } from "../../shared/document-video.mjs";
 
 const exec = promisify(execFile);
 const helper = fileURLToPath(new URL("./task-files.py", import.meta.url));
@@ -27,7 +28,7 @@ async function transfer(action, root, name, temp, signal, byteLimit, digest) {
   }
 }
 
-export async function readTaskImport(work, inputs, files, name) {
+export async function readTaskImport(work, inputs, files, name, {video = false} = {}) {
   if (typeof name !== "string" || !name || name.includes("\0"))
     throw Error("请指定本次任务中的文件路径");
   const absolute = path.resolve(work, name);
@@ -39,7 +40,7 @@ export async function readTaskImport(work, inputs, files, name) {
   const temp = await fs.mkdtemp(path.join(path.dirname(work), "import-"));
   try {
     const snapshot = path.join(temp, "data");
-    const digest = await transfer("snapshot", root, relative, snapshot, undefined, maxAttachmentBytes);
+    const digest = await transfer("snapshot", root, relative, snapshot, undefined, video ? MAX_VIDEO_BYTES : maxAttachmentBytes);
     if (digest === "missing") throw Error("未找到本次任务中的文件，请检查 path");
     return await fs.readFile(snapshot);
   } finally {

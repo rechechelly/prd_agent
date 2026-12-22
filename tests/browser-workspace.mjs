@@ -19,7 +19,9 @@ export async function launchBrowser(t) {
   return browser;
 }
 
-export async function savedWorkspace(t, browser, file, onDirectory) {
+// Seed complete fixtures before navigation. A second write after opening
+// the editor can race its first autosave and fail the revision check.
+export async function savedWorkspace(t, browser, file, {onDirectory, ...settings} = {}) {
   const data = await mkdtemp(path.join(tmpdir(), "xuye-workspace-"));
   onDirectory?.(data);
   const probe = createServer();
@@ -46,7 +48,7 @@ export async function savedWorkspace(t, browser, file, onDirectory) {
   page.setDefaultTimeout(5000);
   const docs = Array.isArray(file) ? file : file ? [file] : [];
   for (const [endpoint, body] of [["login", {username: "qa", password: "fixture-local"}],
-    ["workspace", {revision: 0, data: {docs, folders: [], chats: []}}]]) {
+    ["workspace", {revision: 0, data: {docs, folders: [], chats: [], ...settings}}]]) {
     const response = await page.request.post("/api/" + endpoint, {data: body});
     assert.ok(response.ok(), await response.text());
   }

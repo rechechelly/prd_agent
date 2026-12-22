@@ -30,7 +30,7 @@ test("待采纳的回复创建分支，删除父会话前后 Bash 均可读取�
     const text = typeof content === "string" ? content : content[0].text;
     events.push(JSON.parse(text.match(/^Current online file: (.*)$/m)[1]));
     if (events.length === 1)
-      return reply(res,{name:"edit_online_file",args:{id:doc.id,old_text:"文档保留",new_text:"测试改动"}});
+      return reply(res,{name:"edit_online_doc",args:{id:doc.id,old_text:"文档保留",new_text:"测试改动"}});
     reply(res,{name:"bash",args:{command:"mkdir -p sub; cd sub || echo blocked; cat " + events[0].path}});
   });
   provider.listen(0,"127.0.0.1");

@@ -40,16 +40,14 @@ async function fixture(t, docs) {
   await once(provider, "listening");
   t.after(() => { provider.closeAllConnections(); provider.close(); });
   const browser = await launchBrowser(t);
-  const page = await savedWorkspace(t, browser, docs[0], dir => { directory = dir; });
-  const { revision } = await (await page.request.get("/api/workspace")).json();
-  for (const [endpoint, data] of [
-    ["workspace", { revision, data: { docs, folders: [], chats: [], completionEnabled: false } }],
-    ["providers/save", { name: "Local", base: "http://127.0.0.1:" + provider.address().port + "/v1",
-      apiKey: "local-fixture", models: ["fixture"] }],
-  ]) {
-    const response = await page.request.post("/api/" + endpoint, { data });
-    assert.ok(response.ok(), await response.text());
-  }
+  const page = await savedWorkspace(t, browser, docs, {
+    completionEnabled: false, onDirectory(dir) { directory = dir; },
+  });
+  const saved = await page.request.post("/api/providers/save", { data: {
+    name: "Local", base: "http://127.0.0.1:" + provider.address().port + "/v1",
+    apiKey: "local-fixture", models: ["fixture"],
+  } });
+  assert.ok(saved.ok(), await saved.text());
   await page.reload();
   const chips = page.locator("#references .ref");
   async function quote(file) {
