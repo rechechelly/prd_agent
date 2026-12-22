@@ -1,8 +1,13 @@
+import { capturePreview } from "./capture-preview";
 import { resourceURL } from "../resource-link";
 import { createVideoPlayer } from "../video-player";
 import { VIDEO_ID_PATTERN } from "../../shared/document-video.mjs";
 
 export function documentPage(content, part) {
+  if (part === "html") {
+    const preview = capturePreview(content);
+    if (preview !== content) return preview;
+  }
   const parsed = new DOMParser().parseFromString(content, "text/html");
   if (part === "html") {
     // Fragment links in srcdoc otherwise navigate to the workspace's <base> URL.

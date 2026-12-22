@@ -22,6 +22,9 @@ import {
 import { imageAttachment, textAttachment, uploadAttachment } from "./attachments/attachments.mjs";
 import { publicDocument, imageResource } from "./attachments/document-images.mjs";
 import { serveResource, uploadVideo } from "./attachments/resources.mjs";
+import { capturePath, captureResource } from "./capture/assets.mjs";
+import { createCaptureService } from "./capture/service.mjs";
+import { host, port, origin } from "./address.mjs";
 import http from "node:http";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
@@ -42,11 +45,7 @@ import { agentCatalog } from "./agent/tools.mjs";
 import { serveStaticDelivery } from "./static-delivery.mjs";
 const clients = new Map(),
   limits = new Map();
-const port = Number(process.env.PORT || 4317),
-  host = process.env.HOST || "127.0.0.1";
-const origin =
-  process.env.XUYE_ORIGIN?.replace(/\/+$/, "") ||
-  "http://" + (host === "0.0.0.0" ? "localhost" : host) + ":" + port;
+const captures = createCaptureService(origin);
 const cookiePath = new URL(origin).pathname.replace(/\/+$/, "") + "/";
 const secure = origin.startsWith("https:") ? "; Secure" : "";
 function throttle(id, count, window) {
@@ -62,13 +61,12 @@ setInterval(() => {
   for (const [k, v] of limits) if (v.end < Date.now()) limits.delete(k);
 }, 60000).unref();
 const unzipBody = promisify(gunzip);
-async function body(req, { workspaceSave = false } = {}) {
+async function body(req, { workspaceSave = false, limit = workspaceSave ? workspaceSaveBytes : 50e6 } = {}) {
   if (!req.headers["content-type"]?.startsWith("application/json"))
     fault("需要 JSON 请求", 415);
   const encoding = (req.headers["content-encoding"] || "identity").toLowerCase();
   if (encoding !== "identity" && !(workspaceSave && encoding === "gzip"))
     fault("不支持此请求的内容编码", 415);
-  const limit = workspaceSave ? workspaceSaveBytes : 50e6;
   function tooLarge() {
     req.resume();
     fault(workspaceSave ? "工作区单次保存最多 128 MiB" : "工作区超出单次保存大小", 413);
@@ -165,6 +163,12 @@ const server = http.createServer(async (req, res) => {
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
+    if (p.startsWith(capturePath)) {
+      if (method !== "GET" && method !== "HEAD") fault("不支持此方法", 405);
+      const { headers, body } = await captureResource(p.slice(capturePath.length));
+      res.writeHead(200, headers);
+      return res.end(method === "HEAD" ? undefined : body);
+    }
     const resource = /^\/api\/resources\/([^/]+)$/.exec(p);
     if (resource) {
       if (!["GET", "HEAD"].includes(method)) fault("不支持此方法", 405);
@@ -249,6 +253,14 @@ const server = http.createServer(async (req, res) => {
       fault("无此页面", 404);
     }
     if (!auth) fault("请登录后再继续", 401);
+    if (method === "POST" && p.startsWith("/api/web-capture/")) {
+      const action = p.slice("/api/web-capture/".length);
+      if (action === "start") throttle("capture:" + auth, 20, 60000);
+      const input = await body(req, { limit: 512 * 1024 });
+      const result = await captures.action(auth, action, input);
+      if (action === "start" && res.destroyed) return captures.close(auth, result.id);
+      return send(res, result);
+    }
     if (p === "/api/images" && method === "POST") {
       const id = await imageResource((await body(req))?.src);
       if (!id) fault("图片格式无效", 415);
@@ -279,6 +291,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/logout" && method === "POST") {
       db.prepare("DELETE FROM sessions WHERE token=?").run(auth);
+      await captures.close(auth);
       res.setHeader(
         "Set-Cookie",
         "xuye=; Path=" +

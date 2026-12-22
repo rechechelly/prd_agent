@@ -63,6 +63,21 @@
                     </div>
                   </div>
                 </div>
+                <form id="captureBar" hidden autocomplete="off" aria-label="捕获模式">
+                  <span class="captureLabel" title="服务器会保留网站登录状态，如需清除请在原站退出登录">捕获模式</span>
+                  <div id="captureNav" class="fileToolGroup">
+                    <button type="button" data-action="back" title="后退" aria-label="后退"><i data-ico="arrowRight"></i></button>
+                    <button type="button" data-action="forward" title="前进" aria-label="前进"><i data-ico="arrowRight"></i></button>
+                    <button type="button" data-action="reload" title="刷新网页" aria-label="刷新网页"><i data-ico="reload"></i></button>
+                  </div>
+                  <div class="captureAddress">
+                    <i data-ico="globe"></i>
+                    <input id="captureUrl" aria-label="网页地址" placeholder="输入网址，回车开启捕获" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required>
+                    <button type="submit" title="在服务器上打开网页" aria-label="在服务器上打开网页"><i data-ico="arrowRight"></i></button>
+                  </div>
+                  <button type="button" id="captureSave" title="捕获并保存到当前文件" aria-label="捕获并保存到当前文件"><i data-ico="camera"></i><span>捕获并保存</span></button>
+                  <button type="button" id="captureClose" title="退出捕获模式" aria-label="退出捕获模式"><i data-ico="close"></i></button>
+                </form>
                 <div class="fileActions">
                   <div id="completionTools" class="fileToolGroup" role="group" aria-label="补全设置" hidden>
                     <button id="completionToggle" type="button" aria-label="自动补全" aria-pressed="true">自动补全</button>
@@ -215,6 +230,11 @@
           <div id="folderItems" hidden></div>
           <div id="deliveryBody">
             <div id="deliveryPage">
+              <div id="captureViewport" hidden>
+                <img id="captureFrame" alt="远程浏览器" draggable="false" hidden>
+                <textarea id="captureKeyboard" aria-label="远程浏览器输入" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+                <span id="captureStatus" role="status"></span>
+              </div>
               <iframe
                 id="resultFrame"
                 title="生成的交付物"

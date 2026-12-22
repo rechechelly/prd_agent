@@ -10,6 +10,7 @@ PaperSail 的源码按 [Apache-2.0](LICENSE) 发布。下表列出直接使用�
 | [Excalidraw](https://github.com/excalidraw/excalidraw) · [React / React DOM](https://github.com/facebook/react) | 可编辑画布与图元 | MIT |
 | [Awesome Icons](https://github.com/excalidraw/excalidraw-libraries/blob/main/libraries/ferminrp/awesome-icons.excalidrawlib) · [ferminrp](https://github.com/ferminrp) | 来自 [Excalidraw Libraries](https://libraries.excalidraw.com/) 的内置图标库 | [MIT 原文](src/workspace/assets/awesome-icons.LICENSE) |
 | [Marked](https://github.com/markedjs/marked) · [parse5](https://github.com/inikulin/parse5) | Markdown 和 HTML 解析 | MIT |
+| [es-module-lexer](https://github.com/guybedford/es-module-lexer) | 识别并重写捕获页面的 JavaScript 模块引用 | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | 清理外部 HTML | MPL-2.0 或 Apache-2.0 |
 | [jsdiff](https://github.com/kpdecker/jsdiff) | 文本差异与补丁 | BSD-3-Clause |
 

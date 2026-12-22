@@ -1,0 +1,97 @@
+#captureBar {
+  display: flex;
+  flex: 1 0 232px;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: 6px;
+}
+#captureBar.active { flex-basis: 575px; }
+#captureBar:not(.active) > :not(.captureAddress),
+.fileToolbar:has(#captureBar.active) :is(.fileTools, #share, #generationRuns),
+#captureBar.active + .fileActions .fileToolLabel { display: none; }
+.captureLabel {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--file-accent);
+}
+#captureNav [data-action=back] { transform: rotate(180deg); }
+.captureAddress {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  max-width: 480px;
+  min-width: 0;
+  height: 30px;
+  padding-inline-start: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #f7f7fa;
+  color: var(--muted);
+}
+.captureAddress:focus-within {
+  background: white;
+  border-color: var(--purple);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+#captureUrl {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-size: 13px;
+  color: #30313e;
+  border: 0;
+  background: none;
+  outline: 0;
+}
+#captureUrl::placeholder { color: var(--muted); }
+#captureSave { color: white; background: var(--purple); }
+#captureSave:hover { background: #5744a3; }
+#captureViewport {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f7f7fa;
+}
+#captureViewport:not([hidden]) ~ #resultFrame { visibility: hidden; }
+#captureFrame {
+  max-width: 100%;
+  max-height: 100%;
+  user-select: none;
+  touch-action: none;
+}
+#captureKeyboard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  font-size: 16px;
+  padding: 0;
+  border: 0;
+}
+#captureStatus:not(:empty) {
+  position: absolute;
+  padding: 8px 12px;
+  background: white;
+  color: var(--muted);
+  border-radius: 8px;
+  box-shadow: 0 3px 14px #28283b15;
+}
+@media (max-width: 820px) {
+  #panelArea:has(#captureBar.active) :is(#agent, #assistantToggle) { display: none; }
+}
+@container file-bar (max-width: 880px) {
+  #captureBar.active { flex-basis: 400px; }
+  #captureSave span, .captureLabel { display: none; }
+}
+@container file-bar (max-width: 620px) {
+  #captureBar, #captureBar.active { order: 5; flex: 1 1 0; }
+}
+@container file-bar (max-width: 420px) {
+  #captureNav [data-action=forward], .captureAddress > i { display: none; }
+}

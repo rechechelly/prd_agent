@@ -13,6 +13,8 @@ import { markdownInsertion } from "./editor/completion-range";
 import { editorSearch } from "./editor/text-search";
 import { searchShortcut } from "./editor/find-replace";
 import { installSourceEditor } from "./workspace/source-editor";
+import { capturePreview } from "./review/capture-preview";
+import { installWebCapture } from "./workspace/web-capture";
 import { emptyHtml, sourceEdits } from "./workspace/html-source";
 import { installSheetImport, spreadsheetPage } from "./workspace/spreadsheet/page";
 import { createDocumentEditor } from "./editor/document-editor";
@@ -286,6 +288,13 @@ const editPlans = new WeakMap();
 let visibleProposal, sourceEditor;
 let docSearch, htmlSearch, canvasSearch;
 let rawMode = false;
+function canCapture(file) {
+  return online && page === "result" && !rawMode && file === doc && file?.type === "交互 HTML" &&
+    docs.includes(file) && !file.deferred && !file.externalReviews?.some(r => !r.resolved) &&
+    !chats.some(session => session.messages?.some(m =>
+      typeof m.proposed === "string" && !m.resolved && targetsFile(m, session, file)));
+}
+const webCapture = installWebCapture(canCapture, reviewDraft);
 function setHtmlMode(raw) {
   hideSuggestion();
   rawMode = raw;
@@ -297,7 +306,7 @@ function updateHtmlView(sourceDiff, renderSource = doc.html) {
   $("renderMode").setAttribute("aria-pressed", String(!rawMode));
   $("sourceMode").setAttribute("aria-pressed", String(rawMode));
   const frame = $("resultFrame");
-  const previewHTML = renderSource + '<script>addEventListener("keydown",e=>{if(e.isTrusted&&!e.isComposing&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&/^[fg]$/i.test(e.key)){e.preventDefault();parent.postMessage({fileSearch:e.key.toLowerCase()},"*")}},true)</script>';
+  const previewHTML = capturePreview(renderSource + '<script>addEventListener("keydown",e=>{if(e.isTrusted&&!e.isComposing&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&/^[fg]$/i.test(e.key)){e.preventDefault();parent.postMessage({fileSearch:e.key.toLowerCase()},"*")}},true)</script>');
   if (
     !rawMode &&
     (frame.hidden || frame.getAttribute("srcdoc") !== previewHTML)
@@ -338,6 +347,7 @@ function reviewDraft(focusIndex) {
   const pending = selectedSession(target)?.messages.findLast(m => targetsFile(m, selectedSession(target), target) && typeof m.proposed === "string" && !m.resolved)
     || target?.externalReviews?.find(m => typeof m.proposed === "string" && !m.resolved);
   const isHtml = page === "result" && target?.type === "交互 HTML";
+  webCapture.sync(canCapture(target) ? target : null);
   const preview = $(isHtml ? "htmlDiff" : "draftPreview");
   if (!pending) reviewCard();
   const stale =
@@ -689,6 +699,7 @@ function updateBoard() {
 let navigation = 0;
 async function openDoc(d, replace = false) {
   const attempt = ++navigation;
+  if (d !== doc) webCapture.sync(null);
   if (d?.id !== loadedDoc?.id) {
     editor?.storage.transcription.pauseForNavigation();
     for (const video of $("editor").querySelectorAll("video")) video.pause();
@@ -698,7 +709,13 @@ async function openDoc(d, replace = false) {
   if (d?.deferred) {
     loading.textContent = ui("正在打开「") + d.title + "」…";
     try { await loadFile(d); }
-    catch (e) { if (attempt === navigation) toast(e.message); return false; }
+    catch (e) {
+      if (attempt === navigation) {
+        if (doc?.type === "交互 HTML") reviewDraft();
+        toast(e.message);
+      }
+      return false;
+    }
     finally { if (attempt === navigation) loading.hidden = true; }
     if (attempt !== navigation) return false;
   }
@@ -1857,6 +1874,7 @@ async function setup() {
   htmlSearch = editorSearch($("resultRail"), sourceEditor.view);
   canvasSearch = boardSearch($("boardRail"));
   function openSearch(mode) {
+    if (webCapture.active) return false;
     if (page === "boardPage") canvasSearch.open(mode);
     else if (page === "sheetPage") workbookPage.openSearch(mode);
     else if (page === "result" && doc?.type === "交互 HTML") {

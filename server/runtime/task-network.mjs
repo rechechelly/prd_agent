@@ -26,6 +26,10 @@ for (const [ip, bits] of [
 ])
   privateRanges.addSubnet(ip, bits);
 
+export function isPublicIPv4(address) {
+  return net.isIPv4(address) && !privateRanges.check(address);
+}
+
 async function publicAddress(hostname) {
   const { address } = await lookup(hostname, { family: 4 });
   if (!privateRanges.check(address)) return address;
@@ -42,7 +46,7 @@ async function publicAddress(hostname) {
       const records = (await result.json()).Answer || [];
       const publicRecord = records.find(
         (r) =>
-          r.type === 1 && net.isIPv4(r.data) && !privateRanges.check(r.data),
+          r.type === 1 && isPublicIPv4(r.data),
       );
       if (publicRecord) return publicRecord.data;
     }

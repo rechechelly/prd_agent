@@ -1,33 +1,17 @@
-import fs from "node:fs";
-import { chromium } from "playwright-core";
+import { launchChromium } from "./chromium.mjs";
 import { fault } from "./storage.mjs";
+import { origin } from "./address.mjs";
+import { capturePath, captureResource } from "./capture/assets.mjs";
+const captures = new URL(origin + capturePath).href;
 const policy =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+  `default-src 'none'; script-src 'unsafe-inline' ${captures}; style-src 'unsafe-inline' ${captures}; img-src data: blob: ${captures}; font-src data: ${captures}; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
 function isolate(html) {
   const meta =
     '<meta http-equiv="Content-Security-Policy" content="' + policy + '">';
   return "<!doctype html>" + meta + html.replace(/<!doctype[^>]*>/gi, "");
 }
 export async function renderDelivery(raw, trace) {
-  const executablePath =
-    process.env.XUYE_CHROME ||
-    [
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      "/usr/bin/chromium",
-      "/usr/bin/google-chrome",
-      "/usr/bin/chromium-browser",
-    ].find((f) => fs.existsSync(f));
-  if (!executablePath)
-    fault("未找到 Chromium，请在服务器配置 XUYE_CHROME", 503);
-  const browser = await chromium.launch({
-    executablePath,
-    chromiumSandbox: process.platform === "linux",
-    env: {
-      PATH: process.env.PATH,
-      HOME: process.env.HOME,
-      LANG: "zh_CN.UTF-8",
-    },
-  });
+  const browser = await launchChromium();
   try {
     const ctx = await browser.newContext({
       viewport: { width: 1280, height: 850 },
@@ -35,7 +19,15 @@ export async function renderDelivery(raw, trace) {
       offline: true,
       serviceWorkers: "block",
     });
-    await ctx.route("**/*", (r) => r.abort());
+    // Resolve only captured resources from local storage. Keep Chromium offline.
+    await ctx.route("**/*", async route => {
+      const request = route.request(), url = request.url();
+      if (url.startsWith(captures) && ["image", "font", "script", "stylesheet"].includes(request.resourceType())) {
+        const asset = await captureResource(url.slice(captures.length)).catch(() => null);
+        if (asset) return route.fulfill(asset);
+      }
+      return route.abort();
+    });
     const prd = await ctx.newPage(),
       proto = await ctx.newPage();
     ctx.on("page", (p) => {
