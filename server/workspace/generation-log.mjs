@@ -26,7 +26,7 @@ export function recordWorkspaceFiles(owner, files, changes, question, chatId, co
       return pendingDelivery(id, owner);
     const now = Date.now();
     const record = { id, started: now, finished: now, stage: "delivery", status: "done", tools: [] };
-    const output = { files: files.map(workbookDeliveryChange), changes: changes?.map(workbookDeliveryChange), question };
+    const output = { files: files.map(workbookDeliveryChange), changes: changes?.map(workbookDeliveryChange), question, chatId };
     db.prepare("INSERT INTO generation_runs VALUES(?,?,?,?)").run(id, owner, now, JSON.stringify(record));
     db.prepare("INSERT INTO pending_deliveries VALUES(?,?,?)").run(id, owner, JSON.stringify(output));
     return { ...output, runId: id };

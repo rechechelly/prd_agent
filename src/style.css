@@ -668,6 +668,41 @@ button.primary:hover,
   display: flex;
   margin-bottom: 3px;
 }
+#sessionReviews {
+  margin: 0 5px 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+}
+#sessionReviews > span {
+  display: block;
+  margin: 1px 6px 4px;
+  color: #686477;
+  font-size: 11px;
+}
+#sessionReviews div {
+  position: relative;
+  max-height: min(120px, 18vh);
+  overflow: auto;
+}
+#sessionReviews button {
+  display: flex;
+  width: 100%;
+  gap: 7px;
+  padding: 6px;
+  align-items: center;
+  text-align: left;
+}
+#sessionReviews button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#sessionReviews button[aria-current] {
+  background: #ede8fa;
+  color: #514380;
+}
 #agentReview {
   flex-wrap:wrap;
   margin: 0 5px -6px;

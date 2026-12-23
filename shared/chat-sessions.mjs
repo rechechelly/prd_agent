@@ -5,7 +5,7 @@ export const isContextWindow = value => Number.isSafeInteger(value) && value >= 
 // A user turn establishes its file context. Only mutations in its answer link outputs.
 export function relatedFiles(session) {
   if (session.deferred) return session.fileIds;
-  const ids = new Set([session.sourceId]);
+  const ids = new Set([session.sourceId, ...(session.recoveredFiles || [])]);
   for (const turn of session.messages || []) {
     if (turn.fileId) ids.add(turn.fileId);
     for (const id of turn.written || []) ids.add(id);
@@ -20,3 +20,14 @@ export function questionLabel(text) {
 export const sessionName = (s, fallback = "新会话") =>
   questionLabel(s.name || s.messages?.[0]?.q || s.pausedQuestion || s.failedAttempts?.[0]?.q || fallback) || fallback;
 export const targetsFile = (message, session, file) => (message.fileId || session.sourceId) === file.id;
+
+export function isPendingReview(item) {
+  return !item.resolved && (typeof item.proposed === "string" || !!(item.canvasPatch || item.workbook || item.workbookEdit));
+}
+
+// Directory entries only need the owners, never a second copy of review bodies.
+export function reviewChatIds(file) {
+  if (file.deferred) return file.reviewChatIds;
+  const owners = file.externalReviews?.filter(isPendingReview).map(item => item.chatId || null);
+  if (owners?.length) return [...new Set(owners)];
+}

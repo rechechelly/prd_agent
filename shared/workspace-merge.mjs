@@ -1,4 +1,4 @@
-import { relatedFiles } from "./chat-sessions.mjs";
+import { relatedFiles, reviewChatIds } from "./chat-sessions.mjs";
 
 const fields = { html: "正文", workbook: "工作簿", scene: "画布", title: "名称", parent: "上级目录",
   position: "目录顺序", messages: "会话记录", externalReviews: "待审修改" };
@@ -24,7 +24,7 @@ function summaryOf(record, group) {
   const { id, key, title, type, parent, position, origin, updatedAt, lastAskedAt, recordVersion } = record;
   return group === "chats"
     ? { id, fileIds: relatedFiles(record), updatedAt, lastAskedAt, recordVersion, deferred: true }
-    : { id, key, title, type, parent, position, origin, recordVersion, deferred: true };
+    : { id, key, title, type, parent, position, origin, reviewChatIds: reviewChatIds(record), recordVersion, deferred: true };
 }
 
 function clean(record) {
@@ -58,10 +58,11 @@ function mergeRecord(group, base, local, remote, options) {
       delete result.deferred;
       delete result.recordVersion;
       delete result.fileIds;
+      delete result.reviewChatIds;
     }
   }
   for (const key of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)])) {
-    if (key === "deferred" || key === "recordVersion" || equal(b[key], l[key])) continue;
+    if (key === "deferred" || key === "recordVersion" || key === "reviewChatIds" || equal(b[key], l[key])) continue;
     let value = l[key];
     if (!equal(r[key], b[key]) && !equal(r[key], value)) {
       if (group === "chats" && ["updatedAt", "lastAskedAt"].includes(key) && Number.isFinite(value) && Number.isFinite(r[key]))

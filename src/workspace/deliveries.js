@@ -66,6 +66,7 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
       throw Error(ui("目标文件在任务期间已变更，请刷新并核对：") + c.base.title);
     if (bodyChanged || c.drawing || bookChanged) {
       reviews.set(c.id, {
+        ...(output.chatId && { chatId: output.chatId, runId: output.runId }),
         ...(bodyChanged && { proposed: c.html, base: c.base.html ?? live }),
         ...(c.drawing && { canvasPatch: c.drawing, canvasBase: c.base.scene }),
         ...(bookChanged && (c.workbookEdit ? { workbookEdit: c.workbookEdit } :

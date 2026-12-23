@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { db, fault, transaction } from "../storage.mjs";
 import { migrateDirectory } from "../../shared/migrate-directory.mjs";
 import { migrateExternalReviews } from "./migrate-reviews.mjs";
-import { DEFAULT_CONTEXT_WINDOW, isContextWindow, relatedFiles } from "../../shared/chat-sessions.mjs";
+import { DEFAULT_CONTEXT_WINDOW, isContextWindow, relatedFiles, reviewChatIds } from "../../shared/chat-sessions.mjs";
 import { forkSession } from "../agent/branches.mjs";
 import { removeTranscript } from "../agent/queue.mjs";
 import { chatStorageId, sessionStore } from "../agent/history.mjs";
@@ -67,7 +67,9 @@ export function workspaceIndex(data, fileIds = new Set(), chatIds = new Set()) {
   if (!data) return null;
   function file(record) {
     const { id, key, title, type, parent, position, origin } = record;
-    return snapshotRecord(record, { id, key, title, type, parent, position, origin }, fileIds.has(id));
+    const snapshot = snapshotRecord(record, { id, key, title, type, parent, position, origin }, fileIds.has(id));
+    if (snapshot.deferred && record.externalReviews) snapshot.reviewChatIds = reviewChatIds(record);
+    return snapshot;
   }
   function chat(record) {
     const { id, updatedAt, lastAskedAt } = record;
@@ -128,7 +130,7 @@ export function expandWorkspace(input, previous) {
     const key = prior?.key || (/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(file.id) ? file.id : randomUUID());
     if (keys.has(key)) fault("文件地址重复");
     keys.add(key);
-    const { recordVersion, ...body } = file;
+    const { recordVersion, reviewChatIds: summary, ...body } = file;
     return { ...body, key };
   }
   const chatIds = new Set();

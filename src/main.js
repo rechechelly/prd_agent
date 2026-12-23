@@ -19,10 +19,10 @@ import { emptyHtml, sourceEdits } from "./workspace/html-source";
 import { installSheetImport, spreadsheetPage } from "./workspace/spreadsheet/page";
 import { createDocumentEditor } from "./editor/document-editor";
 import { sceneVersion } from "../shared/canvas-model.mjs";
-import { questionLabel, relatedFiles, targetsFile } from "../shared/chat-sessions.mjs";
+import { isPendingReview, questionLabel, relatedFiles, targetsFile } from "../shared/chat-sessions.mjs";
 import { editableTab, historyPopover, installContextWindow } from "./chat/session-controls";
 import { configureNavigation, addressKey, visitFile, loadFile } from "./workspace/navigation";
-import { chats, sessions, newSession, latestSession, chooseSession, selectedSession, sessionName } from "./chat/chat-sessions";
+import { chats, sessions, newSession, latestSession, chooseSession, selectedSession, sessionName, currentReview, pendingFiles } from "./chat/chat-sessions";
 import { installComposer } from "./chat/composer";
 import { QUESTION_PAGE_SIZE, renderChatMarkdown, renderQuestion } from "./chat/markdown";
 import { installReferenceInput } from "./chat/reference-input";
@@ -31,7 +31,7 @@ import { contentDigest, documentRange, rangeReference } from "./editor/selection
 import { installWorkspaceSettings } from "./workspace/settings";
 import { exampleWorkspace } from "./workspace/example";
 import { splitBoardPatch } from "./workspace/board-review-parts";
-import { reviewCard } from "./workspace/review-card";
+import { renderReviewFiles, reviewCard } from "./workspace/review-card";
 import { planEdits, wireEdits } from "./editor/edit-comparison";
 import { fileKey, maxAttachmentBytes, resolveFile } from "../shared/assistant-context.mjs";
 import {
@@ -344,8 +344,7 @@ function proposalPlan(pending, live, isHtml) {
 function reviewDraft(focusIndex) {
   const target = doc;
 
-  const pending = selectedSession(target)?.messages.findLast(m => targetsFile(m, selectedSession(target), target) && typeof m.proposed === "string" && !m.resolved)
-    || target?.externalReviews?.find(m => typeof m.proposed === "string" && !m.resolved);
+  const pending = currentReview(target);
   const isHtml = page === "result" && target?.type === "交互 HTML";
   webCapture.sync(canCapture(target) ? target : null);
   const preview = $(isHtml ? "htmlDiff" : "draftPreview");
@@ -390,6 +389,7 @@ function reviewDraft(focusIndex) {
     if (scopedDocument) id = null;
     if (
       target !== doc ||
+      pending !== currentReview(target) ||
       pending.resolved ||
       pending.reviewChoices !== previousChoices ||
       (id !== null && choices[id])
@@ -532,6 +532,7 @@ function tree() {
       renderQuotes();
       if (page === "result" && doc === entry.item) $("resultName").textContent = doc.title;
       renderFolderContents(index);
+      if (doc) showReviewFiles(selectedSession(doc));
       header();
     },
     remove: confirmDeletion,
@@ -588,7 +589,10 @@ function confirmDeletion(entry) {
       }
       changed();
       if (!docs.includes(doc) && !folders.includes(doc)) openFirstFile();
-      else tree();
+      else {
+        tree();
+        showReviewFiles(selectedSession(doc));
+      }
       flush()
         .then(() => toast(ui("已删除")))
         .catch((e) => toast(e.message));
@@ -647,9 +651,7 @@ function show(p) {
 }
 let mountedBoard, mountedPatch, mountedOriginal;
 function updateBoard() {
-  const session = selectedSession(doc),
-    msg = session.messages.findLast((m) => targetsFile(m, session, doc) && m.canvasPatch && !m.resolved)
-      || doc.externalReviews?.find(m => m.canvasPatch && !m.resolved);
+  const msg = currentReview(doc);
   const file = doc;
   const stale = msg && sceneVersion(file.scene) !== msg.canvasBase;
   const patch = !stale && msg ? msg.canvasPatch : null;
@@ -665,7 +667,7 @@ function updateBoard() {
   }
   if (!msg) return reviewCard();
   function decide(keep, id) {
-    if (file !== doc || msg.resolved || (id && msg.canvasPatch !== patch)) return;
+    if (file !== doc || msg !== currentReview(file) || msg.resolved || (id && msg.canvasPatch !== patch)) return;
     if ((keep || id) && sceneVersion(file.scene) !== msg.canvasBase) return updateBoard();
     const [chosen, remaining] = id ? splitBoardPatch(patch,file.scene,id) : [patch];
     if (keep) {
@@ -697,7 +699,7 @@ function updateBoard() {
   });
 }
 let navigation = 0;
-async function openDoc(d, replace = false) {
+async function openDoc(d, replace = false, fromSession) {
   const attempt = ++navigation;
   if (d !== doc) webCapture.sync(null);
   if (d?.id !== loadedDoc?.id) {
@@ -719,6 +721,7 @@ async function openDoc(d, replace = false) {
     finally { if (attempt === navigation) loading.hidden = true; }
     if (attempt !== navigation) return false;
   }
+  if (fromSession && (fromSession !== selectedSession(doc) || !chats.includes(fromSession))) return false;
   visitFile(d, replace);
   if (!d) {
     renderAgentDrafts(null, null, {});
@@ -733,7 +736,8 @@ async function openDoc(d, replace = false) {
   if (switching) {
     editor?.storage.transcription.activate(null);
     previewOriginal = false;
-    latestSession(d);
+    if (fromSession && relatedFiles(fromSession).includes(d.id)) chooseSession(d, fromSession);
+    else latestSession(d);
   }
   loadedDoc = d;
   doc = d;
@@ -1103,6 +1107,9 @@ function loadTranscript(file, session) {
     });
   return state.promise;
 }
+function showReviewFiles(session) {
+  renderReviewFiles(pendingFiles(session, docs), doc, file => openDoc(file, false, session));
+}
 function chat(focusIndex) {
   const area = $("conversation");
   area.replaceChildren();
@@ -1318,7 +1325,7 @@ function chat(focusIndex) {
       if (d) {
         const b = document.createElement("button");
         b.textContent = d.title;
-        b.onclick = () => openDoc(d);
+        b.onclick = () => openDoc(d, false, session);
         block.append(b);
       }
     }
@@ -1340,6 +1347,7 @@ function chat(focusIndex) {
     }
   }
   showSessionTask(session);
+  showReviewFiles(session);
   if (!pending && session.lastAgentFailure && !failures.length && !queueState(session).running) {
     const failure = document.createElement("div");
     failure.className = "agentFailure";
@@ -1360,8 +1368,8 @@ function refreshChat(session) {
   if (doc && selectedSession(doc) === session) chat();
 }
 function hasProposal(file, session, messages = session.messages) {
-  return [...messages.filter(m => (m.fileId || session?.sourceId) === file.id), ...(file.externalReviews || [])]
-    .some(m => (typeof m.proposed === "string" || m.canvasPatch || m.workbook || m.workbookEdit) && !m.resolved);
+  return messages.some(m => targetsFile(m, session, file) && isPendingReview(m)) ||
+    !!file.externalReviews?.some(isPendingReview);
 }
 async function sendPause(session, turn) {
   try {
@@ -1718,7 +1726,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       delete session.pausedQuestion;
       if (r.delivery) {
         await loadChangeTargets(r.delivery);
-        msg.written = msg.refs = (await archiveDelivery(owner, r.delivery)).map(c => c.id);
+        msg.written = msg.refs = (await archiveDelivery(owner, { ...r.delivery, chatId: session.id })).map(c => c.id);
       }
       finish();
       if (r.delivery) {
@@ -1866,8 +1874,7 @@ async function setup() {
       doc.html = value;
       htmlSearch?.refresh();
       changed();
-      if (selectedSession(doc)?.messages.some(m => typeof m.proposed === "string" && !m.resolved))
-        reviewDraft();
+      if (currentReview(doc)) reviewDraft();
     },
   });
   docSearch = editorSearch($("workRail"), editor.view);
@@ -1901,7 +1908,7 @@ async function setup() {
   $("sourceMode").onclick = () => setHtmlMode(true);
   closeDirectoryDrawer = installLayout();
   workbookPage = spreadsheetPage({
-    changed, refresh: chat,
+    changed, refresh: chat, currentReview,
     completion: online && {
       autoEnabled: commonCompletion.autoEnabled,
       status: completionStatus,
@@ -1939,6 +1946,7 @@ async function setup() {
     doc.title = e.target.value.trim() || ui("未命名文档");
     changed();
     tree();
+    showReviewFiles(selectedSession(doc));
     header();
   };
   $("title").onblur = () => ($("title").value = doc.title);
@@ -1957,7 +1965,7 @@ async function setup() {
   installWorkspaceSettings();
   $("assistantToggle").onclick = () => {
     openAgent = !openAgent;
-    if (openAgent && doc) { latestSession(doc); switchComposer(selectedSession(doc)); chat(); }
+    if (openAgent && doc) { switchComposer(selectedSession(doc)); chat(); }
     header();
   };
   $("closeAgent").onclick = () => {
@@ -1980,9 +1988,15 @@ async function setup() {
       if (!docs.includes(file) && !folders.includes(file))
         throw Error(ui("源文档已移除"));
       await loadChangeTargets(output);
-      await archiveDelivery(file, output);
+      const restored = await archiveDelivery(file, output);
+      const session = chats.find(s => s.id === output.chatId);
+      if (session && !session.deferred) {
+        const linked = new Set(relatedFiles(session));
+        for (const { id } of restored) if (!linked.has(id)) (session.recoveredFiles ||= []).push(id);
+      }
       await flush();
       tree();
+      if (doc) chat();
       toast(ui("已恢复到指定位置"));
     });
   };

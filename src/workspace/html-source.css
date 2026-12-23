@@ -1,12 +1,14 @@
 #htmlSourceEditor, #htmlDiff { flex:1; min-height:0; min-width:0; }
-#htmlSourceEditor { display:flex; align-items:flex-start; overflow:auto; background:#fbfcff; position:relative; }
+#htmlSourceEditor { display:grid; grid-template-columns:minmax(max-content,1fr); overflow:auto; background:#fbfcff; position:relative; --gutter-pad:10px; }
 #htmlLineNumbers,#htmlInput,#htmlInput pre,#htmlDiff {
   font:13px/21px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   white-space:pre; font-variant-ligatures:none; tab-size:2; margin:0; border:0; border-radius:0;
 }
-#htmlLineNumbers { position:sticky; left:0; z-index:1; align-self:stretch; text-align:right; color:#777e8f; background:#f2f4f8; padding:14px 10px 28px; user-select:none; }
-#htmlInput { flex:1; min-width:max-content; min-height:100%; padding:14px 12px 28px; box-sizing:border-box; color:#303747; outline:0; }
-#htmlInput pre { padding:0; background:transparent; }
+/* Keep the draggable area inside the pre, including its margins and the sticky line numbers.
+   Dragging outside the text block can extend the native selection to the start of the file. */
+#htmlLineNumbers { grid-area:1/1; justify-self:start; position:sticky; left:0; z-index:1; text-align:right; color:#777e8f; background:#f2f4f8; padding:14px var(--gutter-pad) 28px; user-select:none; pointer-events:none; }
+#htmlInput { grid-area:1/1; padding:14px 0 28px; box-sizing:border-box; color:#303747; outline:0; }
+#htmlInput pre { padding:0 12px 0 calc(12px + 2 * var(--gutter-pad) + var(--line-digits,1ch)); background:transparent; }
 #htmlInput ::selection { background:#5088e740; }
 .codeTag { color:#7954a7; } .codeAttr { color:#925724; } .codeString { color:#137668; } .codeComment { color:#687485; }
 #htmlDiff { overflow:auto; padding:12px 8px; background:#fafbfd; }

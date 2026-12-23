@@ -71,6 +71,7 @@ export function installSourceEditor({ completion, onEdit, quote }) {
     numberedDoc = view.state.doc;
     numberedAdditions = additions;
     const lines = numberedDoc.textContent.split("\n").map((_, i) => String(i + 1));
+    viewport.style.setProperty("--line-digits", String(lines.length).length + "ch");
     for (const added of additions.toReversed()) {
       const count = added.textContent.split("\n").length - 1;
       const pos = view.posAtDOM(added, 0);

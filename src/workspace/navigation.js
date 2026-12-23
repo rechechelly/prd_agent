@@ -24,6 +24,7 @@ export function loadFile(file) {
         const { title, parent, position } = file;
         Object.assign(file, data.file, { title, parent, position });
         delete file.deferred;
+        delete file.reviewChatIds;
         delete file.recordVersion;
         rememberFile(data.file);
         for (const stored of data.chats) {

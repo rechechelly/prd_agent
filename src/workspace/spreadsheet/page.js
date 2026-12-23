@@ -42,7 +42,7 @@ export function installSheetImport() {
   return () => imported || createWorkbook();
 }
 
-export function spreadsheetPage({ changed, refresh, quote, completion }) {
+export function spreadsheetPage({ changed, refresh, quote, completion, currentReview }) {
   let entry, grid, displayed, editable, shownProposal, original = false, rendering = 0;
   let cached, localDecision;
   const trigger = $("exportWorkbook"), menu = $("sheetDownloadMenu");
@@ -77,7 +77,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion }) {
     }
   };
   async function render(file) {
-    const proposal = file.externalReviews?.find(item => (item.workbook || item.workbookEdit) && !item.resolved);
+    const proposal = currentReview(file);
     const base = file.workbook;
     if (proposal !== shownProposal) original = false;
     const showBase = original;
