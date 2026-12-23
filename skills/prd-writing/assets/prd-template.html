@@ -24,27 +24,34 @@
   figure { margin: 14px 0 8px; }
   figure img { width: 100%; height: auto; display: block; background: #f4f7fb; border: 1px solid #e5e6eb; border-radius: 10px; }
   figcaption { color: #8f959e; font-size: 13px; text-align: center; margin-top: 8px; }
-  table { width: 100%; border-collapse: collapse; background: #fff; margin: 12px 0 16px; font-size: 14px; }
-  th, td { border: 1px solid #e5e6eb; padding: 8px 10px; text-align: left; vertical-align: top; }
-  th { background: #f7f8fa; font-weight: 650; }
+  ul { padding-inline-start: 1.5em; margin: 6px 0 12px; }
+  li { margin: 4px 0; }
 </style>
 </head>
 <body>
 <main class="doc">
   <h1>{{Page title}}</h1>
   <p class="meta"><a href="../prototype.html">View prototype</a></p>
-  <h2>{{Section heading}}</h2>
-  <p>{{Visible content, controls and layout}}</p>
+  <h2>{{Page section}}</h2>
   <figure>
     <img src="assets/page-slug/01-list.png" alt="{{Visible page content}}">
     <figcaption>{{Page caption}}</figcaption>
   </figure>
-  <h3>{{Dialog title}}</h3>
-  <p>{{Button that opens the dialog and text above the form}}</p>
-  <table>
-    <thead><tr><th>Field</th><th>Control</th><th>Initial display</th></tr></thead>
-    <tbody><tr><td>{{Label}}</td><td>{{Input type and options}}</td><td>{{Default or placeholder}}</td></tr></tbody>
-  </table>
+  <h3>List fields</h3>
+  <ul>
+    <li>{{Column label}}</li>
+    <li><strong>{{Calculated column}}</strong> {{Calculation rule}}</li>
+    <li>Actions
+      <ul>
+        <li><strong>{{Action label}}</strong> {{Result}}</li>
+      </ul>
+    </li>
+  </ul>
+  <h2>{{Dialog title}}</h2>
+  <h3>Form fields</h3>
+  <ul>
+    <li><strong>{{Field label}}</strong> {{Control and relevant constraints}}</li>
+  </ul>
   <p>{{Dialog buttons in display order}}</p>
 </main>
 </body>

@@ -2,20 +2,23 @@
 
 ## Trial list
 
-The page header shows “Trial reminders” and the number of teams. A team search box and a status filter sit above the list. The filter shows “All” by default and also offers “Due soon” and “Notified”.
+Search by team. The status filter defaults to “All” and also offers “Due soon” and “Notified”.
 
-| Team | Trial ends | Status | Last sent | Action |
-| --- | --- | --- | --- | --- |
-| Orbit | Mar 12, 2026 | Due soon | — | Send reminder |
+### List fields
+
+- Team
+- Trial ends
+- Status
+- Last sent shows “—” until the first reminder.
+- Actions
+  - **Send reminder** opens the dialog for the selected team.
 
 ## Send reminder dialog
 
-“Send reminder” opens a dialog titled “Send reminder” with the team name “Orbit” under the title.
+### Form fields
 
-| Field | Control | Initial display |
-| --- | --- | --- |
-| Recipient | Dropdown | Team admins |
-| Subject | Text input | Your trial ends soon |
-| Message | Multiline text box | Your Orbit trial ends on March 12. |
+- **Recipient** defaults to “Team admins” in the dropdown.
+- **Subject** defaults to “Your trial ends soon”.
+- **Message** is a multiline text box prefilled with the team name and trial end date.
 
-“Cancel” and “Send” appear at the bottom right.
+The footer has “Cancel” and “Send”.
