@@ -135,7 +135,7 @@ export function prototypeDraftStatus(messages) {
 export function continuationInput(cut, scoped) {
   const reason = cut ? "Output limit reached. Truncated tool calls were not executed." : "Some deliverables are missing.";
   const next = scoped ? "Keep existing edits. Finish only the selection using its latest coordinates."
-    : "Reuse results. Append document sections via edit_online_doc({id,append:true,content}). Import a finished local HTML page via import_file. Extend existing HTML with unique old_text/new_text replacements. Keep existing content and add only missing canvas elements.";
+    : "Reuse results. Append document sections via edit_online_doc({id,base_version:content_version,append:true,content}) using the latest content_version. Import a finished local HTML page via import_file. Extend existing HTML with unique old_text/new_text replacements. Keep existing content and add only missing canvas elements.";
   return [{ type:"text", text:"Host continuation: " + reason + " " + next }];
 }
 export const correctToolResult = "Check results against the request. Use the target ID. If unclear, call list_online_files({parent_id:null}). For ambiguous matches add adjacent text to old_text and new_text. Reread on no match or stale version. Report unchanged files honestly. Create separate deliverables only with parent_id and title.";

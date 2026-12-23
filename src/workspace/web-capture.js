@@ -5,6 +5,7 @@ import "./web-capture.css";
 
 const request = (action, body, options) => api("web-capture/" + action, body, options);
 const release = id => request("close", { id }, { keepalive: true }).catch(() => {});
+const inputBatchMs = 12, activeFrameMs = 60, movingFrameMs = 125, idleFrameMs = 1000;
 
 export function installWebCapture(canCapture, redraw) {
   const bar = $("captureBar"), address = $("captureUrl"), viewport = $("captureViewport"),
@@ -24,7 +25,8 @@ export function installWebCapture(canCapture, redraw) {
 
   function close() {
     if (active?.id) release(active.id);
-    clearTimeout(active?.timer);
+    clearTimeout(active?.inputTimer);
+    clearTimeout(active?.frameTimer);
     active = null;
     address.value = keyboard.value = status.textContent = "";
     frame.hidden = true;
@@ -38,29 +40,53 @@ export function installWebCapture(canCapture, redraw) {
     bar.hidden = !file;
   }
 
-  // Serialize events from a single browser. No retries of clicks or typed text.
+  // Keep input ordered without waiting for an unrelated screenshot transfer.
   const send = s => request("input", { id: s.id, events: s.events.splice(0, 64) });
 
-  function schedule(s, delay) {
-    clearTimeout(s.timer);
-    if (s === active && !s.saving && !s.running && (!document.hidden || s.events.length))
-      s.timer = setTimeout(() => update(s), delay);
+  function scheduleInput(s, delay) {
+    if (s === active && !s.saving && !s.pending && !s.inputTimer && s.events.length)
+      s.inputTimer = setTimeout(() => sendInput(s), delay);
   }
 
-  async function update(s) {
-    s.running = true;
+  async function sendInput(s) {
+    s.inputTimer = null;
+    s.pending = send(s);
+    boostFrames(s);
     try {
-      if (s.events.length) {
-        s.pending = send(s);
-        await s.pending;
-        s.pending = null;
-      }
-      if (s !== active || s.saving || document.hidden) return;
-      const result = await request("frame", { id: s.id, previous: s.previous });
+      await s.pending;
+    } catch (error) {
+      if (s !== active || s.saving) return;
+      if (!error.status || error.status === 410) close();
+      toast(error.message);
+    } finally {
+      s.pending = null;
+      scheduleInput(s, 0);
+      boostFrames(s);
+    }
+  }
+
+  function boostFrames(s) {
+    const now = performance.now();
+    // Wake an idle screen once per burst. Continuous movement must not defer a frame.
+    if (now >= s.activeUntil) scheduleFrame(s, inputBatchMs);
+    s.activeUntil = now + 750;
+  }
+
+  function scheduleFrame(s, delay) {
+    clearTimeout(s.frameTimer);
+    if (s === active && !s.saving && !s.reading && !document.hidden)
+      s.frameTimer = setTimeout(() => refreshFrame(s), delay);
+  }
+
+  async function refreshFrame(s) {
+    const start = performance.now();
+    s.reading = request("frame", { id: s.id, previous: s.previous });
+    try {
+      const result = await s.reading;
       if (s !== active || s.saving) return;
       if (document.activeElement !== address) address.value = result.url;
       s.previous = result.fingerprint;
-      s.delay = result.image ? 250 : Math.min(1000, s.delay + 250);
+      s.delay = result.image ? movingFrameMs : Math.min(idleFrameMs, s.delay * 2);
       if (result.image) frame.src = result.image;
       status.textContent = "";
       if (frame.hidden && result.image) {
@@ -69,16 +95,19 @@ export function installWebCapture(canCapture, redraw) {
       }
     } catch (error) {
       if (s !== active || s.saving) return;
-      if (error.status === 409) status.textContent = error.message;
-      else if (s.pending && error.status && error.status !== 410) toast(error.message);
-      else {
+      if (error.status === 409) {
+        s.delay = 250;
+        status.textContent = error.message;
+      } else {
         close();
         toast(error.message);
       }
     } finally {
-      s.pending = null;
-      s.running = false;
-      schedule(s, s.events.length ? 0 : s.delay);
+      s.reading = null;
+      const now = performance.now();
+      // Pace frame starts, including time already spent capturing and transferring.
+      const interval = now < s.activeUntil ? activeFrameMs : s.delay;
+      scheduleFrame(s, Math.max(0, start + interval - now));
     }
   }
 
@@ -95,14 +124,15 @@ export function installWebCapture(canCapture, redraw) {
     }
     address.blur();
     if (active) return enqueue({ type: "navigate", url: url.href });
-    const s = active = { file: selected, base: selected.html, events: [], saving: false, delay: 250 };
+    const s = active = { file: selected, base: selected.html, events: [], saving: false,
+      delay: movingFrameMs, activeUntil: 0 };
     status.textContent = ui("正在打开网页…");
     controls();
     try {
       const browser = await request("start", { url: url.href, width: viewport.clientWidth, height: viewport.clientHeight });
       if (s !== active) return release(browser.id);
       Object.assign(s, browser);
-      schedule(s, 0);
+      scheduleFrame(s, 0);
     } catch (error) {
       if (s !== active) return;
       close();
@@ -116,12 +146,14 @@ export function installWebCapture(canCapture, redraw) {
     s.saving = true;
     status.textContent = ui("正在捕获网页…");
     controls();
-    clearTimeout(s.timer);
+    clearTimeout(s.inputTimer);
+    s.inputTimer = null;
+    clearTimeout(s.frameTimer);
     try {
-      await flush();
-      if (s !== active) return;
-      await s.pending;
+      await Promise.all([flush(), s.pending]);
       while (s === active && s.events.length) await send(s);
+      // Saving closes Chromium. Let the final screenshot settle before closing its page.
+      await s.reading?.catch(() => {});
       if (s !== active) return;
       const { html, missing, interactive } = await request("save", { id: s.id });
       if (s !== active) return;
@@ -154,7 +186,8 @@ export function installWebCapture(canCapture, redraw) {
         s.saving = false;
         status.textContent = "";
         controls();
-        schedule(s, 0);
+        scheduleInput(s, 0);
+        scheduleFrame(s, 0);
       }
       toast(error.message);
     }
@@ -163,7 +196,6 @@ export function installWebCapture(canCapture, redraw) {
   function enqueue(event) {
     const s = active;
     if (!s || s.saving || frame.hidden) return;
-    s.delay = 250;
     const last = s.events.at(-1);
     if (event.type === "move" && last?.type === "move" && !s.drag?.started) s.events.pop();
     if (event.type === "wheel" && last?.type === "wheel") {
@@ -172,7 +204,7 @@ export function installWebCapture(canCapture, redraw) {
       s.events.pop();
     }
     s.events.push(event);
-    if (s.events.length === 1) schedule(s, 16);
+    scheduleInput(s, inputBatchMs);
   }
 
   function point(event) {
@@ -251,7 +283,7 @@ export function installWebCapture(canCapture, redraw) {
   cancel.onclick = close;
   window.addEventListener("pagehide", close);
   document.addEventListener("visibilitychange", () => {
-    if (active?.id) schedule(active, 0);
+    if (active?.id) scheduleFrame(active, 0);
   });
   return { sync, get active() { return !!active; } };
 }

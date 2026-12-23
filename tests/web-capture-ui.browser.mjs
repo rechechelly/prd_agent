@@ -85,6 +85,51 @@ test("HTML capture sends scaled clicks, text, keys and wheel events, then saves 
   await preview("页面快照");
 });
 
+test("Slow frames and input progress independently, and saving drains input in order", {timeout: 20000}, async t => {
+  const {page, enter, events, preview} = await setup(t);
+  const secondFrame = Promise.withResolvers(), lastFrame = Promise.withResolvers();
+  const typing = Promise.withResolvers(), key = Promise.withResolvers();
+  const order = [];
+  let frames = 0;
+  await page.route("**/api/web-capture/*", route => {
+    const request = route.request(), action = request.url().split("/").pop();
+    if (action === "frame") {
+      if (++frames === 2) return secondFrame.resolve(route);
+      if (frames === 3) return lastFrame.resolve(route);
+    }
+    if (action === "input") {
+      const batch = request.postDataJSON().events;
+      for (const event of batch) if (event.type !== "move") order.push(event.type);
+      if (batch.some(event => event.type === "text")) return typing.resolve(route);
+      if (batch.some(event => event.type === "key")) key.resolve();
+    }
+    if (action === "save") order.push("save");
+    return route.fallback();
+  });
+  await enter();
+  const frame = await secondFrame.promise;
+  await page.click("#captureFrame");
+  await page.keyboard.insertText("新内容");
+  const input = await typing.promise;
+  assert.equal(frames, 2);
+  assert.deepEqual(order, ["click", "text"]);
+
+  // A key queued behind the held input must not block the next frame or overtake the text.
+  await page.keyboard.press("Enter");
+  await frame.fallback();
+  const last = await lastFrame.promise;
+  await page.click("#captureSave");
+  assert.deepEqual(order, ["click", "text"]);
+  await input.fallback();
+  await key.promise;
+  assert.equal(frames, 3);
+  assert.deepEqual(order, ["click", "text", "key"]);
+  await last.fallback();
+  await preview("页面快照");
+  assert.deepEqual(order, ["click", "text", "key", "save"]);
+  assert.deepEqual(events.filter(e => e.key).map(e => e.key), ["Enter"]);
+});
+
 test("Web capture releases on exit and discards a late save after file navigation", async t => {
   const {page, enter, closed, preview} = await setup(t);
   await enter();

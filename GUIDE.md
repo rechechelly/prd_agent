@@ -307,7 +307,7 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 }
 ```
 
-单处替换用 `{id,old_text,new_text}`。仅文档支持追加，用 `edit_online_doc({id,append:true,content})`。重写整篇文档或 HTML 时，对应工具传 `{id,replace_all:true,base_version:content_version,content}`。`content_version` 是当前完整正文的 SHA-256 值。版本不匹配会中止修改，重读目标后可基于新版本再提交。
+单处替换用 `{id,old_text,new_text}`。仅文档支持追加，用 `edit_online_doc({id,base_version:content_version,append:true,content})`。重写整篇文档或 HTML 时，对应工具传 `{id,replace_all:true,base_version:content_version,content}`。`content_version` 是当前完整正文的 SHA-256 值。版本不匹配会中止修改，重读目标后可基于新版本再提交。
 
 划词编辑文档用 `edit_online_doc({id,content})`，选中的 HTML 片段用 `edit_online_html({id,content})`，只传文件 ID 和完整的替换片段。文档内表格选区调用 `edit_online_doc({id,base_version,operations})`，引用中已附表编号和版本。选区内容被截断时可用 `read_online_file({id,selection:true,offset})` 补读。工作簿引用带有工作表 ID 和单元格地址，可用 `read_online_file({id,sheet,range})` 补读。
 

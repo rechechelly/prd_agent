@@ -66,7 +66,10 @@ test("instructions and bundled skills route edits by destination, including cont
   }
   assert.doesNotMatch(prd, /edit_online_table|(?:edit|write)_online_file\b/);
   assert.doesNotMatch(instructions + prd + analysis, /draw_online_canvas|type:['"](?:document|spreadsheet|canvas|html)['"]/);
-  assert.match(continuationInput(true, false)[0].text, /edit_online_doc\(\{id,append:true,content\}\)/);
+  for (const text of [prd, continuationInput(true, false)[0].text, continuationInput(false, false)[0].text]) {
+    assert.match(text, /edit_online_doc\(\{id,base_version:content_version,append:true,content\}\)/);
+    assert.match(text, /latest content_version/);
+  }
   const [upload] = agentInput({doc,docs:[doc],html:"",req:{question:"Import"},images:[],
     references:{list:[], pictures:[], hasTableUpload:true}});
   for (const text of [analysis,upload.text]) {
