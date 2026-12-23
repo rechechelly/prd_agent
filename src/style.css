@@ -362,6 +362,9 @@ button.primary:hover,
 .tiptap li[data-indent] > :is(ol, ul) {
   margin-inline-start: var(--list-outset);
 }
+.tiptap :is(ol, ul):not([data-type="taskList"]) > li::marker {
+  color: #000;
+}
 .tiptap img {
   max-width: 100%;
   height: auto;

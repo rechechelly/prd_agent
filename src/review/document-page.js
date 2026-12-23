@@ -1,7 +1,23 @@
 import { capturePreview } from "./capture-preview";
+import { listMarkers } from "../document-list-markers";
 import { resourceURL } from "../resource-link";
 import { createVideoPlayer } from "../video-player";
 import { VIDEO_ID_PATTERN } from "../../shared/document-video.mjs";
+
+function applyListMarkers(body) {
+  for (const list of body.querySelectorAll("ol, ul:not([data-type=taskList])")) {
+    let depth = 0;
+    for (let parent = list.parentElement.closest("ul, ol"); parent; parent = parent.parentElement.closest("ul, ol"))
+      depth++;
+    const next = listMarkers(depth, { ordered: list.tagName === "OL", start: list.start, type: list.type });
+    for (const item of list.children) {
+      if (item.tagName !== "LI") continue;
+      const { marker, value } = next(Number(item.dataset.indent));
+      if (marker) item.style.listStyleType = marker;
+      if (value != null) item.value = value;
+    }
+  }
+}
 
 export function documentPage(content, part) {
   if (part === "html") {
@@ -33,9 +49,11 @@ export function documentPage(content, part) {
   policy.content = `default-src 'none'; style-src 'unsafe-inline'; img-src data: ${media}; media-src ${media}; base-uri 'none'; form-action 'none'`;
   parsed.head.prepend(policy);
   if (part === "document" || (part === "prd" && !parsed.head.querySelector("style"))) {
+    applyListMarkers(parsed.body);
     const style = parsed.createElement("style");
     style.textContent = "body{max-width:780px;margin:32px auto;padding:0 24px;color:#343545;font:16px/1.75 system-ui,sans-serif}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #d6d5dd;padding:6px 10px}";
     style.textContent += "li[data-indent]>:is(ol,ul){margin-inline-start:var(--list-outset)}";
+    style.textContent += ":is(ol,ul):not([data-type=taskList])>li::marker{color:#000}ul[data-type=taskList]{list-style:none}";
     parsed.head.append(style);
   }
   return "<!doctype html>" + parsed.documentElement.outerHTML;

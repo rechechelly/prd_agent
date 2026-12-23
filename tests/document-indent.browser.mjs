@@ -7,6 +7,7 @@ import { mockCompletionProvider, savedDocument } from "./completion-provider.mjs
 const image = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const start = line => line.click({ position: { x: 1, y: 10 } });
 const left = async line => (await line.boundingBox()).x;
+const markerStyles = items => items.evaluateAll(rows => rows.map(row => getComputedStyle(row).listStyleType));
 
 test("文档行首独立缩进，不依赖上一项，也不触发双 Tab 补全", async t => {
   const browser = await launchBrowser(t);
@@ -82,6 +83,7 @@ test("文档行首独立缩进，不依赖上一项，也不触发双 Tab 补全
   await t.test("保存、重开和访客分享保留缩进、起始编号与截图标记", async () => {
     const html = await savedDocument(page, doc.id);
     assert.match(html, /<img [^>]*data-prd-shot="007"/);
+    assert.doesNotMatch(html, /list-style-type|<li\b[^>]*\bvalue=/);
     assert.equal(calls.length, 0);
     await page.reload();
     await picture.waitFor();
@@ -93,6 +95,11 @@ test("文档行首独立缩进，不依赖上一项，也不触发双 Tab 补全
     for (const body of [editor, guest.frameLocator("#view").locator("body")]) {
       await body.locator("img").waitFor();
       assert.equal(await body.locator("ol").getAttribute("start"), "5");
+      assert.deepEqual(await markerStyles(body.locator("ul > li")), ["square", "circle", "disc", "disc"]);
+      assert.deepEqual(await markerStyles(body.locator("ol > li")), ["lower-roman", "lower-alpha", "decimal", "decimal"]);
+      assert.deepEqual(await body.locator("ol > li").evaluateAll(rows => rows.map(row => row.value)), [1, 1, 1, 5]);
+      assert.ok(await body.locator("li").evaluateAll(items =>
+        items.every(item => getComputedStyle(item, "::marker").color === "rgb(0, 0, 0)")));
       for (const tag of ["ul", "ol"]) {
         const [a, b, c, d] = await offsets(body.locator(tag));
         assert.ok(c > a && a > b && b > d);
@@ -125,16 +132,20 @@ test("原有嵌套列表各自缩进，宽图缩进后仍在正文范围内", as
   const editor = page.locator("#editor .tiptap");
   const parent = editor.getByText("一级", { exact: true });
   const child = editor.getByText("子项", { exact: true });
+  const childItem = editor.locator("ul > li");
   const initial = await left(child);
   await start(parent);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   assert.equal(await left(child), initial);
+  assert.deepEqual(await markerStyles(childItem), ["circle"]);
   await start(child);
   await page.keyboard.press("Tab");
   assert.ok(await left(child) > initial);
+  assert.deepEqual(await markerStyles(childItem), ["square"]);
   await page.keyboard.press("Shift+Tab");
   assert.equal(await left(child), initial);
+  assert.deepEqual(await markerStyles(childItem), ["circle"]);
   const img = editor.locator("img");
   await img.click();
   await page.keyboard.press("Tab");
@@ -146,4 +157,41 @@ test("原有嵌套列表各自缩进，宽图缩进后仍在正文范围内", as
   await page.reload();
   assert.equal(await left(child), initial);
   assert.equal(await left(img), box.x);
+});
+
+test("有序与无序列表按可见层级循环，回到外层接续编号", async t => {
+  const items = "<li>一级</li><li>二级</li><li>三级</li><li>四级</li><li>返回二级</li><li>返回一级</li>";
+  const doc = {
+    id: randomUUID(), type: "文档", title: "列表标记",
+    html: `<ul>${items}</ul><ol start="5">${items}</ol>` +
+      '<ul><li>父项<ol><li>第二层<ul><li>第三层<ul><li>第四层</li></ul></li></ul></li></ol></li></ul>' +
+      '<ol type="A" start="3"><li>原编号</li></ol>' +
+      '<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>待办</p></li></ul>',
+  };
+  const page = await savedWorkspace(t, await launchBrowser(t), doc, { completionEnabled: false });
+  const editor = page.locator("#editor .tiptap");
+  for (const tag of ["ul", "ol"]) {
+    const lines = editor.locator(tag).first().locator("li > p");
+    for (const [index, steps] of [[1, 1], [2, 2], [3, 3], [4, 1]]) {
+      await start(lines.nth(index));
+      for (let i = 0; i < steps; i++) await page.keyboard.press("Tab");
+    }
+  }
+  const ordered = editor.locator("ol").first().locator("li");
+  await page.keyboard.press("ControlOrMeta+z");
+  assert.equal((await markerStyles(ordered))[4], "decimal");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.keyboard.insertText("继续");
+  assert.deepEqual(await markerStyles(editor.locator("ul").first().locator("li")),
+    ["disc", "circle", "square", "disc", "circle", "disc"]);
+  assert.deepEqual(await markerStyles(ordered),
+    ["decimal", "lower-alpha", "lower-roman", "decimal", "lower-alpha", "decimal"]);
+  assert.deepEqual(await markerStyles(editor.locator(":scope > ul").nth(1).locator("li")),
+    ["disc", "lower-alpha", "square", "disc"]);
+  assert.equal(await editor.locator("ol[type=A]").getAttribute("start"), "3");
+  assert.deepEqual(await markerStyles(editor.locator("[data-type=taskList]")), ["none"]);
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  const labels = nodes.filter(n => n.role.value === "ListMarker").map(n => n.name.value.trim());
+  assert.deepEqual(labels.slice(6, 12), ["5.", "a.", "i.", "1.", "b.", "6."]);
 });
