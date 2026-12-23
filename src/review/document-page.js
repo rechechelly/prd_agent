@@ -35,6 +35,7 @@ export function documentPage(content, part) {
   if (part === "document" || (part === "prd" && !parsed.head.querySelector("style"))) {
     const style = parsed.createElement("style");
     style.textContent = "body{max-width:780px;margin:32px auto;padding:0 24px;color:#343545;font:16px/1.75 system-ui,sans-serif}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #d6d5dd;padding:6px 10px}";
+    style.textContent += "li[data-indent]>:is(ol,ul){margin-inline-start:var(--list-outset)}";
     parsed.head.append(style);
   }
   return "<!doctype html>" + parsed.documentElement.outerHTML;

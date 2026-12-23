@@ -317,5 +317,5 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       }, destroy() { reset(); view = undefined; } };
     },
   });
-  return { plugin, clear };
+  return { plugin, clear, get hasSuggestion() { return !!candidate; } };
 }

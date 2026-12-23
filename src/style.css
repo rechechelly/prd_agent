@@ -359,6 +359,9 @@ button.primary:hover,
 .tiptap p {
   margin: 5px 0 12px;
 }
+.tiptap li[data-indent] > :is(ol, ul) {
+  margin-inline-start: var(--list-outset);
+}
 .tiptap img {
   max-width: 100%;
   height: auto;
@@ -366,6 +369,9 @@ button.primary:hover,
 }
 .tiptap [data-resize-container] {
   max-width: 100%;
+}
+.tiptap [data-resize-wrapper]:has(> img[data-indent]) {
+  min-width: 0;
 }
 .tiptap [data-resize-handle] {
   width: 10px;
@@ -804,6 +810,8 @@ dialog::backdrop {
   background: #221d354f;
 }
 #paper .tiptap img, .imageThumbButton { cursor: zoom-in; }
+#paper #editor [contenteditable=true] img:not(:is(td,th) img) { cursor: pointer; }
+#paper #editor [contenteditable=true] .ProseMirror-selectednode img { cursor: zoom-in; }
 dialog h2 {
   margin: 0 0 16px;
   font-size: 20px;

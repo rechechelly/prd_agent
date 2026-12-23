@@ -355,8 +355,11 @@ export function installBlockTools(editor, { chooseImage, chooseVideo, quoteSelec
           Math.min(viewport.bottom, r.bottom) - Math.max(viewport.top, r.top),
         ) + "px",
     });
-    const item = block.closest("li[data-checked]");
-    const gutter = item?.getBoundingClientRect().left ?? r.left;
+    // Leave the list marker clickable when the paragraph handle appears.
+    const item = block.closest("li");
+    const gutter = item
+      ? item.getBoundingClientRect().left - parseFloat(getComputedStyle(item.parentElement).paddingInlineStart)
+      : r.left;
     const top = Math.max(
       viewport.top,
       Math.min(r.top + 3, viewport.bottom - handle.offsetHeight),

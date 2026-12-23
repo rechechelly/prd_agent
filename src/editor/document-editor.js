@@ -14,6 +14,7 @@ import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import { $ } from "../shared";
 import { DocumentImage, insertDocumentImage, pasteDocumentImages } from "./document-image";
+import { DocumentIndent, indentDocumentLine } from "./document-indent";
 import { DocumentVideo, insertDocumentVideo, transferDocumentVideo } from "./document-video";
 import { installBlockTools } from "./block-tools";
 import { installDocumentOutline } from "./document-outline";
@@ -63,6 +64,7 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
       colorMark("backgroundColor", "background-color"),
       TaskList,
       TaskItem.configure({ nested: true }),
+      DocumentIndent,
       CellAlignment,
       DocumentCellFormulas,
       DocumentCellStatistics,
@@ -109,6 +111,8 @@ export function createDocumentEditor({ completion, getFile, quoteSelection, onCh
         return true;
       },
       handleKeyDown: (view, e) => {
+        if (e.key === "Tab" && (e.shiftKey || !completion.hasSuggestion) && indentDocumentLine(view, e))
+          return true;
         if (
           !e.isComposing &&
           !e.altKey &&

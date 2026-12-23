@@ -84,6 +84,63 @@ async function fixture(t, initial = { title: "项目说明", type: "文档", htm
 
 const document = { parent_id: null, title: "结算需求", content: "<p>初版规则</p>" };
 
+test("PRD 截图采纳和手动编辑后可按原视图再次截图，普通图片保持不变", { timeout: 45000 }, async t => {
+  const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const { page, send, next, source, snapshot, savedState } = await fixture(t, {
+    type: "文档", title: "课程发布需求", html: '<p>任务库</p><img alt="标志" src="' + logo + '">' +
+      '<img data-prd-shot="task-list" alt="列表" width="220"><img data-prd-shot="007" alt="弹窗">' +
+      '<img data-prd-shot="task-list" alt="列表副本">',
+  });
+  const editor = page.locator("#editor .ProseMirror");
+  const stored = async () => (await snapshot([source.id])).docs.find(d => d.id === source.id).html;
+  async function editParagraph(text) {
+    await editor.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(text);
+    await savedState();
+    const html = await stored();
+    assert.ok(html.includes(text));
+    assert.deepEqual([...html.matchAll(/data-prd-shot="([^"]*)"/g)].map(m => m[1]), ["task-list", "007", "task-list"]);
+    await page.reload();
+  }
+  async function capture(turn, htmlId) {
+    turn.reply("embed_view_screenshots", { document_id: source.id, html_id: htmlId });
+    const result = await next();
+    assert.deepEqual(result.result().captured_views, ["task-list", "007"]);
+    result.reply();
+    await page.locator("#adoptAgentEdit").click({timeout: 10000});
+    await page.locator("#agentReview").waitFor({state: "hidden"});
+    await savedState();
+    assert.equal(await editor.locator("img:not([data-prd-shot])").count(), 1);
+    assert.equal(await editor.locator('img[alt="标志"]').getAttribute("src"), logo);
+    const savedWidth = await page.evaluate(html =>
+      new DOMParser().parseFromString(html, "text/html").querySelector('img[alt="列表"]').getAttribute("width"), await stored());
+    assert.equal(savedWidth, "220");
+    const shots = await editor.locator("img[data-prd-shot]").evaluateAll(images => images.map(img => img.src));
+    assert.equal(shots.length, 3);
+    assert.ok(shots.every(src => src.startsWith("data:image/png;base64,")));
+    assert.equal(shots[0], shots[2]);
+    return shots;
+  }
+  await editParagraph("截图前的说明");
+  await send("创建课程原型并更新需求文档截图");
+  (await next()).reply("write_online_html", { parent_id: null, title: "课程原型",
+    content: '<div data-prd-view="task-list">任务库</div><div data-prd-view="007">添加任务</div>' });
+  const created = await next();
+  const htmlId = created.result().id;
+  const first = await capture(created, htmlId);
+  await page.reload();
+  await editParagraph("手工备注");
+  await send("修改任务库标题并刷新原来的截图");
+  (await next()).reply("edit_online_html", { id: htmlId, old_text: "任务库", new_text: "未绑定任务列表" });
+  const edited = await next();
+  assert.equal(edited.result().id, htmlId);
+  const second = await capture(edited, htmlId);
+  assert.notEqual(second[0], first[0]);
+  assert.equal(second[1], first[1]);
+  assert.ok((await stored()).includes("手工备注"));
+});
+
 test("展开长工具记录时暂停始终固定在输出区底部，切换会话后只控制当前任务", { timeout: 30000 }, async t => {
   const { page, source, send, next, savedState } = await fixture(t);
   await page.setViewportSize({ width: 1260, height: 620 });

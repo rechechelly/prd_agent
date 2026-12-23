@@ -2,6 +2,7 @@ import { launchChromium } from "./chromium.mjs";
 import { fault } from "./storage.mjs";
 import { origin } from "./address.mjs";
 import { capturePath, captureResource } from "./capture/assets.mjs";
+import { isPrdShotName } from "../shared/workspace-files.mjs";
 const captures = new URL(origin + capturePath).href;
 const policy =
   `default-src 'none'; script-src 'unsafe-inline' ${captures}; style-src 'unsafe-inline' ${captures}; img-src data: blob: ${captures}; font-src data: ${captures}; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
@@ -67,7 +68,7 @@ export async function renderDelivery(raw, trace) {
     if (
       !slots.length ||
       slots.length > 30 ||
-      slots.some((s) => !/^[-\w]{1,80}$/.test(s))
+      !slots.every(isPrdShotName)
     )
       fault("PRD 缺少有效截图标记，请重新生成", 422);
     const html = isolate(raw.html);

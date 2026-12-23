@@ -846,7 +846,8 @@ function completionStatus(message = "", error) {
   const label = page === "sheetPage" ? ui("单元格自动补全") : ui("自动补全");
   button.textContent = message || label + (completionEnabled ? ui(" · 开") : ui(" · 关"));
   button.setAttribute("aria-pressed", String(completionEnabled));
-  button.title = error || ui("开启后在输入停顿时自动补全。随时双按 Tab 获取或更换建议，单按 Tab 采纳，Esc 取消。");
+  button.title = error || ui("开启后在输入停顿时自动补全。双按 Tab 获取或更换建议，单按 Tab 采纳，Esc 取消。") +
+    (page === "work" ? "\n" + ui("在列表行首或选中正文图片后，按 Tab 增加缩进，Shift+Tab 减少缩进。双击图片预览。") : "");
 }
 const commonCompletion = { getFile: () => doc, autoEnabled: () => completionEnabled, status: completionStatus };
 const completion = editorCompletion({
@@ -1822,6 +1823,9 @@ async function setup() {
   viewImage = installImageViewer();
   $("paper").addEventListener("click", event => {
     if (!event.target.matches(".tiptap img") || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+    // In editable prose a mouse click selects the image for keyboard editing.
+    if (event.detail === 1 && event.pointerType !== "touch" &&
+        event.target.closest("#editor [contenteditable=true]") && !event.target.closest("td,th")) return;
     event.preventDefault();
     viewImage(event.target);
   });

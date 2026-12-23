@@ -5,16 +5,50 @@ import { Fragment, Slice } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
 import { resizeImageColumn } from "./block-tools";
+import { isPrdShotName } from "../../shared/workspace-files.mjs";
+
+// Tiptap's default parser coerces numeric attributes, but "007" and "7" are distinct views.
+function shotName(image) {
+  const name = image.getAttribute("data-prd-shot");
+  return isPrdShotName(name) ? name : null;
+}
 
 export const DocumentImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent(),
+      "data-prd-shot": { default: null, parseHTML: shotName },
+    };
+  },
+  parseHTML() {
+    // A PRD may be saved before the first screenshot supplies its src.
+    return [...this.parent(), {
+      tag: "img[data-prd-shot]:not([src])",
+      getAttrs: image => shotName(image) ? {} : false,
+    }];
+  },
   addNodeView() {
     const create = this.parent();
     return (props) => {
+      const attrs = props.node.attrs;
+      if (!attrs.src && attrs["data-prd-shot"]) {
+        const dom = document.createElement("div");
+        dom.textContent = ui("截图 ") + (attrs.alt || attrs["data-prd-shot"]);
+        dom.style.cssText = props.HTMLAttributes.style || "";
+        return { dom };
+      }
       const view = create(props);
       const img = view.dom.querySelector("img");
+      // Move the entire resize box, including its handles, with the image.
+      function alignBox() {
+        view.dom.style.marginInlineStart = img.style.marginInlineStart;
+        img.style.marginInlineStart = img.style.maxWidth = "";
+      }
+      alignBox();
       const update = view.update.bind(view);
       view.update = (node, ...args) => {
         if (!update(node, ...args)) return false;
+        alignBox();
         // The native view sets these only on mount and while dragging.
         img.style.width = node.attrs.width ? node.attrs.width + "px" : "";
         img.style.height = node.attrs.height ? node.attrs.height + "px" : "";
