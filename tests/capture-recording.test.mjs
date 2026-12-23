@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { recordPage } from "../server/capture/recording.mjs";
+import { pageDocument, recordPage } from "../server/capture/recording.mjs";
 import { launchBrowser } from "./browser-workspace.mjs";
 
 const origin = "https://capture.invalid";
@@ -131,4 +131,38 @@ test("sensitive or stale documents and late responses cannot cross navigation bo
   const { resources } = await save(page);
   assert.equal(resources.size, 2);
   assert.equal(resources.get(origin + "/app.js"), resources.get(origin + "/redirect"));
+});
+
+test("route capture requests only the final same-origin HTML and rejects redirects and secrets", async () => {
+  const initial = { documentURL: origin + "/home", html: "<main>Original</main>" };
+  const calls = [];
+  let closed = 0;
+  async function load(path, status = 200, body = "<main>Report</main>", mime = "text/html") {
+    const url = new URL(path, origin).href;
+    const reader = {
+      request: {
+        async get(target, options) {
+          calls.push(target);
+          assert.equal(options.maxRedirects, 0);
+          return { status: () => status, headers: () => ({ "content-type": mime }), body: () => Buffer.from(body) };
+        },
+      },
+      close: () => { closed++; },
+    };
+    const context = { cookies: () => [], browser: () => ({ newContext: () => reader }) };
+    return pageDocument({ url: () => url, context: () => context }, { ...initial, url });
+  }
+  assert.equal(await load("/home?filter=1#monthly"), initial.html);
+  assert.equal(await load("/login"), undefined);
+  assert.equal(await load("/report?access_token=do-not-forward"), undefined);
+  assert.equal(await load(cdn + "/dashboard"), undefined);
+  assert.deepEqual(calls, []);
+  assert.equal(await load("/report?year=2026#chart"), "<main>Report</main>");
+  assert.deepEqual(calls, [origin + "/report?year=2026"]);
+  assert.equal(await load("/report", 302), undefined);
+  assert.equal(await load("/report", 200, '<input type="password">'), undefined);
+  assert.equal(await load("/report", 200, '<script>window.apiKey="123456789"</script>'), undefined);
+  assert.equal(await load("/report", 200, "{}", "application/json"), undefined);
+  assert.equal(await load("/client-route", 404), initial.html);
+  assert.equal(closed, calls.length);
 });

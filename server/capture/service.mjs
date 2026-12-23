@@ -2,7 +2,7 @@ import { hash, randomBytes } from "node:crypto";
 import { fault } from "../storage.mjs";
 import { openCaptureBrowser, isCaptureURL } from "./browser.mjs";
 import { trackCapture } from "./snapshot.mjs";
-import { recordPage } from "./recording.mjs";
+import { pageDocument, recordPage } from "./recording.mjs";
 import { canReopen, interactiveHTML } from "./interactive.mjs";
 import { saveCapture } from "./assets.mjs";
 
@@ -165,7 +165,8 @@ export function createCaptureService(origin, openBrowser = openCaptureBrowser) {
           let snapshot;
           if (record) {
             try {
-              const candidate = await interactiveHTML(record, store, batch);
+              const html = await pageDocument(page, record);
+              const candidate = html && await interactiveHTML({ ...record, html }, store, batch);
               if (candidate && await canReopen(page, candidate.html, batch)) snapshot = candidate;
             } catch {
               // Unsupported page scripts and offline boot failures use the rendered snapshot below.

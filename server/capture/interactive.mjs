@@ -172,6 +172,9 @@ export async function interactiveHTML(record, store, batch) {
 // screen with a blank file. No business controls are exercised here.
 export async function canReopen(page, html, batch) {
   const original = await page.locator("body").innerText({ timeout: 1500 });
+  // The surrounding dashboard text can match even when a chart's data or
+  // drawing code is missing. Count chart surfaces, not transient hover layers.
+  const charts = await page.locator("[_echarts_instance_]:visible").count();
   const words = original.trim().split(/\s+/).filter(word => word.length > 1);
   const samples = words.length <= 40 ? words : Array.from({length:40}, (_,i) => words[Math.floor(i * words.length / 40)]);
   const remote = page.context().browser();
@@ -199,12 +202,17 @@ export async function canReopen(page, html, batch) {
     await check.goto(shell);
     const frame = check.frames()[1];
     await frame.setContent(html);
-    await frame.waitForFunction(words => {
+    await frame.waitForFunction(({ words, charts }) => {
       if (location.href !== "about:srcdoc" || document.readyState !== "complete") return false;
+      if (charts) {
+        const rendered = [...document.querySelectorAll("[_echarts_instance_]")].filter(container =>
+          container.getClientRects().length && container.querySelector("canvas, svg"));
+        if (rendered.length < charts) return false;
+      }
       const text = document.body?.innerText || "";
       if (!words.length) return text.trim() || document.querySelector("img,canvas,svg,button,input");
       return words.filter(w => text.includes(w)).length >= words.length * 0.6;
-    }, samples, { polling: 100, timeout: 3000 });
+    }, { words: samples, charts }, { polling: 100, timeout: 3000 });
     return true;
   } finally {
     await context.close();

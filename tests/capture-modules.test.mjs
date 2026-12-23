@@ -107,3 +107,20 @@ test("a missing startup response saves the visible report instead of the offline
   assert.doesNotMatch(html, /<script|Please sign in|data-papersail-capture/);
   assert.deepEqual(await batches(), before);
 });
+
+test("matching dashboard labels cannot hide missing chart surfaces during offline preflight", async t => {
+  const { html, interactive } = await save(t, {
+    "GET /admin/summary": { contentType: "text/html", body: `<h1>Monthly data</h1>
+      <div _echarts_instance_="report"></div>
+      <script>
+        if (location.protocol === "https:") {
+          const canvas = document.createElement("canvas");
+          canvas.getContext("2d").fillRect(0, 0, 30, 60);
+          document.querySelector("div").append(canvas);
+        }
+      </script>` },
+  }, "Monthly data");
+  assert.equal(interactive, false);
+  assert.match(html, /<img[^>]*web-captures/);
+  assert.doesNotMatch(html, /<script|data-papersail-capture/);
+});

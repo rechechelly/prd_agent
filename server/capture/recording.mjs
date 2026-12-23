@@ -60,8 +60,40 @@ function stripSecrets(key, value) {
   return value;
 }
 
-// Start before the first navigation. Keep only browser response handles, never
-// replay requests with the user's login or persist their headers or cookies.
+function decodeDocument(bytes, contentType) {
+  if (!bytes?.length || bytes.length > 10 * MiB) return;
+  const charset = /charset\s*=\s*["']?([\w.-]+)/i.exec(contentType)?.[1];
+  const html = new TextDecoder(charset, { fatal: true }).decode(bytes);
+  if (!loginForm.test(html) && !hasSecret(html)) return html;
+}
+
+// A client-side navigation can leave the initial document pointing at a
+// completely different screen. Request only the current HTML through the
+// capture browser's proxy. No scripts, subresources or API calls run here.
+export async function pageDocument(page, record) {
+  const location = publicURL(record.url), initial = publicURL(record.documentURL);
+  if (!location || !initial || location.origin !== initial.origin || page.url() !== record.url) return;
+  if (location.pathname === initial.pathname) return record.html;
+  const source = page.context();
+  const cookies = await source.cookies(location.href);
+  const reader = await source.browser().newContext({ storageState: { cookies, origins: [] } });
+  try {
+    const response = await reader.request.get(location.href.split("#")[0], {
+      headers: { Accept: "text/html" }, maxRedirects: 0, timeout: 5000,
+    });
+    const type = response.headers()["content-type"];
+    // Some SPAs only serve HTML at the entry point. Their original shell
+    // can still restore this route if it passes the normal offline checks.
+    if (response.status() === 404 || response.status() === 405) return record.html;
+    if (response.status() !== 200 || !/^text\/html(?:\s*;|$)/i.test(type)) return;
+    return decodeDocument(await response.body(), type);
+  } finally {
+    await reader.close();
+  }
+}
+
+// Keep only response handles during capture. Never reissue data requests
+// or persist request headers and cookies in the saved page.
 export function recordPage(context) {
   const pages = new WeakMap(), started = new WeakMap(), finished = new WeakSet();
   context.on("request", request => {
@@ -116,9 +148,8 @@ export function recordPage(context) {
       if (!location || publicURL(documentURL)?.origin !== location.origin) return null;
       const bytes = await read(current.document, 10 * MiB);
       if (!bytes) return null;
-      const charset = /charset\s*=\s*["']?([\w.-]+)/i.exec(current.document.headers()["content-type"])?.[1];
-      const html = new TextDecoder(charset, { fatal: true }).decode(bytes);
-      if (loginForm.test(html) || hasSecret(html)) return null;
+      const html = decodeDocument(bytes, current.document.headers()["content-type"]);
+      if (!html) return null;
       const resources = new Map();
       for (const { response, type, mime, source } of [...current.items.values()]) {
         if (!remaining || resources.size >= maxResources || Date.now() >= deadline) break;
