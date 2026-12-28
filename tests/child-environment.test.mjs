@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
+const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "papersail-children-"));
 process.env.XUYE_DATA = directory;
 const { db } = await import("../server/storage.mjs");
@@ -18,10 +19,43 @@ after(async () => {
   await fs.rm(directory, { recursive:true, force:true });
 });
 
-function call({ env, inputs }, name, args) {
-  const tool = taskFileTools(env.cwd, inputs).find(t => t.name === name);
-  return tool.execute(args, { env }, {});
+function call({ env, inputs }, name, args, platform) {
+  const tool = taskFileTools(env.cwd, inputs, platform).find(t => t.name === name);
+  return tool.execute(args, { env, agent: async () => ({}) }, {});
 }
+
+test("Linux file tools use the calling shell's private /tmp for screenshots and edits", async () => {
+  const stage = await createStage();
+  const parent = await taskEnvironment(stage, {}, skillRuntime(discoverSkills()), false, "tmp-tools");
+  const child = await parent.childEnvironment("a");
+  // Reproduce the bind mount backing directories even on hosts without bubblewrap.
+  const tmp = path.join(stage, "tmp");
+  const childTmp = path.join(stage, "tmp-" + path.basename(child.env.cwd));
+  for (const dir of [tmp, childTmp]) await fs.mkdir(dir, { recursive: true });
+  const linux = (task, name, args) => call(task, name, args, "linux");
+  await fs.writeFile(path.join(tmp, "shot_modal.png"), Buffer.from(pixel, "base64"));
+  await fs.writeFile(path.join(parent.env.cwd, "shot_modal.png"), "work");
+  const shot = await linux(parent, "read", { path: "/tmp/shot_modal.png" });
+  assert.equal(shot.output[0]?.mimeType, "image/png", shot.output[0]?.text || shot.diagnostics?.[0]?.message);
+  assert.equal((await linux(parent, "read", { path: "shot_modal.png" })).output[0].text, "work");
+  assert.ok((await linux(child, "read", { path: "/tmp/shot_modal.png" })).isError);
+  assert.ok((await call(parent, "read", { path: "/tmp/shot_modal.png" }, "darwin")).isError);
+
+  const file = "/tmp/nested/note.txt";
+  for (const [task, content] of [[parent, "first"], [child, "second"]])
+    assert.ok(!(await linux(task, "write", { path: file, content })).isError);
+  assert.ok(!(await linux(child, "edit", { path: file, edits: [{ oldText: "second", newText: "edited" }] })).isError);
+  assert.equal(await fs.readFile(path.join(childTmp, "nested/note.txt"), "utf8"), "edited");
+  assert.equal(await fs.readFile(path.join(tmp, "nested/note.txt"), "utf8"), "first");
+
+  await fs.symlink(tmp, path.join(childTmp, "alias"));
+  for (const target of ["/tmp/../tmp/nested/note.txt", "/tmp/alias/nested/note.txt",
+    "/tmp-other/unsafe", path.join(parent.env.cwd, "shot_modal.png")]) {
+    assert.ok((await linux(child, "read", { path: target })).isError);
+    assert.ok((await linux(child, "write", { path: target, content: "bad" })).isError);
+  }
+  assert.equal(await fs.readFile(path.join(tmp, "nested/note.txt"), "utf8"), "first");
+});
 
 test("child files, imports and recovery use the child conversation directory and original attachments", async () => {
   const stage = await createStage();
@@ -141,4 +175,23 @@ print(client.getresponse().status)'
   assert.equal(result, "403");
   assert.equal(await run(parent, "cat private.txt"), "parent");
   assert.equal(await run(b, "cat private.txt"), "sibling");
+  await run(a, 'printf test > "$TMPDIR/note.txt"');
+  assert.equal((await call(a, "read", {path:"$TMPDIR/note.txt"})).output[0].text, "test");
+  assert.ok(!(await call(a, "edit", {path:"~/note.txt", edits:[{oldText:"test", newText:"updated"}]})).isError);
+  assert.equal(await run(a, 'cat "$HOME/note.txt"'), "updated");
+  if (process.platform === "linux") {
+    await run(parent, `printf %s '${pixel}' | base64 -d | tee /tmp/shot_modal.png > /tmp/shot_on.png`);
+    for (const name of ["shot_modal.png", "shot_on.png"]) {
+      const shot = await call(parent, "read", {path:"/tmp/" + name});
+      assert.equal(shot.output[0]?.mimeType, "image/png", shot.output[0]?.text);
+      assert.equal(existsSync(path.join(parent.env.cwd, name)), false);
+    }
+    assert.equal((await call(parent, "read", {path:"/tmp/private.txt"})).output[0].text.trim(), "parent");
+    assert.equal((await call(b, "read", {path:"/tmp/private.txt"})).output[0].text.trim(), "sibling");
+    assert.ok((await call(a, "read", {path:"/tmp/private.txt"})).isError);
+    assert.ok(!(await call(a, "write", {path:"/tmp/private.txt", content:"child"})).isError);
+    assert.ok(!(await call(a, "edit", {path:"/tmp/private.txt", edits:[{oldText:"child", newText:"updated"}]})).isError);
+    assert.equal(await run(a, "cat /tmp/private.txt"), "updated");
+    assert.equal(await run(parent, "cat /tmp/private.txt"), "parent");
+  }
 });

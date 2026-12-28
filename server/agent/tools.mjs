@@ -12,7 +12,7 @@ import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { drawCanvasTool } from "../workspace/canvas-tools.mjs";
 import { renderDelivery } from "../render.mjs";
 import { discoverSkills } from "../skills.mjs";
-import { taskFileTools } from "../runtime/file-tools.mjs";
+import { taskFileTools, taskPathHint } from "../runtime/file-tools.mjs";
 import { taskBash } from "../runtime/task-environment.mjs";
 
 export function screenshotNote(args) {
@@ -24,7 +24,7 @@ export function agentCatalog() {
   const { skills, warnings } = discoverSkills();
   return {
     tools: [
-      ...CodingTools.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
+      ...CodingTools.tools.map(({ name, description, parameters }) => ({ name, description: description + taskPathHint(), parameters })),
       ...Object.entries(toolDescriptions).map(([name, description]) => ({ name, description })),
     ],
     skills: [...skills.values()].map(({ name, description, file }) => ({

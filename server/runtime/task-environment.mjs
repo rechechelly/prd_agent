@@ -8,7 +8,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { FileError, ok, err } from "@earendil-works/pi-durable/env";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { sessionOnline } from "./session-online.mjs";
-import { readTaskImport } from "./file-tools.mjs";
+import { readTaskImport, taskPathHint, taskTempDirectory } from "./file-tools.mjs";
 
 export const packageDirectory = path.join(realpathSync(directory), "agent-packages");
 const pythonPackages = path.join(packageDirectory, "python");
@@ -49,8 +49,8 @@ export function taskBash(network) {
   });
   return {
     ...bash,
-    description: bash.description +
-      " The working directory is fixed for this task. Use relative paths directly, including read-only ../online/<name> snapshots. cd, pushd and popd are unavailable. Reuse installed tools. pip, npm, Playwright browsers and fonts persist across tasks. If a browser is needed, try Python Playwright with its default launch first. Its binaries use $PLAYWRIGHT_BROWSERS_PATH and may be absent from PATH. Put CLI executables in $TASK_PACKAGES/bin or ~/.local/bin (on PATH), Linux fonts in ~/.local/share/fonts. Keep task data and credentials out of shared directories.",
+    description: bash.description + taskPathHint() +
+      " The working directory is fixed for this task. Use read-only ../online/<name> snapshots directly. cd, pushd and popd are unavailable. Reuse installed tools. pip, npm, Playwright browsers and fonts persist across tasks. If a browser is needed, try Python Playwright with its default launch first. Its binaries use $PLAYWRIGHT_BROWSERS_PATH and may be absent from PATH. Put CLI executables in $TASK_PACKAGES/bin or ~/.local/bin (on PATH), Linux fonts in ~/.local/share/fonts. Keep task data and credentials out of shared directories.",
   };
 }
 
@@ -139,8 +139,8 @@ export async function taskEnvironment(stage, files, skills, resumed = false, ide
       }
     }
     await makeDirectory(work);
-    if (process.platform === "linux")
-      await makeDirectory(path.join(stage, name === "work" ? "tmp" : "tmp-" + name));
+    const tmp = taskTempDirectory(work);
+    if (tmp) await makeDirectory(tmp);
     for (const file of Object.keys(files)) {
       try {
         await fs.copyFile(path.join(inputs, file), path.join(work, file),

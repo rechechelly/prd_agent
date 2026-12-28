@@ -48,15 +48,36 @@ export async function readTaskImport(work, inputs, files, name, {video = false} 
   }
 }
 
-export function taskFileTools(work, inputs) {
+// Match task-shell's Linux /tmp bind mount. The host's /tmp is never a file root.
+export function taskTempDirectory(work, platform = process.platform) {
+  if (platform !== "linux") return;
+  const name = path.basename(work);
+  if (name === "work") return path.join(path.dirname(work), "tmp");
+  if (name.startsWith("child-")) return path.join(path.dirname(work), "tmp-" + name);
+}
+
+export function taskPathHint(platform = process.platform) {
+  return " Use task-relative paths such as shot.png. $TMPDIR is the working directory." +
+    (platform === "linux" ? " Bash, read, write and edit also share this agent's private /tmp/." : " /tmp/ is unavailable.");
+}
+
+export function taskFileTools(work, inputs, platform = process.platform) {
   const stage = path.dirname(work), online = path.join(stage, "online");
+  const tmp = taskTempDirectory(work, platform);
+  const taskTree = path.dirname(stage);
   function location(name, writing) {
     if (path.dirname(name) === online) {
       if (writing) throw Error("在线文件为只读，请通过在线编辑工具修改");
       return [online, path.basename(name)];
     }
     const relative = path.relative(work, name);
-    if (!relative || relative.startsWith("../") || relative === "..") throw Error("路径超出本次任务目录");
+    if (!relative || relative.startsWith("../") || relative === "..") {
+      // A deployment can itself live under /tmp. Never shadow its task tree
+      // (including other agents and read-only mounts) with a writable alias.
+      if (tmp && name.startsWith("/tmp/") && name !== taskTree && !name.startsWith(taskTree + "/"))
+        return [tmp, name.slice("/tmp/".length)];
+      throw Error("路径超出本次任务目录。请在任务工作目录保存文件，并用相对路径访问，例如 shot.png");
+    }
     if (relative.startsWith(".agents/skills/"))
       return [managedSkillDirectory, relative.slice(".agents/skills/".length)];
     if (relative.startsWith("skills/")) {
@@ -86,12 +107,14 @@ export function taskFileTools(work, inputs) {
     return {
       id: host.id,
       async absolutePath(file, context) {
-        // Validate before Pi normalizes away parent segments. Only the current
-        // task's direct snapshot names may start outside the working directory.
+        // Validate before Pi normalizes away parent segments.
         if (typeof file !== "string" || file.includes("\0") ||
             (file.split("/").includes("..") && path.dirname(file) !== "../online"))
           throw Error("请使用任务目录内的路径");
-        const absolute = getOrThrow(await host.absolutePath(file, context));
+        // Bash sets these to the task cwd. Expand only the leading directory,
+        // never arbitrary shell expressions or the server user's home.
+        const taskPath = file.replace(/^(?:~|\$(?:TMPDIR|HOME|PWD)|\$\{(?:TMPDIR|HOME|PWD)\})(?=\/|$)/, ".");
+        const absolute = getOrThrow(await host.absolutePath(taskPath, context));
         location(absolute, writing);
         return ok(absolute);
       },
@@ -113,6 +136,7 @@ export function taskFileTools(work, inputs) {
   }
   return [createReadTool({ images: modelImages }), createWriteTool(), createEditTool()].map(native => ({
     ...native,
+    description: native.description + taskPathHint(platform),
     async execute(args, api, context) {
       const writing = native.name !== "read";
       if (writing && Buffer.byteLength(JSON.stringify(args)) > maxFileBytes) return toolReply("文件过大", true);
