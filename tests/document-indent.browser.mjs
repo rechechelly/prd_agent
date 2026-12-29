@@ -112,7 +112,7 @@ test("文档行首独立缩进，不依赖上一项，也不触发双 Tab 补全
     const line = editor.locator("ul > li > p").first();
     await start(line);
     await press("End");
-    await complete(input => [{ target: input.cursor.target, old_text: "", new_text: "说明" }]);
+    await complete("说明");
     const suggestion = editor.locator(".completionAddition").first();
     await suggestion.waitFor();
     await press("Tab");

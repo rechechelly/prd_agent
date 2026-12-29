@@ -3,6 +3,7 @@ import { migrateDirectory } from "../shared/migrate-directory.mjs";
 import { applyDelivery } from "./workspace/deliveries";
 import { shareFile, publicBoard } from "./review/file-sharing";
 import { initModels, setModels, selectedModel } from "./workspace/providers";
+import { requestFim } from "./workspace/fim";
 import { editorCompletion } from "./editor/inline-completion";
 import { queueState, syncQueue, renderQueue } from "./chat/chat-queue";
 import { renderAgentDrafts } from "./chat/agent-drafts";
@@ -1914,11 +1915,9 @@ async function setup() {
   workbookPage = spreadsheetPage({
     changed, refresh: chat, currentReview,
     completion: online && {
-      autoEnabled: commonCompletion.autoEnabled,
+      autoEnabled: () => completionEnabled && !!selectedModel("completion"),
       status: completionStatus,
-      request: (file, input, signal) => api("agent", {
-        mode: "complete", doc: file.id, title: file.title, modelId: selectedModel("completion"), ...input,
-      }, { signal }),
+      request: requestFim,
     },
     async quote({ sheetId, sheetName, ranges }) {
       if (!online) return toast(ui("请在登录版工作台引用工作表选区"));

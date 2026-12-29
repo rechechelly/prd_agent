@@ -8,12 +8,13 @@
 
 1. 打开**工作区设置 → 对话模型**，列表会显示已保存的供应商、接口地址和模型数量。点击一条记录可重新编辑；点击「新增供应商」打开空白表单，填写名称、Base URL 和 API Key。Base URL 应包含供应商要求的版本前缀，例如 `https://api.example.com/v1`。远程地址使用 HTTPS，本机兼容服务也支持 loopback HTTP。
 2. 点击「获取模型列表」从该地址的 `GET /models` 发现模型，或每行手动填写一个模型 ID。可测试首个模型后保存。保存后会回到供应商列表。
-3. 在 Agent 输入框下方选择对话模型，在文档、表格或 HTML 源码的自动补全开关旁选择补全模型。列表按 Base URL 分组，可按名称、模型 ID 或地址搜索。同名模型通过供应商区分。两处选择独立保存，下一次请求使用新选择。
-4. 修改供应商时，密钥留空可沿用同一地址的凭据。更换地址时需要重新输入密钥。删除模型后，默认选择会移到仍可用的模型。
+3. 打开**工作区设置 → FIM 补全 → 新增 FIM 接口**。填写名称、Base URL 和 API Key，每行填写一个支持 FIM 的模型 ID。可以获取模型列表，也可以直接输入 ID。点击「测试首个模型」会实际请求一次 FIM 补全。
+4. 在 Agent 输入框下方选择对话模型。在文档、表格或 HTML 源码的自动补全开关旁选择 FIM 模型。列表按 Base URL 分组，可按名称、模型 ID 或地址搜索。切换模型时保留原地址和密钥。两处选择独立保存，下一次请求使用新选择。
+5. 修改供应商时，密钥留空可沿用同一地址的凭据。更换地址时需要重新输入密钥。删除模型后，默认选择会移到同类配置中仍可用的模型。
 
-新工作区的供应商列表为空。供应商密钥用 AES-256-GCM 加密后写入工作区数据库，解密密钥在数据目录的 `master.key`。浏览器获取的是配置元数据与模型 ID。升级旧工作区时，服务按接口地址和原有凭据合并旧配置，并迁移原有模型选择。
+新工作区的供应商列表为空。供应商密钥用 AES-256-GCM 加密后写入工作区数据库，解密密钥在数据目录的 `master.key`。浏览器获取的是配置元数据与模型 ID。升级后原有配置继续用于对话。首次使用新版补全需要单独添加 FIM 接口。
 
-兼容接口使用 `POST /chat/completions`。Agent 需要流式响应及工具调用能力。在线补全需要模型支持必选工具调用。带图片的提问或补全需要模型支持图像输入。连接测试检查普通文本调用。自行设置模型输出上限时，请与实际供应商的窗口和输出限制匹配。
+Agent 使用 `POST /chat/completions`，需要流式响应和工具调用能力。带图片的提问需要模型支持图像输入。补全使用 `POST /completions`，接口需要接受 `prompt` 和 `suffix`，并以 `choices[0].text` 返回缺口文本。[DeepSeek FIM](https://api-docs.deepseek.com/zh-cn/api/create-completion/) 的 Base URL 为 `https://api.deepseek.com/beta`，可分别填写 `deepseek-flash` 和 `deepseek-v4-pro`。服务会自动拼接 `/completions`。其他兼容服务可以单独添加。
 
 ## 文档语音转录
 
@@ -29,7 +30,7 @@
 
 点击工作台左上角的 ☰ 可以展开或收起文件目录。首次打开时，目录只展开通往当前文件的分支。点击父节点旁的箭头可展开或收起子项，登录同一工作区后可跨设备恢复，离线版则保存在当前浏览器。目录中的 ＋ 可以新建文件夹、文档、表格、原型画布和 HTML。手动编辑会自动保存到当前在线文件，连续输入时默认在停顿 600 毫秒后保存。Agent 对已有文件提出的修改可以先预览，点击 Keep 后写入同一文件。
 
-- **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会触发 Markdown 续写或纠错建议，生成时光标旁会显示「补全中…」。编辑器用红色标出将删除的原文、绿色标出新增内容。在正文、列表文字中间或末尾、表格单元格里，双按 Tab 可生成建议或换一版，单按 Tab 采纳，Esc 取消。关闭自动补全后仍可手动触发。光标在正文时，前后的表格可以为续写提供依据，一次补全可同时预览光标后的正文和表格改动。光标定位和所有预览都绑定当前文件的同一份快照。在有序或无序列表的行首，按 Tab 让当前项缩进一级，Shift+Tab 退一级。第一项也能连续缩进，前后项和原有编号保持不变。按 Enter 新建的列表项沿用当前缩进。单击正文图片后也能用这两个快捷键调整缩进。双击正文图片或单击表格、对话附件中的图片即可预览。可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
+- **文档**支持图文、表格、行级工具栏和选中文字的浮动工具栏。点工具栏的 A 可分别设置字体颜色和背景颜色。「恢复默认」同时清除选区的两种颜色，保留加粗等其他格式。从正文列两侧空白处拖动可以框选多个内容块。有 H1–H4 标题时，文档区左上角的箭头可随时展开或收起章节目录。打开自动补全后，输入停顿会在光标处触发 Markdown 补写建议，生成时光标旁会显示「补全中…」。补写内容以行内预览显示。在正文、列表文字中间或末尾、表格单元格里，双按 Tab 可生成建议或换一版，单按 Tab 采纳，Esc 取消。关闭自动补全后仍可手动触发。光标在正文时，附近的表格只作参考。需要填表时，请将光标移入目标单元格。光标定位和所有预览都绑定当前文件的同一份快照。在有序或无序列表的行首，按 Tab 让当前项缩进一级，Shift+Tab 退一级。第一项也能连续缩进，前后项和原有编号保持不变。按 Enter 新建的列表项沿用当前缩进。单击正文图片后也能用这两个快捷键调整缩进。双击正文图片或单击表格、对话附件中的图片即可预览。可在底部工具栏逐级缩放、切换原始尺寸、向左旋转 90° 或下载原图。图片超出预览区域时，按住鼠标左键拖动即可查看其他位置。
 - **文档中的表格**支持沿左侧拖选连续行、沿顶部拖选连续列，也可先点起点，再按住 Shift 点击终点。点击表格删除图标右侧的全选按钮，再点悬浮工具栏的下载按钮，即可导出整表 CSV。选区工具栏可调整水平和垂直对齐、应用文字样式、合并或拆分单元格、下载所选范围为 CSV，或引用该选区向 Agent 提问。Agent 可以在选区所在的表格中增删行列、拆开合并格，或将一列的内容拆进两列。表格结构改动作为一组预览，点击 Keep 后保存。
 - **独立表格文件**可以空白新建或导入 XLSX、CSV、TSV。一个文件可包含多张工作表。拖动列标的右边界可调整列宽，拖动行号的下边界可调整行高。双击同一边界可按单元格显示的内容自动调整尺寸。选中范围后可以设置样式、筛选、向下或向右填充，或引用选区向 Agent 提问。按住 Ctrl（Mac 用 ⌘）拖选多块区域，也可在名称框输入 `A2:A10,C2:C10`，点击「询问 Agent」即可一起引用。Agent 会收到所选区域的坐标、值和公式。比如选中 `A1:D13` 后说「新增税后收入列」，Agent 会根据表头和数据自行选择放置新列的位置和需要填公式的行。你也可以指定目标范围，或明确要求「只修改选区」。工作表与文档内表格支持双向复制粘贴。点击顶部「下载」可选择 Excel 或 CSV。Excel 保留整个工作簿。CSV 导出各工作表的计算结果，单表直接下载，多表打包为 ZIP，每张工作表一个 CSV。访客可通过分享链接切换工作表和复制数据。
 - **单元格补全**在独立表格和文档内表格都能用。选中 C5 后双按 Tab，一次请求会携带当前表的已用范围、两侧表头、光标行和附近的非空样例。当前行从 C5 向右可写，第 6 行起各列可写。有选区时只在选区内预览。大表会优先保留表头、光标行和附近样例，未读取的已有值受保护。连续多行可用同一条规则填充，两类表格都保存公式并显示计算结果。双击公式格可改公式、清空或换成普通文本。单按 Tab 采纳整批预览，Esc 取消。预览期间双按 Tab 可换一版。数值换成公式时，即使计算结果相同也会展示建议。关闭自动补全仍可双按 Tab。空表也支持双按 Tab，文档内的表格会携带表前的简短说明，单元格内的文字补全会参考光标两侧的内容。独立工作表会携带文件名、工作表名及当前选区。框选方向不影响补全，采纳时跳过隐藏行列、被筛掉的行和合并区域的从格。附近已有跨表公式，或汇总表能通过表头明确匹配一张明细表时，补全会附带相关工作表名、表头和引用范围。不会为此发送其他工作表的明细行。
@@ -78,10 +79,10 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 | 需要修改的行为 | 入口 |
 | --- | --- |
 | Agent 系统指令、文件上下文、用户消息、错误纠正和截断续写提示 | [server/agent/prompts.mjs](server/agent/prompts.mjs) 中的 `agentInstructions`、`agentInput`、`continuationInput` |
-| 文档补全提示 | [补全消息](server/models/completion.mjs) 提供当前文件 ID、光标、前后文和可编辑目标。正文补全还参考附近标题、列表位置和最近 6 组编辑摘要，摘要只在当前编辑器内存中保留，随补全请求发给所选模型，切换文档时清空。[正文](server/models/prose-completion.mjs)、[文档表格及独立工作表](server/models/table-completion-prompts.mjs)、[源码](server/models/code-completion.mjs) 分别选择提示词。输入停顿时优先补光标附近的内容，双按 Tab 还会检查相关字段和遗漏。[编辑器](src/editor/inline-completion.js) 只预览通过校验的改动，没有合适建议时可以留空。[补全工具定义](server/models/document-completion-tools.mjs) 列出各场景的参数。 |
+| FIM 补全 | [前端请求](src/workspace/fim.js) 在光标处截取上下文。[正文和代码](shared/fim-text.mjs) 接收插入文本，[文档表格和工作表](shared/fim-cells.mjs) 接收同一格式的单元格映射。[服务端代理](server/models/fim.mjs) 从独立配置取得密钥，转发请求并返回补全文本。 |
 | 在线正文修改 | Tab 采纳、文档正文修改 `edit_online_doc` 和 HTML 修改 `edit_online_html` 共用 [shared/online-file-edit.mjs](shared/online-file-edit.mjs)。两个编辑器将候选绑定到文件 ID、正文快照和光标位置。预览由编辑器装饰层绘制。采纳时以一次可撤销的事务写入 Markdown 或源码，后续未标记的内容保留。 |
 | 工具循环及重试、压缩策略 | [server/agent/policy.mjs](server/agent/policy.mjs) 的 `loopPolicy`，以及 [server/agent/run.mjs](server/agent/run.mjs) 的 `runAgent` |
-| 模型协议、上下文窗口、输出 token 和供应商适配 | [server/agent/model.mjs](server/agent/model.mjs)；普通补全和模型发现在 [server/models/client.mjs](server/models/client.mjs) |
+| 模型协议、上下文窗口、输出 token 和供应商适配 | [Agent](server/agent/model.mjs)、[FIM](server/models/fim.mjs)、[模型发现及对话连接测试](server/models/client.mjs) |
 | 工具清单、参数与执行 | [shared/agent-catalog.mjs](shared/agent-catalog.mjs) 的描述和 [server/agent/tools.mjs](server/agent/tools.mjs) 的注册。在线文件的工具参数见 `server/workspace/file-tools.mjs`，目录解析和读写逻辑见 `server/workspace/online-files.mjs`，表格及媒体操作见 `server/agent/table-tool.mjs`，画布操作见 `server/workspace/canvas-tools.mjs` |
 | 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[skills/prd-writing/SKILL.md](skills/prd-writing/SKILL.md) |
 | 图片、附件和临时任务目录 | `server/agent/context.mjs`、`server/attachments/attachment-parser.mjs`、`server/runtime/task-environment.mjs` |
@@ -104,7 +105,8 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 | Agent 工具循环 | 支持[并行调用](#并行工具进度与停止)，含在线写入等顺序操作时整轮串行。普通轮数不限。连续 3 轮使用相同工具及参数且整轮均返回相同错误时停止，并显示失败原因。Pi 开启重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
 | 错误纠正和截断续写 | `maxCorrections: 2`。纯文本达到输出上限时最多额外续写 3 次。连续 2 次续写都没有推进文件修改时停止自动续写，工具记录保存在会话中 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
 | Agent 模型预算 | 会话上下文默认 200,000 token，最低 32,000。接近窗口上限时，Pi 会压缩可归纳的旧消息。`XUYE_MAX_OUTPUT_TOKENS` 是单次输出预算，默认 32,768，可设置为 1–127,999，实际请求还受剩余上下文约束 | `shared/chat-sessions.mjs`、`server/agent/model.mjs`、`server/agent/policy.mjs` |
-| 文档及源码补全 | 正文和源码自动补全在输入停顿 350 ms 后触发，独立工作表在选区或内容稳定 600 ms 后触发，双按 Tab 的间隔为 280 ms。光标前后分别取最多 3,500 和 1,000 个 UTF-16 代码单元，后续最多 24 个行或段落片段共用 4,000 字符。附近最多三张表共用 1,800 格、18,000 字符的快照预算，文档还可随附三张图片。模型的单次输出预算为 8,192 token。正文和代码的建议最多 32 处。文档单元格的单批预览预算为 1,800 格，工作簿为 20 万格，连续公式用一个范围表达。 | `src/editor/inline-completion.js`、`server/models/completion.mjs` |
+| 正文和源码 FIM | 输入停顿后，代码等待 180 ms，正文与文档表格等待 280 ms。双按 Tab 的识别间隔为 280 ms。正文前后窗口按 1,250 和 400 个估算单位截取，代码为 1,650 和 550。ASCII 字符计 0.34，其他字符按 UTF-16 长度估算，实际 token 数由模型决定。少量元数据和相关片段另计。正文自动和手动输出上限分别为 72 和 240 token，代码为 100 和 320 token。 | `src/editor/fim-context.js`、`shared/fim-text.mjs` |
+| 表格 FIM | 独立工作表在选区或内容稳定 600 ms 后自动触发。文档表格和工作表最多采样 512 个非空单元格，值或公式与坐标合计按约 7,600 个字符限量。另附光标、选区和必要的只读引用。自动和手动输出上限分别为 420 和 1,800 token。展开后单次文档表格预览至多 1,800 格，工作簿至多 20 万格。 | `shared/table-completion-context.mjs`、`shared/fim-cells.mjs` |
 | 划词问答 | 请求在 `refs` 中携带 `{kind:"range",id,start,end,text,digest}`。`[start,end)` 对应原始 HTML 源码的 UTF-16 偏移，`digest` 是原文 SHA-256。源文件已改变时需重新选择 | `src/editor/selection-reference.js`、`server/agent/selection.mjs` |
 | 对话输入框 | 可拖动上边缘，也可聚焦边缘后按上下键，每次调整 16 px。默认高度 70 px，下限 62 px，上限取 540 px 和窗口高度 52% 中的较小值。偏好保存在浏览器的 `xuye.composerHeight` | `src/chat/composer.js` |
 
@@ -312,20 +314,19 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 
 划词编辑文档用 `edit_online_doc({id,content})`，选中的 HTML 片段用 `edit_online_html({id,content})`，只传文件 ID 和完整的替换片段。文档内表格选区调用 `edit_online_doc({id,base_version,operations})`，引用中已附表编号和版本。选区内容被截断时，向 `read_online_doc` 或 `read_online_html` 传入 `{id,selection:true,offset}` 补读。工作簿引用带有工作表 ID 和单元格地址，可用 `read_online_table({id,sheet,range})` 补读。
 
-### 自动补全的工具
+### FIM 补全与采纳
 
-自动补全使用单独的工具定义，每次向所选模型发送一次请求。请求携带当前文件 ID、光标、有限的前后文和可编辑目标。文档可附带附近表格的数据及当前模型支持的图片。接口要求返回一个原生工具调用（`tool_choice: "required"`、`parallel_tool_calls: false`）。每次只提供与光标位置对应的一个预览工具。
+自动补全和双 Tab 使用相同的 FIM 服务。自动开关只控制停顿触发。双 Tab 可随时请求，预览期间再双按可换一版。浏览器保留文件 ID、编辑器位置和快照，向工作区的 `POST api/fim` 发送模型记录 ID 及 FIM 参数。服务从已保存的配置取得供应商地址、凭据和模型 ID。它只转发补全参数，补全流程不会启动 Agent、提交文件修改工具或回退到聊天接口。
 
-| 光标位置 | 补全工具 | 参数 |
+| 光标位置 | 发给模型的主要上下文 | 预览方式 |
 | --- | --- | --- |
-| 独立 HTML 文件的 Raw Text 源码 | `edit_online_html` | `id` 和 `list`，按 `target` 定位可编辑的源码片段 |
-| 文档正文和文档中的代码块（包括 HTML 代码块） | `edit_online_doc` | `id` 和 `list`，正文可用 Markdown 生成表格，代码块沿用原语言 |
-| 文档内表格 | `edit_online_doc` | `id` 和 `operations`，绑定文档内的表编号 |
-| 独立工作簿 | `edit_online_table` | `id` 和 `operations`，绑定当前 Sheet ID |
+| 正文、标题、列表 | 标题、章节、列表位置、光标两侧文本、最多四个相关片段及近期编辑摘要。附近表格只采样，媒体只带类型或文字标签。 | 按 Markdown 解析插入片段，保留光标后的内容。 |
+| 文档代码块、HTML 源码 | 当前源码缓冲区的局部前后缀、语言、相关定义。HTML 还区分标签、属性、脚本和样式。 | 按源码原样插入，过滤重复缩进和确定重复的闭合标签。 |
+| 文档表格、独立工作表 | 当前表的稀疏数据、光标、可写范围、合并信息或表前说明。工作表可携带只读的跨表表头和引用范围。 | 由前端校验地址、展开相对公式、计算预览。在当前表或选区外的内容不写入。 |
 
-一次调用可包含多处改动。补全预览对本次新增或改写的公式显示首个错误的位置及错误码，例如 `T2!C4 #DIV/0!`。编辑器校验参数并生成原位预览，按 Tab 采纳整批，Esc 取消。接口出错、响应截断或调用数量错误时会结束本次请求。
+例如，表格 FIM 提示末尾是 `Result: {`，后缀是 `}` 和换行。模型在缺口返回 `"C3:C5":"=A3*B3"` 后，前端可预览 `=A3*B3`、`=A4*B4`、`=A5*B5` 三条公式。不同值可按地址逐一给出。公式预览显示首个新错误的位置及错误码，例如 `T2!C4 #DIV/0!`。单元格内容中间的补写须保留两侧文字。此入口只补单元格内容，插入或删除整行可通过编辑器或 Agent 完成。
 
-例如，独立 HTML 文件中 `edit_online_html` 的一项样式补全可写为 `{"id":"当前文件ID","list":[{"target":"L1","old_text":"greeen","new_text":"green"}]}`。在线文档的表格以全篇顺序编号，`T1.D2` 与 `T2.D2` 是两张表各自的 D2，`pAfter` 是本次快照中最后一张表后的正文位置。
+只有按 Tab 采纳才会修改编辑器并走原有保存流程。Esc、切换文件或改变选区会取消当前建议。继续键入与当前纯文本建议相同的开头时，前端可以直接显示剩余部分。接口失败、表格结果截断或格式异常时不会自动写入内容。
 
 ### 批量工具与画布
 
@@ -449,15 +450,16 @@ Pi Durable 1.11.0 的原生文件工具也有同文件批量编辑接口 `edit({
 | GET `api/workspace/file?id=…` | 获取单个文件和它关联的会话。目录摘要不会覆盖未加载文件的正文 |
 | GET / POST `api/workspace/directory` | 读取目录展开偏好，或用 `{id, expanded}` 更新一个节点 |
 | POST `api/agent/fork` | 提交 `{revision,doc,chatId,index,role}`，role 取 user 或 assistant。返回独立分支及新版号 |
-| GET `api/models` | 返回 `providers` 和 `selections.agent/completion`；兼容字段 `profiles/active` 仍可读取 |
-| POST `api/providers/save` | `{id?,name,base,apiKey?,models:[模型名]}`。返回更新后的目录和 `savedProviderId` |
-| POST `api/providers/discover`、`api/providers/test` | `{id?,base,apiKey?}`，测试另传 `model`。分别返回模型名称列表或连通结果 |
-| POST `api/providers/delete`、`api/models/switch` | 删除使用供应商 `id`；选择使用模型记录 `id` 和 `scope: "agent" / "completion"` |
+| GET `api/models` | 返回对话目录 `providers`、补全目录 `fimProviders` 和 `selections.agent/completion`。兼容字段 `profiles`、`active` 只对应对话。 |
+| POST `api/providers/save` | `{id?,kind?,name,base,apiKey?,models:[模型ID]}`。用途 `kind` 为 `chat`（默认）或 `fim`。返回更新后的目录和 `savedProviderId`。 |
+| POST `api/providers/discover`、`api/providers/test` | `{id?,kind?,base,apiKey?}`，测试另带 `model`。FIM 连接测试使用前后缀。 |
+| POST `api/providers/delete`、`api/models/switch` | 删除使用 `{id,kind?}`。切换使用 `{id,scope}`，模型记录须与 `agent` 或 `completion` 用途匹配。 |
 | GET `api/asr/providers` | 独立语音供应商清单及 `selection:{providerId,model}`，不返回密钥 |
 | POST `api/asr/providers/save`、`api/asr/providers/delete` | 保存 `{id?,name,endpoint,apiKey?,models:[模型名]}`，删除传 `id`；更换地址必须重新提供密钥 |
 | POST `api/asr/select` | `{providerId,model}`，保存工作区当前语音模型 |
 | WS `api/asr/realtime` | 同源登录鉴权。先发 `{type:"start",providerId,model,language}`，收到 `ready` 后持续发送 16kHz 单声道 PCM16 二进制帧；`end` 结束一段，`finish` 完成全部识别。返回 `text`、分段 `done`、最终 `done{final:true}` 或 `error`；断开连接会终止上游识别 |
-| POST `api/agent` | `{mode:"chat",doc,chatId?,question,modelId?}` 或 `{mode:"complete",doc,before,after,blockPath?,atBlockEnd?,modelId?}`。聊天可通过 Accept `application/x-ndjson` 接收 progress、result、error |
+| POST `api/fim` | `{modelId?,prompt,suffix?,max_tokens?,temperature?,stop?}`，返回 `{text,truncated}`。需登录，可中止。 |
+| POST `api/agent` | `{mode:"chat",doc,chatId?,question,modelId?}`。聊天可通过 Accept `application/x-ndjson` 接收 progress、result、error。 |
 | POST `api/agent/queue` | 按 `doc`、`chatId` 获取队列（`list`）、追加消息（`add`）或将指定 `requestId` 移至队首（`prioritize`）。队列保存在 Pi Durable 会话文档中，出队与提交用户输入共用一次事务。 |
 | POST `api/agent/stop-tool` | 按 `doc`、`chatId`、`attemptId` 和 `taskId` 停止指定的运行中任务 |
 | POST `api/agent/pause`、GET `api/agent/history` | 以 `doc` 和 `chatId` 定位会话，暂停携带对应 `attemptId`，历史支持通过 `tool` 查询工具明细 |

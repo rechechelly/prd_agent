@@ -1,4 +1,4 @@
-const placeholder = /(?<!\\)\[(?:Image|Video|Block|Table)\](?!\(|\[|:)/g;
+const placeholder = /(?<!\\)\[(?:Image|Video|Block|Table)(?:: [^\]\n]{0,100})?\](?!\(|\[|:)/gi;
 
 // Text extracted from the editor has no Markdown list markers or emphasis.
 function compact(text) {

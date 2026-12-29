@@ -13,19 +13,20 @@ export async function mockCompletionProvider(t, page, docs) {
       let raw = "";
       for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);
-      const content = body.messages.at(-1).content;
-      const input = JSON.parse(Array.isArray(content) ? content[0].text : content);
-      const images = Array.isArray(content) ? content.slice(1).map(item => item.image_url.url) : [];
-      calls.push({ input, images, tools:body.tools, choice:body.tool_choice, parallel:body.parallel_tool_calls });
-      if (pending === undefined || req.url !== "/v1/chat/completions")
+      const lines = body.prompt.split("\n");
+      const table = lines.at(-1) === "Result: {";
+      const data = table ? JSON.parse(lines.at(-2)) :
+        JSON.parse(lines[0].slice(lines[0].indexOf("{"), lines[0].lastIndexOf("}")+1));
+      const input = table ? {title:data.title,cellContext:data,previousSuggestion:data.previousSuggestion} :
+        {...data,before:lines.slice(1).join("\n"),after:body.suffix};
+      calls.push({ input, body, path:req.url });
+      if (pending === undefined || req.url !== "/v1/completions" || body.messages || body.tools ||
+          req.headers.authorization !== "Bearer local-fixture" || body.model !== "completion")
         return res.writeHead(500).end("Unexpected model request");
-      const output = typeof pending === "function" ? pending(input) : pending;
-      const file = Array.isArray(output);
-      const tool = { name:input.cellContext?.sheet ? "edit_online_table" : "edit_online_doc",
-        arguments:JSON.stringify({ id:input.id, ...(file ? { list:output } : output) }) };
-      const message = { role:"assistant", content:null, tool_calls:[{ id:"edit", type:"function", function:tool }] };
+      const output = typeof pending === "function" ? await pending(input) : pending;
+      const text = typeof output === "string" ? output : JSON.stringify(output).slice(1,-1);
       res.writeHead(200, { "Content-Type":"application/json" }).end(JSON.stringify({
-        choices:[{ message, finish_reason:"tool_calls" }],
+        choices:[{ text, finish_reason:"stop" }],
       }));
     } catch (error) {
       res.writeHead(500).end(error.message);
@@ -39,7 +40,7 @@ export async function mockCompletionProvider(t, page, docs) {
     assert.equal(calls.length, triggers, "Exactly one provider request per double Tab");
   });
   const config = await page.request.post("/api/providers/save", { data:{
-    name:"Fixture", base:"http://127.0.0.1:" + server.address().port + "/v1",
+    kind:"fim", name:"Fixture", base:"http://127.0.0.1:" + server.address().port + "/v1",
     apiKey:"local-fixture", models:["completion"],
   } });
   assert.ok(config.ok(), await config.text());
@@ -50,20 +51,37 @@ export async function mockCompletionProvider(t, page, docs) {
   assert.ok(seed.ok(), await seed.text());
   await page.goto("/qa/" + docs[0].id);
 
-  async function complete(output, expectedStatus = 200) {
+  function next(output) {
+    assert.equal(reply,undefined);
     reply = output;
     triggers++;
-    const response = page.waitForResponse(r => r.url().endsWith("/api/agent") && r.request().method() === "POST");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
+  }
+  async function complete(output, trigger, expectedStatus = 200) {
+    next(output);
+    const response = page.waitForResponse(r => r.url().endsWith("/api/fim") && r.request().method() === "POST");
+    if (trigger) await trigger();
+    else {
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+    }
     const res = await response;
     assert.equal(res.status(), expectedStatus, await res.text());
     assert.equal(calls.length, triggers, "Exactly one provider request per double Tab");
-    assert.equal(calls.at(-1).choice, "required");
-    assert.equal(calls.at(-1).parallel, false);
-    return { ...calls.at(-1), result:await res.json(), trigger:res.request().postDataJSON().trigger };
+    const client = res.request().postDataJSON(), call = calls.at(-1);
+    assert.deepEqual(Object.keys(call.body).sort(),
+      ["max_tokens","model","prompt","stop","stream","suffix","temperature"].filter(k=>k!=="stop" || client.stop).sort());
+    assert.equal(call.body.prompt, client.prompt);
+    assert.equal(call.body.suffix, client.suffix);
+    assert.equal(call.body.stream, false);
+    assert.ok(docs.every(doc => !JSON.stringify(client).includes(doc.id)));
+    await page.locator(".completionPending").waitFor({state:"detached"});
+    return { ...call, result:await res.json() };
   }
-  return { calls, complete };
+  return { calls, complete, next };
+}
+
+export function cellMap(cells) {
+  return Object.fromEntries(cells.map(({cell, value, formula}) => [cell, formula ?? value]));
 }
 
 export async function completionMedia(page) {

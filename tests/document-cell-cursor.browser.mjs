@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { launchBrowser, savedWorkspace } from "./browser-workspace.mjs";
-import { completionMedia, mockCompletionProvider, savedDocument } from "./completion-provider.mjs";
+import { cellMap, completionMedia, mockCompletionProvider, savedDocument } from "./completion-provider.mjs";
 
 function table(cells) {
   const row = (start, tag) => "<tr>" + cells.slice(start, start+3).map(text => `<${tag}>${text}</${tag}>`).join("") + "</tr>";
@@ -42,7 +42,7 @@ test("文档表格双 Tab 在连续表格和图片、视频间准确定位，采
   for (const [i,label] of labels.entries()) {
     const id = "T" + (i+1);
     const grid = tables.nth(i);
-    const put = (...cells) => ({ operations:[{ op:"set_cells", table:id, cells }] });
+    const put = (...cells) => cellMap(cells);
     for (const [index, cursor, ranges, content] of [
       [0, "A1", ["A1:C3"], { value:"指标" }],
       [4, "B2", ["B2:C2","A3:C3"], { value:10+i }],
@@ -51,6 +51,9 @@ test("文档表格双 Tab 在连续表格和图片、视频间准确定位，采
       await t.test(id + "!" + cursor, async () => {
         const cell = grid.locator("th,td").nth(index);
         await cell.click();
+        // At the end the whole value can be corrected. A middle insertion
+        // must keep both sides of the caret (covered separately below).
+        if (expected[i][index]) await page.keyboard.press("End");
         const target = { cell:cursor, ...content };
         if (i === 0 && cursor === "A1") {
           await complete(put(target));
@@ -60,24 +63,22 @@ test("文档表格双 Tab 在连续表格和图片、视频间准确定位，采
           assert.deepEqual(await snapshot(), original);
         }
         if (i === 1 && cursor === "B2") {
-          await complete(put({ cell:"A2", value:"禁止回写" }), 502);
-          await complete({ operations:[{ op:"set_cells", table:"T3", cells:[target] }] }, 502);
+          await complete(put({ cell:"A2", value:"禁止回写" }));
+          await complete({"T3.B2":content.value});
           assert.equal(await additions.count(), 0);
         }
         const edits = cursor === "C3" ? [{ cell:"B3", value:999 }, target, { cell:"D3", value:999 }] : [target];
-        const { input, tools, images:sent, trigger, result } = await complete(put(...edits));
-        assert.equal(trigger, "manual");
-        assert.equal(input.id, file.id);
-        assert.deepEqual(sent, []);
-        assert.deepEqual(tools.map(tool => tool.function.name), ["edit_online_doc"]);
+        const { input, body, result } = await complete(put(...edits));
+        assert.equal(body.max_tokens,1800);
+        assert.equal(body.suffix,"}\n");
+        assert.deepEqual(Object.keys(result).sort(),["text","truncated"]);
         assert.equal(input.cellContext.table, id);
         assert.equal(input.cellContext.cursor, cursor);
         assert.deepEqual(input.cellContext.writableRanges, ranges);
-        assert.equal(input.cellContext.cells.A2.value, label);
+        assert.equal(input.cellContext.cells.A2, label);
         const context = JSON.stringify(input);
         assert.deepEqual(labels.filter(name => context.includes(name)), [label]);
         assert.ok(!context.includes(videos[0]));
-        assert.deepEqual(result.cellEdits, [{ target:cursor, old_text:expected[i][index], ...content }]);
         await cell.locator(".completionAddition").waitFor();
         assert.equal(await additions.count(), 1);
         await page.keyboard.press("Tab");
@@ -106,11 +107,10 @@ test("空表可按引言补全，双 Tab 换一版不采纳前一版，同值公
   const { complete } = await mockCompletionProvider(t,page,[file]);
   const grid = page.getByRole("textbox",{name:"文档正文"}).locator("table").nth(1);
   const at = i => grid.locator("th,td").nth(i);
-  const set = cells => ({operations:[{op:"set_cells",table:"T2",cells}]});
   const preview = grid.locator(".completionAddition");
   for (const [i,cell] of [[0,"A1"],[4,"B2"],[8,"C3"]]) {
     await at(i).click();
-    const { input } = await complete(set([{cell,value:"草案"}]));
+    const { input } = await complete(cellMap([{cell,value:"草案"}]));
     assert.equal(input.title,file.title);
     assert.equal(input.cellContext.cursor,cell);
     assert.equal(input.cellContext.table,"T2");
@@ -123,21 +123,21 @@ test("空表可按引言补全，双 Tab 换一版不采纳前一版，同值公
   }
   await at(0).click();
   const headers = ["产品","用量","费用"];
-  await complete(set(headers.map((value,i)=>({cell:"ABC"[i]+"1",value}))));
+  await complete(cellMap(headers.map((value,i)=>({cell:"ABC"[i]+"1",value}))));
   await at(0).locator(".completionAddition").waitFor();
   assert.ok(!(await savedDocument(page,file.id)).includes("<p>产品</p>"));
   await page.keyboard.press("Tab");
   await preview.first().waitFor({state:"detached"});
   assert.deepEqual(await grid.locator("th").allTextContents(),headers);
   await at(4).click();
-  await complete(set([{cell:"B2",value:3},{cell:"C2",value:15}]));
+  await complete(cellMap([{cell:"B2",value:3},{cell:"C2",value:15}]));
   await preview.first().waitFor();
   await page.keyboard.press("Tab");
   await preview.first().waitFor({state:"detached"});
   await at(5).click();
-  await complete(set([{cell:"C2",formula:"=B2*7"}]));
+  await complete(cellMap([{cell:"C2",formula:"=B2*7"}]));
   await preview.waitFor();
-  const { input } = await complete(set([{cell:"C2",formula:"=B2*5"}]));
+  const { input } = await complete(cellMap([{cell:"C2",formula:"=B2*5"}]));
   assert.match(input.previousSuggestion,/B2\*7/);
   await preview.filter({hasText:"=B2*5"}).waitFor();
   assert.equal(await at(5).getAttribute("data-formula"),null);
@@ -150,23 +150,19 @@ test("空表可按引言补全，双 Tab 换一版不采纳前一版，同值公
   assert.equal(await at(5).getAttribute("data-formula"),"=B2*5");
 });
 
-test("文档表格补全提示新公式错误的表号和位置，插入行后使用预览坐标", async t => {
+test("文档表格补全提示新公式错误的表号和位置，取消后不改变原表", async t => {
   const page = await savedWorkspace(t, await launchBrowser(t));
   const file = {id:randomUUID(),type:"文档",title:"费用",
     html:table(Array(9).fill("")) + table(["项目","次数","金额","甲","0","","乙","0",""])};
   const { complete } = await mockCompletionProvider(t,page,[file]);
   const grid = page.getByRole("textbox",{name:"文档正文"}).locator("table").nth(1);
   const status = page.locator("#completionToggle");
-  const set = cells => ({op:"set_cells",table:"T2",cells});
   await grid.locator("td").nth(2).click();
-  await complete({operations:[set([{cell:"C2",formula:'="#DIV/0!"'}])]});
+  await complete({C2:'="#DIV/0!"'});
   await grid.locator(".completionAddition").waitFor();
   assert.doesNotMatch(await status.textContent(),/⚠/);
-  await complete({operations:[
-    set([{cell:"C3",formula:"=1/B3"}]),
-    {op:"insert_rows",table:"T2",cell:"C2",side:"after"}
-  ]});
-  await status.filter({hasText:"T2!C4 #DIV/0!"}).waitFor();
+  await complete({C3:"=1/B3"});
+  await status.filter({hasText:"T2!C3 #DIV/0!"}).waitFor();
   assert.match(await status.textContent(),/Tab/);
   await page.keyboard.press("Escape");
   await page.locator(".completionAddition").first().waitFor({state:"detached"});
@@ -184,7 +180,10 @@ test("单元格中间补全携带光标两侧的原文，采纳保留左右两�
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
-  const {input} = await complete({operations:[{op:"set_cells",table:"T1",cells:[{cell:"B2",value:"需在3天内完成"}]}]});
+  await complete({B2:"另一个值"});
+  assert.equal(await cell.locator(".completionAddition").count(),0);
+  assert.equal(await cell.textContent(),"需在天内完成");
+  const {input} = await complete({B2:"需在3天内完成"});
   assert.equal(input.cellContext.cursor,"B2");
   assert.deepEqual(input.cellContext.caret,{left:"需在",right:"天内完成"});
   assert.equal(input.cellContext.leadIn,"企业版退款在 3 天内完成。");

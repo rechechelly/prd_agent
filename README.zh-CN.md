@@ -68,8 +68,9 @@ npm start
 ```
 
 1. 打开 [本地工作台](http://127.0.0.1:4317/)，用 `admin` 和 `.private/首次登录密码.txt` 中的随机密码登录。在登录页或侧栏底部可以切换简体中文和英文。
-2. 在 **工作区设置 → 对话模型** 添加兼容 OpenAI Chat Completions 的服务，选择支持流式工具调用的模型。补全需要支持强制工具调用，读图需要图片输入能力。Agent 默认按你的提问语言回复。
-3. 可选的 **语音模型** 配置包括接口地址、API Key 和模型名。自动识别语言时，可使用兼容 vLLM 的 `wss://…/v1/realtime` 进行实时转录。指定中文、英语或日语时，使用 `/v1/audio/transcriptions` 滚动识别。
+2. 在 **工作区设置 → 对话模型** 添加兼容 OpenAI Chat Completions 的服务，选择支持流式工具调用的模型。读图需要图片输入能力。Agent 默认按你的提问语言回复。
+3. 在 **工作区设置 → FIM 补全** 单独填写 Base URL、API Key 和模型 ID，每行一个。正文、代码和表格共用此配置。可在自动补全开关旁切换模型。[DeepSeek FIM](https://api-docs.deepseek.com/zh-cn/api/create-completion/) 使用 `https://api.deepseek.com/beta`，其他兼容服务需支持 `POST /completions` 的 `prompt` 与 `suffix`。
+4. 可选的 **语音模型** 配置包括接口地址、API Key 和模型名。自动识别语言时，可使用兼容 vLLM 的 `wss://…/v1/realtime` 进行实时转录。指定中文、英语或日语时，使用 `/v1/audio/transcriptions` 滚动识别。
 
 纸舟面向单人自托管。工作区默认保存在 `.private/`。使用 AI 功能时，相关内容或音频会发送到你配置的服务。公网部署和备份方法见[部署指南](部署说明.md)。
 

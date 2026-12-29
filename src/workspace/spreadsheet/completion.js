@@ -6,7 +6,7 @@ import { applyWorkbookOperations, cellText } from "../../../shared/workbook.mjs"
 import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
 import { formatValue } from "./cell-format";
 
-// Keep the previous tool arguments compact even when a fill expands to thousands of cells.
+// Keep the previous suggestion compact even when a fill expands to thousands of cells.
 function previousSuggestion(reply) {
   const sample = {};
   let remaining = 3000;
@@ -74,6 +74,11 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
       tell(ui("正在补全…"));
       const reply = await request({ trigger: manual ? "manual" : "auto", workbookContext, previous }, token.signal);
       if (token.signal.aborted || !current(base)) return;
+      const suggestion = previousSuggestion(reply);
+      if (previous && !previous.truncated && JSON.stringify(previous) === JSON.stringify(suggestion)) {
+        tell(ui("暂无可采纳的补全"));
+        return;
+      }
       const expanded = reply?.sheet === base.sheet.id ?
         await workbookCompletionEdits(workbookContext, base.sheet.cells, reply, token.signal) : [];
       if (token.signal.aborted || !current(base)) return;
@@ -105,7 +110,7 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
         }
       }
       // The virtual grid requests displays for visible cells, even when a fill spans many rows.
-      candidate = { base, next, previous:previousSuggestion(reply), cells:{
+      candidate = { base, next, previous:suggestion, cells:{
         has:address => changed.has(address),
         get(address) {
           if (!changed.has(address)) return;

@@ -18,7 +18,7 @@ const { prepareReferences } = await import("../server/agent/context.mjs");
 const { onlineWorkspace } = await import("../server/workspace/online-files.mjs");
 const { onlineFileTools } = await import("../server/workspace/file-tools.mjs");
 const { onlineTableTool } = await import("../server/agent/table-tool.mjs");
-const { documentCompletionTools } = await import("../server/models/document-completion-tools.mjs");
+const { cellFimRequest } = await import("../shared/fim-cells.mjs");
 
 function upload(name, bytes) {
   const request = Readable.from([bytes]);
@@ -84,5 +84,5 @@ test("import errors identify path for both destinations and scoped imports canno
     assert.throws(() => tool.prepareArguments(args(target)), /operations\.0\.path/);
   }
   assert.throws(() => selected.prepareArguments(args({table:"new",path:"notes.csv"})), /operations\.0\.table/);
-  assert.doesNotMatch(JSON.stringify(documentCompletionTools({doc:"doc",cellContext:{table:"T1"}})), /import_file/);
+  assert.doesNotMatch(JSON.stringify(cellFimRequest("doc",{cellContext:{table:"T1",cursor:"A1",cells:{}}})), /import_file/);
 });

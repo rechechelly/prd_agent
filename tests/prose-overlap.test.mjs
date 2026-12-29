@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isProseEcho } from "../server/models/prose-overlap.mjs";
-import { completionReply } from "../server/models/completion-output.mjs";
+import { isProseEcho } from "../shared/prose-overlap.mjs";
+import { textFimResult } from "../shared/fim-text.mjs";
 
 const nextHeading = "2. 添加主机的表单";
 const rule = "只允许选择已上传、未过期且尚未上架的机器，不能重复上架相同的主机 ID";
@@ -51,28 +51,22 @@ test("短语、并列字段及转换为表格的相同数据不判为抄录", ()
   assert.ok(!isProseEcho("。", {}));
 });
 
-test("只移除正文中明确复述的部分，同一批次的其他字段保留", () => {
+test("FIM 去掉复述的前后文，保留补写文字及代码标记", () => {
   const before = "用户邮箱：仅限已验证的企业邮箱。\n新邮箱：";
-  const targets = [{key:"L1",text:""},{key:"L2",text:"其他邮箱：",append:true}];
-  const insert = (target, new_text) => ({target,old_text:"",new_text});
   const suffix = "仅限已验证的企业邮箱。";
-  assert.deepEqual(completionReply([insert("L1", before + suffix)], {before}, targets).changes,
-    [insert("L1",suffix)]);
-  assert.deepEqual(completionReply([insert("L1","[Image]"), insert("L2",suffix)], {before:suffix}, targets).changes,
-    [insert("L2",suffix)]);
-  assert.deepEqual(completionReply([insert("L1","GPU数量：只读")],{before:"GPU数量"},targets).changes,
-    [insert("L1","：只读")]);
-  assert.deepEqual(completionReply([insert("L1","[Image]")],{codeLanguage:"html"},targets).changes,
-    [insert("L1","[Image]")]);
+  const result = (text,ctx) => textFimResult({text},{cursor:{target:"L1"},before,after:"",...ctx}).changes;
+  const inserted = new_text => [{target:"L1",old_text:"",new_text}];
+  assert.deepEqual(result(before + suffix),inserted(suffix));
+  assert.deepEqual(result("[Image]"),[]);
+  assert.deepEqual(result("GPU数量：只读",{before:"GPU数量"}),inserted("：只读"));
+  assert.deepEqual(result("[Image]",{codeLanguage:"html"}),inserted("[Image]"));
+  assert.deepEqual(result("已验证。",{after:"。"}),inserted("已验证"));
 });
 
-test("替换时拦截夹带的后文，不吞掉正常纠错、删除和数字更新", () => {
-  const old_text = "该主机需要管理员审核";
-  const targets = [{key:"L1",text:old_text}];
-  const replace = new_text => ({target:"L1",old_text,new_text});
-  for (const tail of [input.after, input.after.replaceAll("[Image]", "")]) {
-    assert.deepEqual(completionReply([replace(old_text+tail)],input,targets).changes,[]);
-  }
-  for (const edit of [replace("该主机需要两名管理员审核"),replace(""),replace(old_text+" 2 次")])
-    assert.deepEqual(completionReply([edit],input,targets).changes,[edit]);
+test("替换检查能区分夹带的后文和正常纠错、数字更新", () => {
+  const old = "该主机需要管理员审核";
+  for (const tail of [input.after,input.after.replaceAll("[Image]","")])
+    assert.ok(isProseEcho(old+tail,input,old));
+  for (const text of ["该主机需要两名管理员审核","",old+" 2 次"])
+    assert.ok(!isProseEcho(text,input,old));
 });

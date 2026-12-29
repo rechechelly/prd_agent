@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { launchBrowser, savedWorkspace } from "./browser-workspace.mjs";
-import { mockCompletionProvider } from "./completion-provider.mjs";
+import { cellMap, mockCompletionProvider } from "./completion-provider.mjs";
 
 async function worksheet(t, ...sheets) {
   const page = await savedWorkspace(t, await launchBrowser(t));
@@ -23,7 +23,7 @@ test("工作簿补全提示新公式错误时区分原有报错和普通文本�
   const {page,at,complete,saved} = await worksheet(t,{id:"sales",name:"费用",cells});
   const status = page.locator("#completionToggle");
   await at("C2").click();
-  await complete({operations:[{op:"fill_range",sheet:"sales",range:"C2:C3",formula:"=1/B2"}]});
+  await complete({"C2:C3":"=1/B2"});
   await status.filter({hasText:"费用!C3 #DIV/0!"}).waitFor();
   assert.match(await status.textContent(),/Tab/);
   await page.keyboard.press("Escape");
@@ -31,7 +31,7 @@ test("工作簿补全提示新公式错误时区分原有报错和普通文本�
   assert.doesNotMatch(await status.textContent(),/⚠/);
   assert.deepEqual((await saved()).cells,cells);
   const formula = '="#DIV/0!"';
-  await complete({operations:[{op:"set_cells",sheet:"sales",cells:[{cell:"C2",formula}]}]});
+  await complete({C2:formula});
   await at("C2").locator("ins").waitFor();
   assert.doesNotMatch(await status.textContent(),/⚠/);
   await page.keyboard.press("Tab");
@@ -59,7 +59,7 @@ test("反向框选补全跳过隐藏行列、筛掉的行和合并从格，按�
   await page.mouse.move(to.x+8, to.y+8, {steps:5});
   await page.mouse.up();
   assert.equal(await page.locator(".ss-address").inputValue(), "C2:F5");
-  const fill = formula => ({operations:[{op:"fill_range", sheet:"sales", range:"C2:F5", formula}]});
+  const fill = formula => ({"C2:F5":formula});
   const { input } = await complete(fill("=$B2*2"));
   assert.equal(input.cellContext.cursor, "C2");
   assert.deepEqual(input.cellContext.mergedRanges, ["C2:D2"]);
@@ -94,14 +94,13 @@ test("多选时保留较早的区域，换一版只发送有限样本，取消�
   const address = page.locator(".ss-address");
   await address.fill("B2:D2,B5:B9");
   await address.press("Enter");
-  const set = cells => ({operations:[{op:"set_cells", sheet:"sales", cells}]});
   const proposal = ["B2","C2","D2","B5","B6","B7","B8","B9"]
     .map(cell => ({cell, value:cell + "x".repeat(640)}));
-  const { input } = await complete(set(proposal));
+  const { input } = await complete(cellMap(proposal));
   assert.equal(input.cellContext.cursor, "B2");
   assert.deepEqual(input.cellContext.writableRanges, ["B2:D2","B5:B9"]);
   await at("B2").locator("ins").waitFor();
-  const next = await complete(set([{cell:"B2",value:1},{cell:"C2",value:2},{cell:"B9",value:3}]));
+  const next = await complete(cellMap([{cell:"B2",value:1},{cell:"C2",value:2},{cell:"B9",value:3}]));
   const previous = typeof next.input.previousSuggestion === "string" ?
     JSON.parse(next.input.previousSuggestion) : next.input.previousSuggestion;
   assert.ok(previous.truncated);
@@ -110,7 +109,7 @@ test("多选时保留较早的区域，换一版只发送有限样本，取消�
   await page.keyboard.press("Escape");
   await at("B9").locator("ins").waitFor({state:"detached"});
   assert.deepEqual((await saved()).cells, {});
-  const fresh = await complete(set([{cell:"B2",value:4},{cell:"C2",value:5},{cell:"B9",value:6}]));
+  const fresh = await complete(cellMap([{cell:"B2",value:4},{cell:"C2",value:5},{cell:"B9",value:6}]));
   assert.equal(fresh.input.previousSuggestion, undefined);
   await at("B2").locator("ins").waitFor();
   await page.keyboard.press("Tab");
@@ -131,7 +130,7 @@ test("反向选择汇总区域，跨表公式只引用明细，预览与保存�
   await at("B3").click();
   await page.keyboard.press("Shift+ArrowUp");
   const formula = "=SUMIF('销售明细'!$A$3:$A$6,A2,'销售明细'!$B$3:$B$6)";
-  const { input } = await complete({operations:[{op:"fill_range", sheet:"total", range:"B2:B3", formula}]});
+  const { input } = await complete({"B2:B3":formula});
   assert.deepEqual(input.cellContext.referenceSheets,
     [{name:"销售明细", headers:{A2:"渠道", B2:"金额"}, filterRange:"A2:B6"}]);
   assert.doesNotMatch(JSON.stringify(input), /无需发送的明细/);

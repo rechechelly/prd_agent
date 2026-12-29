@@ -1,34 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanCodeChanges, codeCompletionPrompt } from "../server/models/code-completion.mjs";
-import { documentCompletionTools, documentToolChanges } from "../server/models/document-completion-tools.mjs";
+import { cleanCodeChanges, htmlMode } from "../shared/code-completion.mjs";
+import { textFimRequest, textFimResult } from "../shared/fim-text.mjs";
 import { htmlRawMode } from "../shared/html-completion-context.mjs";
 import { targetEdits } from "../shared/completion-targets.mjs";
 
 const insertion = new_text => ({target:"L1",old_text:"",new_text});
 
-test("HTML source previews use edit_online_html and document code blocks use edit_online_doc", () => {
-  for (const [codeLanguage, blockPath, name] of [
-    ["html", "source", "edit_online_html"],
-    ["HTML", undefined, "edit_online_html"],
-    ["html", "codeBlock", "edit_online_doc"],
-    ["html", "blockquote / codeBlock", "edit_online_doc"],
-    ["javascript", "codeBlock", "edit_online_doc"],
-  ]) {
-    const input = {doc:"page", codeLanguage, blockPath, targets:[{key:"L1",text:""}]};
-    const tools = documentCompletionTools(input);
-    assert.deepEqual(tools.map(tool => tool.function.name), [name]);
-    assert.deepEqual(Object.keys(tools[0].function.parameters.properties), ["id","list"]);
-    for (const trigger of ["auto","manual"])
-      assert.ok(codeCompletionPrompt({...input,trigger}).includes("Call " + name + " exactly once"));
-    const list = [insertion("done")];
-    const preview = (tool, args) => documentToolChanges([{type:"function",
-      function:{name:tool, arguments:JSON.stringify({id:input.doc,...args})}}],input);
-    assert.deepEqual(preview(name,{list}), {changes:list});
-    const wrong = name === "edit_online_html" ? "edit_online_doc" : "edit_online_html";
-    assert.throws(() => preview(wrong,{list}), /无效的补全工具/);
-    assert.throws(() => preview(name,{import_file:"page.html"}), /补全参数/);
-    assert.throws(() => preview(name,{list:[insertion("done"), {...insertion(""),target:"L2"}]}), /目标超出/);
+test("HTML source and document code blocks both accept only text at the caret", () => {
+  for (const codeLanguage of ["html","javascript","python",""]) {
+    const input = {doc:"private-file", codeLanguage, before:"if (",after:")",cursor:{target:"L1"}};
+    const request = textFimRequest("Test", input);
+    assert.ok(request.prompt.endsWith("if ("));
+    assert.equal(request.suffix,")");
+    assert.doesNotMatch(JSON.stringify(request),/private-file|edit_online_|"messages"|"tools"/);
+    assert.deepEqual(textFimResult({text:"done"},input), {changes:[insertion("done")]});
+    assert.deepEqual(textFimResult({text:"unfinished",truncated:true},input), {changes:[]});
   }
 });
 
@@ -38,23 +25,17 @@ function fill(before, text, after, codeLanguage = "html") {
   return before + (edits[0]?.content || "") + after;
 }
 
-test("source instructions distinguish manual multi-line work from typing", () => {
-  const auto = codeCompletionPrompt({trigger:"auto", codeLanguage:"html"});
-  const manual = codeCompletionPrompt({trigger:"manual", codeLanguage:"html", previous:[]});
-  assert.match(auto, /smallest useful fragment/);
-  assert.match(manual, /later lines/);
-  assert.match(manual, /previousSuggestion/);
-  for (const prompt of [auto,manual]) {
-    assert.match(prompt, /before \+ new_text \+ after/);
-    assert.match(prompt, /old_text:""/);
-    assert.match(prompt, /HTML structure/);
-  }
-  const prompt = before => codeCompletionPrompt({codeLanguage:"html",before});
-  assert.match(prompt('<input autocomplete="ema'), /attribute value/);
-  assert.match(prompt("<style>.button{"), /CSS declaration/);
-  assert.match(prompt("<style></style><script>const user = "), /JavaScript expression/);
-  assert.match(prompt("<script></script></he"), /current tag/);
-  assert.doesNotMatch(codeCompletionPrompt({codeLanguage:"python"}), /HTML structure/);
+test("source context distinguishes manual multi-line work and HTML sublanguages", () => {
+  const input = {codeLanguage:"html",before:"<button",after:">"};
+  const auto = textFimRequest("page",input);
+  const manual = textFimRequest("page",{...input,trigger:"manual",previous:[insertion(' id="x"')]});
+  assert.ok(auto.max_tokens < manual.max_tokens);
+  assert.ok(manual.temperature > auto.temperature);
+  assert.match(manual.prompt,/avoid/);
+  assert.equal(htmlMode('<input autocomplete="ema'),"attribute");
+  assert.equal(htmlMode("<style>.button{"), "style");
+  assert.equal(htmlMode("<style></style><script>const user = "), "script");
+  assert.equal(htmlMode("<script></script></he"), "tag");
 });
 
 test("HTML fills a gap between an unfinished tag and existing closing syntax", () => {
@@ -104,9 +85,9 @@ test("truncated HTML never drops required nested closings, attribute text or JS 
   assert.deepEqual(cleanCodeChanges(nested,clipped),nested);
   assert.equal(fill('<span title="x','>','>">'),'<span title="x>>">');
   const js = {...clipped,before:"if (a<b",after:">1))",cursor:{blockOffset:4000,rawMode:"script"}};
-  assert.match(codeCompletionPrompt(js),/JavaScript expression/);
+  assert.match(textFimRequest("test",js).prompt, /<script>/);
   assert.deepEqual(cleanCodeChanges([insertion(" && (x>")],js),[insertion(" && (x>")]);
-  assert.doesNotMatch(codeCompletionPrompt({...js,cursor:{rawMode:"invalid"}}),/invalid/);
+  assert.doesNotMatch(textFimRequest("test",{...js,cursor:{rawMode:"invalid"}}).prompt,/invalid/);
 });
 
 test("HTML language detection respects the caret, comments and embedded tag strings", () => {
@@ -115,4 +96,12 @@ test("HTML language detection respects the caret, comments and embedded tag stri
   assert.equal(htmlRawMode(src,src.indexOf(".a")), "style");
   assert.equal(htmlRawMode(src,src.indexOf("</script>")), "script");
   assert.equal(htmlRawMode(src), "html");
+});
+
+test("FIM removes a single repeated first-line indent without changing deeper or internal indentation",()=>{
+  const run = (before,text)=>textFimResult({text},{before,after:"\n}",codeLanguage:"js",cursor:{target:"L1"}}).changes[0].new_text;
+  assert.equal(run("function add(a,b){\n  ","  return a + b;"),"return a + b;");
+  assert.equal(run("function f(){\n  ","  if (x) {\n    x++;\n  }"),"if (x) {\n    x++;\n  }");
+  assert.equal(run("function f(){\n  ","    x++;"),"    x++;");
+  assert.equal(run("function f(){\n  return"," x;")," x;");
 });

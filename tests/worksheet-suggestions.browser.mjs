@@ -27,13 +27,10 @@ test("空表选中不自动请求，双 Tab 使用标题、工作表和光标，
   await page.waitForTimeout(1000); // Beyond the grid's automatic completion debounce.
   assert.equal(calls.length, 0);
   for (const value of ["地区","渠道"]) {
-    const {input,trigger} = await complete({operations:[
-      {op:"set_cells", sheet:"sales", cells:[{cell:"B2",value}]},
-    ]});
-    assert.equal(trigger, "manual");
-    assert.equal(input.id, file.id);
+    const { input, body } = await complete({B2:value});
+    assert.equal(body.max_tokens,1800);
     assert.equal(input.title, file.title);
-    assert.equal(input.cellContext.sheet, "sales");
+    assert.equal(input.cellContext.sheet, undefined);
     assert.equal(input.cellContext.sheetName, "付费渠道");
     assert.equal(input.cellContext.cursor, "B2");
     assert.deepEqual(input.cellContext.cells, {});
@@ -52,7 +49,7 @@ test("同值数字换成公式仍能预览，可取消、批量采纳和重载",
   await at("C2").click();
   const formula = "=A2*B2";
   const first = at("C2").locator("ins");
-  await complete({operations:[{op:"set_cells", sheet:"sales", cells:[{cell:"C2",formula}]}]});
+  await complete({C2:formula});
   await first.waitFor();
   assert.equal(await first.textContent(), "15");
   assert.equal(await at("C2").getAttribute("title"), formula);
@@ -60,7 +57,7 @@ test("同值数字换成公式仍能预览，可取消、批量采纳和重载",
   await page.keyboard.press("Escape");
   await first.waitFor({state:"detached"});
   assert.deepEqual(await saved(), cells);
-  await complete({operations:[{op:"fill_range", sheet:"sales", range:"C2:C3", formula}]});
+  await complete({"C2:C3":formula});
   await at("C3").locator("ins").waitFor();
   assert.equal(await at("C3").getAttribute("title"), "=A3*B3");
   await page.keyboard.press("Tab");
@@ -71,4 +68,29 @@ test("同值数字换成公式仍能预览，可取消、批量采纳和重载",
   assert.equal(await page.locator(".ss-formula label input").inputValue(), formula);
   await page.keyboard.press("Tab");
   await page.locator('.ss-grid [data-cell="D2"][aria-selected="true"]').waitFor();
+});
+
+test("工作表自动补全和双 Tab 共享 FIM，移动选区或关闭开关不采纳预览", async t => {
+  const cells = {A1:{value:"单价"},B1:{value:"数量"},C1:{value:"总价"},A2:{value:2},B2:{value:3}};
+  const {page,at,calls,complete,saved} = await worksheet(t,cells);
+  const toggle = page.locator("#completionToggle");
+  await toggle.click();
+  const proposal = await complete({C2:"=A2*B2"},()=>at("C2").click());
+  assert.equal(proposal.body.max_tokens,420);
+  assert.equal(proposal.input.cellContext.cursor,"C2");
+  await at("C2").locator("ins").filter({hasText:"6"}).waitFor();
+  await at("D2").click();
+  await at("C2").locator("ins").waitFor({state:"detached"});
+  await toggle.click();
+  await page.waitForTimeout(650);
+  assert.equal(calls.length,1);
+  assert.deepEqual(await saved(),cells);
+  await at("C2").click();
+  const manual = await complete({C2:"=A2*B2"});
+  assert.equal(manual.body.max_tokens,1800);
+  assert.equal(manual.body.model,proposal.body.model);
+  assert.deepEqual(manual.input.cellContext,proposal.input.cellContext);
+  await at("C2").locator("ins").waitFor();
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await saved(),cells);
 });

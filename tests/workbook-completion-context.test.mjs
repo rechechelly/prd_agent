@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { cellFimRequest, cellFimResult } from "../shared/fim-cells.mjs";
 import {
   contextCellLimit, referenceLimits, sparseCellContext, workbookCompletionContext, workbookCompletionEdits,
 } from "../shared/table-completion-context.mjs";
@@ -128,50 +126,49 @@ test("merged ranges prioritize the cursor even in a large selection and leave it
   assert.deepEqual(snapshot([sheet]).mergedRanges,["B3:C3","B4:C4","B5:C5"]);
 });
 
-test("the server forwards bounded hints but only accepts edits on the active worksheet", async t => {
-  const directory = await mkdtemp(join(tmpdir(),"papersail-reference-sheets-"));
-  process.env.XUYE_DATA = directory;
-  const {db} = await import("../server/storage.mjs");
-  t.after(async () => { db.close(); await rm(directory,{recursive:true,force:true}); });
-  const {workbookSuggestions} = await import("../server/models/cell-completion.mjs");
+test("FIM forwards bounded hints and only accepts edits on the active worksheet", async () => {
   const sheet = active(), detail = source();
   sheet.merges = ["B3:C3"];
   const context = snapshot([sheet,detail],"B3",["B3:C3"]);
   const formula = "=SUMIF('销售明细'!$B:$B,A3,'销售明细'!$C:$C)";
-  let operations = [{op:"set_cells",sheet:"sales",cells:[{cell:"B3",formula}]}], calls = 0;
-  t.mock.method(globalThis,"fetch",async (_url,request) => {
-    calls++;
-    const {messages} = JSON.parse(request.body);
-    const {cellContext} = JSON.parse(messages[1].content);
-    assert.match(messages[0].content,/referenceSheets are read-only/);
-    assert.deepEqual(cellContext.referenceSheets,context.referenceSheets);
-    assert.deepEqual(cellContext.mergedRanges,["B3:C3"]);
-    assert.deepEqual(cellContext.writableRanges,["B3:C3"]);
-    const fn = {name:"edit_online_table",arguments:JSON.stringify({id:"book",operations})};
-    return Response.json({choices:[{message:{tool_calls:[{type:"function",function:fn}]}}]});
-  });
-  const suggest = raw => workbookSuggestions("报表",{doc:"book",workbookContext:raw},{base:"https://mock.invalid"});
-  const reply = await suggest(context);
+  const request = ctx => cellFimRequest("报表",{workbookContext:ctx});
+  const {prompt} = request(context);
+  const data = JSON.parse(prompt.split("\n").at(-2));
+  assert.match(prompt,/referenceSheets are read-only/);
+  assert.deepEqual(data.referenceSheets,context.referenceSheets);
+  assert.deepEqual(data.mergedRanges,["B3:C3"]);
+  assert.deepEqual(data.writableRanges,["B3:C3"]);
+  assert.equal(data.sheet,undefined);
+  const suggest = map => cellFimResult({text:JSON.stringify(map)},{workbookContext:context});
+  const reply = await suggest({B3:formula});
   assert.deepEqual(await workbookCompletionEdits(context,sheet.cells,reply),[{address:"B3",formula}]);
-  operations[0].sheet = detail.id;
-  await assert.rejects(suggest(context),{status:502});
+  await assert.rejects(suggest({[detail.name+"!B3"]:formula}));
+  const extraData = request({...context,referenceSheets:[{...context.referenceSheets[0],cells:detail.cells}]});
+  assert.equal(extraData.prompt,prompt);
   for (const extra of [
-    {referenceSheets:[{...context.referenceSheets[0],cells:detail.cells}]},
     {referenceSheets:[{name:"Other",headers:{A1:"a".repeat(referenceLimits.label+1)}}]},
     {referenceSheets:[{name:"Other",headers:{A1:"key"},referencedRanges:["XFE1"]}]},
     {mergedRanges:["B3:XFE4"]},
-  ]) await assert.rejects(suggest({...context,...extra}),{status:400});
-  assert.equal(calls,2);
-  // The compact tool schema still requires one kind of content, formatting, or both.
+  ]) assert.throws(()=>request({...context,...extra}));
   for (const fields of [{},{value:10,formula},{series:{start:0,step:1},formula}]) {
-    operations = [{op:"fill_range",sheet:"sales",range:"B3:C3",...fields}];
-    await assert.rejects(suggest(context),{status:502});
-    operations = [{op:"set_cells",sheet:"sales",cells:[{cell:"B3",...fields}]}];
-    await assert.rejects(suggest(context),{status:502});
+    await assert.rejects(suggest({"B3:C3":fields}));
+    await assert.rejects(suggest({B3:fields}));
   }
   const style = {bold:true};
-  operations = [{op:"set_cells",sheet:"sales",cells:[{cell:"B3",style}]}];
-  assert.deepEqual((await suggest(context)).cellEdits,[{address:"B3",style}]);
-  operations = [{op:"fill_range",sheet:"sales",range:"B3:C3",value:0,style}];
-  assert.deepEqual((await suggest(context)).fills,[{range:"B3:C3",value:0,style}]);
+  assert.deepEqual((await suggest({B3:{style}})).cellEdits,[{address:"B3",style}]);
+  assert.deepEqual((await suggest({"B3:C3":{value:0,style}})).fills,[{range:"B3:C3",value:0,style}]);
+});
+
+test("a fill never overwrites cells omitted from the FIM budget",async () => {
+  const cells = Object.fromEntries(Array.from({length:100},(_,i)=>["A"+(i+1),{value:"a".repeat(1000)}]));
+  const context = {...sparseCellContext(cells,"A1"),sheet:"active"};
+  assert.ok(context.truncated);
+  assert.ok(!context.cells.A100);
+  const input = {workbookContext:context};
+  const request = cellFimRequest("样例",input);
+  assert.ok(request.prompt.length < 8800);
+  const reply = await cellFimResult({text:'"A1:A102":1'},input);
+  const edits = await workbookCompletionEdits(context,cells,reply);
+  assert.ok(!edits.some(e=>e.address==="A100"));
+  assert.equal(edits.at(-1).address,"A102");
 });

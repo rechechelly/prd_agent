@@ -12,10 +12,21 @@
 }
 .settingsTabs {
   display: flex;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
   gap: 6px;
-  padding-bottom: 8px;
+  padding: 8px 0;
 }
+.settingsTabs button {
+  width: auto;
+  padding: 8px 10px;
+  justify-content: center;
+  text-align: center;
+}
+#settingsDialog :is(#modelPage,#fimPage) { max-height: calc(100dvh - 155px); }
+.fimHelp { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 0 0 6px; overflow-wrap: anywhere; }
+#fimPage #providerEditor { margin-top: 12px; }
+#fimPage:has(#modelForm:not([hidden])) .fimHelp:first-child { display: none; }
 .settingsTabs button[aria-pressed="true"] {
   background: #ebe8f8;
   color: #514380;
@@ -27,6 +38,8 @@
 .providerForm label input, .providerForm label textarea {
   display: block;
   margin-top: 4px;
+  padding: 8px 10px;
+  line-height: 1.45;
   font-weight: 400;
 }
 .providerHeading, .providerFooter, .providerActions {
@@ -83,9 +96,12 @@
 .providerForm h3 { font-size: 16px; }
 .speechConfigStatus:empty { display: none; }
 #agentPage :is(dt,dd) { overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .settingsTabs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .settingsTabs button { min-width: 0; padding-inline: 4px; }
+  #settingsDialog :is(#modelPage,#fimPage) { max-height: calc(100dvh - 200px); }
+}
 @media (max-width: 480px) {
   #settingsDialog { padding: 14px; }
-  #settingsDialog .settingsTabs { padding-inline: 0; }
-  .settingsTabs button { flex: 1; min-width: 0; padding-inline: 4px; }
   .skillActions { margin: 4px 0; display: flex; flex-wrap: wrap; }
 }

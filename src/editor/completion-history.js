@@ -14,7 +14,7 @@ function excerpt(block, start) {
   return block.textBetween(start, Math.min(block.content.size, start + maxChars), "", "\n");
 }
 
-export function createCompletionHistory() {
+export function createCompletionHistory({includeCode = false} = {}) {
   const edits = [];
   let last, deletion;
   function clear() {
@@ -40,7 +40,8 @@ export function createCompletionHistory() {
         if (to > from) clear();
         continue;
       }
-      if (!proseBlock(point)) continue;
+      const code = !!point.parent.type.spec.code;
+      if (!proseBlock(point) && !(includeCode && code && point.depth === 1)) continue;
       const next = (tr.docs[i + 1] || tr.doc).resolve(from).parent;
       // Typing, repeated backspace and IME replacements touch the previous edit range.
       const composition = tr.getMeta("composition");
@@ -54,7 +55,7 @@ export function createCompletionHistory() {
       const before = merge ? last.before : excerpt(point.parent, start);
       const after = excerpt(next, start);
       if (merge) edits.pop();
-      last = { block:point.start(), start, from:merge ? Math.min(last.from, from) : from,
+      last = { code, block:point.start(), start, from:merge ? Math.min(last.from, from) : from,
         to:from + step.slice.size, time:tr.time, composition, before, after };
       // Derive the deletion from the actual step, even if both excerpts
       // are truncated. Drop older excerpts that may contain removed text.
@@ -74,7 +75,13 @@ export function createCompletionHistory() {
   }
   return {
     record, clear,
-    recent: () => edits.map(({before, after, deleted}) => deleted ? {deleted:true, after} : {before, after}),
+    recent: (code = false, point) => edits.filter(edit => {
+      if (edit.code !== code) return false;
+      // A document can contain several independent source buffers. Verify
+      // both the block and its current text before reusing a distant edit.
+      return !code || (point && point.start() === edit.block && edit.start < point.parent.content.size &&
+        excerpt(point.parent,edit.start) === edit.after);
+    }).map(({before, after, deleted}) => deleted ? {deleted:true, after} : {before, after}),
     restoresDeletion: (pos, text) => deletion?.pos === pos && deletion.text.trim() === text.trim().slice(0,maxChars),
   };
 }

@@ -2,27 +2,28 @@ import { ui } from "../i18n.js";
 import { $, confirmDelete, toast } from "../shared";
 import { api, online } from "../service";
 
-let catalog = { providers: [], selections: { agent: null, completion: null } };
+let catalog = { providers: [], fimProviders: [], selections: { agent: null, completion: null } };
+const providersFor = scope => scope === "completion" ? catalog.fimProviders : catalog.providers;
 const controls = { agent: "agentModel", completion: "completionModel" };
 export function selectedModel(scope) {
   return catalog.selections[scope];
 }
 export function setModels(data) {
-  catalog = { providers: data.providers, selections: data.selections };
+  catalog = { providers: data.providers, fimProviders: data.fimProviders ?? [], selections: data.selections };
   for (const [scope, control] of Object.entries(controls)) {
-    const provider = catalog.providers.find((p) =>
+    const provider = providersFor(scope).find((p) =>
       p.models.some((m) => m.id === selectedModel(scope)),
     );
     const model = provider?.models.find((m) => m.id === selectedModel(scope));
-    $(control).textContent = (model?.model || ui("选择模型")) + " ▾";
+    $(control).textContent = (model?.model || (scope === "completion" ? ui("配置 FIM") : ui("选择模型"))) + " ▾";
     $(control).title = provider
       ? provider.name + " · " + model.model
-      : ui("配置模型供应商");
+      : scope === "completion" ? ui("管理 FIM 接口") : ui("配置模型供应商");
   }
 }
-function openManager() {
+function openManager(scope) {
   if (!$("settingsDialog").open) $("workspaceSettings").click();
-  $("models").click();
+  $(scope === "completion" ? "fimModels" : "models").click();
 }
 function installPicker(onCompletionChange) {
   const picker = document.createElement("div");
@@ -52,7 +53,7 @@ function installPicker(onCompletionChange) {
   function filter() {
     options.replaceChildren();
     const groups = new Map();
-    for (const p of catalog.providers) {
+    for (const p of providersFor(scope)) {
       const hits = p.models.filter((m) =>
         (p.name + " " + p.base + " " + m.model)
           .toLowerCase()
@@ -98,7 +99,7 @@ function installPicker(onCompletionChange) {
         }
     }
     if (!groups.size)
-      options.textContent = catalog.providers.length
+      options.textContent = providersFor(scope).length
         ? ui("没有匹配的模型")
         : ui("尚未配置供应商");
   }
@@ -108,7 +109,7 @@ function installPicker(onCompletionChange) {
   };
   picker.querySelector(".manageProviders").onclick = () => {
     picker.hidePopover();
-    openManager();
+    openManager(scope);
   };
   picker.onkeydown = (e) => {
     if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -140,6 +141,8 @@ function installPicker(onCompletionChange) {
         if (trigger === button) return;
       }
       scope = purpose;
+      if (scope === "completion" && !providersFor(scope).length) return openManager(scope);
+      picker.querySelector(".manageProviders").textContent = scope === "completion" ? ui("管理 FIM 接口") : ui("管理供应商");
       trigger = button;
       search.value = "";
       filter();
@@ -164,11 +167,12 @@ export function initModels(onCompletionChange) {
     status = $("modelStatus");
   const fieldset = $("providerFields"),
     back = $("backToProviders");
-  let epoch = 0;
+  let epoch = 0, kind = "chat";
+  const providers = () => kind === "fim" ? catalog.fimProviders : catalog.providers;
 
   function renderList() {
     list.replaceChildren();
-    for (const provider of catalog.providers) {
+    for (const provider of providers()) {
       const item = document.createElement("li");
       const row = document.createElement("button");
       row.type = "button";
@@ -184,7 +188,7 @@ export function initModels(onCompletionChange) {
       item.append(row);
       list.append(item);
     }
-    $("providerListStatus").textContent = catalog.providers.length
+    $("providerListStatus").textContent = providers().length
       ? ""
       : ui("尚未配置供应商");
   }
@@ -207,9 +211,13 @@ export function initModels(onCompletionChange) {
     form.hidden = false;
     fieldset.disabled = back.disabled = false;
     form.dataset.providerId = provider?.id || crypto.randomUUID();
-    $("providerFormTitle").textContent = provider ? ui("编辑供应商") : ui("新增供应商");
+    $("providerFormTitle").textContent = kind === "fim"
+      ? (provider ? ui("编辑 FIM 接口") : ui("新增 FIM 接口"))
+      : (provider ? ui("编辑供应商") : ui("新增供应商"));
     fields.name.value = provider?.name || "";
     fields.base.value = provider?.base || "";
+    fields.base.placeholder = kind === "fim" ? "https://api.deepseek.com/beta" : "https://api.example.com/v1";
+    fields.models.placeholder = kind === "fim" ? "deepseek-flash\ndeepseek-v4-pro" : "";
     fields.apiKey.value = "";
     fields.apiKey.required = !provider;
     fields.apiKey.placeholder = provider
@@ -222,7 +230,13 @@ export function initModels(onCompletionChange) {
   }
   $("newProvider").onclick = () => editProvider();
   back.onclick = () => showList(form.dataset.providerId);
-  $("models").onclick = async () => {
+  async function openProviders(type) {
+    kind = type;
+    const fim = type === "fim";
+    $(fim ? "fimPage" : "modelPage").append($("providerEditor"));
+    $("providerListTitle").textContent = fim ? ui("FIM 补全接口") : ui("已配置的供应商");
+    list.setAttribute("aria-label", $("providerListTitle").textContent);
+    $("newProvider").textContent = fim ? ui("新增 FIM 接口") : ui("新增供应商");
     showList();
     $("newProvider").disabled = !online;
     if (!online) {
@@ -239,7 +253,9 @@ export function initModels(onCompletionChange) {
     } catch (error) {
       if (pass === epoch) $("providerListStatus").textContent = error.message;
     }
-  };
+  }
+  $("models").onclick = () => openProviders("chat");
+  $("fimModels").onclick = () => openProviders("fim");
   $("settingsDialog").addEventListener("close", () => {
     epoch++;
     fields.apiKey.value = "";
@@ -250,6 +266,7 @@ export function initModels(onCompletionChange) {
       .map((v) => v.trim())
       .filter(Boolean);
     const data = {
+      kind,
       id: form.dataset.providerId,
       name: fields.name.value.trim(),
       base: fields.base.value.trim(),
@@ -264,14 +281,14 @@ export function initModels(onCompletionChange) {
     try {
       const result = await api(
         "providers/" + action,
-        action === "delete" ? { id: data.id } : { ...data, model: models[0] },
+        action === "delete" ? { id: data.id, kind } : { ...data, model: models[0] },
       );
       if (action === "save" || action === "delete") {
         setModels(result);
         onCompletionChange();
         if (pass === epoch) {
           showList(result.savedProviderId || "");
-          if (catalog.providers.length)
+          if (providers().length)
             $("providerListStatus").textContent =
               action === "delete" ? ui("已删除供应商") : ui("供应商已保存");
         } else if (!directory.hidden) {
@@ -299,7 +316,7 @@ export function initModels(onCompletionChange) {
   $("discoverModels").onclick = () => submit("discover");
   $("testModel").onclick = () => submit("test");
   $("removeProvider").onclick = () => {
-    const provider = catalog.providers.find(
+    const provider = providers().find(
       (p) => p.id === form.dataset.providerId,
     );
     if (provider)

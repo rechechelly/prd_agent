@@ -7,6 +7,7 @@ import { tokenize } from "../node_modules/xlcalc/dist/syntax/tokens.js";
 const addressPattern = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
 export const contextCellLimit = 512;
 export const contextCharLimit = 24000;
+const fimCellChars = 7600;
 export const contextFieldLimit = 1000;
 const completionStyleKeys = ["bold","italic","underline","strike","align","color","background","format","numberFormat","fontFamily","fontSize","vertical","wrap","indent","border"];
 
@@ -69,7 +70,7 @@ export function sparseCellContext(cells, cursor, evaluate) {
   }
   entries.sort(priority);
   const result = Object.create(null);
-  let chars = 0, included = 0, clipped = false;
+  let chars = 0, sent = 0, included = 0, clipped = false;
   for (const {address, item} of entries) {
     if (included === contextCellLimit || chars >= contextCharLimit) break;
     const value = item.formula && evaluate ? evaluate(address) : item.value;
@@ -86,6 +87,11 @@ export function sparseCellContext(cells, cursor, evaluate) {
     }
     const cost = address.length + JSON.stringify(entry).length + 4;
     if (chars + cost > contextCharLimit) break;
+    // Apply the FIM budget to the snapshot itself. Unknown populated cells
+    // must stay protected when validating a proposed range against the source.
+    const size = JSON.stringify([address,entry.formula ?? entry.value]).length;
+    if (sent + size > fimCellChars) continue;
+    sent += size;
     result[address] = entry;
     chars += cost;
     included++;

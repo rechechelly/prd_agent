@@ -1,7 +1,7 @@
-import { cellAddress } from "../../shared/table-cells.mjs";
-import { coordinate, translateFormula } from "../../shared/workbook-formulas.mjs";
-import { workbookSeries } from "../../shared/workbook-series.mjs";
-import { isCompletionRange } from "../../shared/table-completion-context.mjs";
+import { cellAddress } from "./table-cells.mjs";
+import { coordinate, translateFormula } from "./workbook-formulas.mjs";
+import { workbookSeries } from "./workbook-series.mjs";
+import { isCompletionRange } from "./table-completion-context.mjs";
 
 function label({top,left,bottom,right}) {
   const start = cellAddress(top,left), end = cellAddress(bottom,right);

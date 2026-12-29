@@ -1,5 +1,4 @@
 import { generatedFiles, generatedId } from "../../shared/workspace-files.mjs";
-import { suggestCompletion } from "../models/completion.mjs";
 import { modelConfig } from "../models/providers.mjs";
 import { fault, faultBody } from "../storage.mjs";
 import { recordWorkspaceFiles } from "../workspace/generation-log.mjs";
@@ -102,13 +101,6 @@ export async function agentRoute(url, req, res, files, chats, input) {
   }
   // Old bookmarks may still carry task-scoped API credentials. New callers use their message.
   delete input.externalApi;
-  if (path === "/api/agent" && input.mode === "complete") {
-    const controller = new AbortController();
-    res.once("close", () => controller.abort());
-    // A new file can request suggestions before its first workspace save.
-    const title = typeof input.title === "string" ? input.title : resolveChatFile(files, input.doc, input.prdVersion).title;
-    return suggestCompletion(title, input, controller.signal);
-  }
   const file = resolveChatFile(files, input.doc, input.prdVersion);
   if (path === "/api/agent" && input.mode !== "chat") fault("请通过 Agent 对话创建文件");
   const session = findSession(file, input.chatId);

@@ -81,7 +81,7 @@
                 <div class="fileActions">
                   <div id="completionTools" class="fileToolGroup" role="group" aria-label="补全设置" hidden>
                     <button id="completionToggle" type="button" aria-label="自动补全" aria-pressed="true">自动补全</button>
-                    <button id="completionModel" type="button" aria-label="选择补全模型" aria-haspopup="dialog" hidden>补全模型</button>
+                    <button id="completionModel" type="button" aria-label="选择 FIM 补全模型" aria-haspopup="dialog" hidden>FIM 补全</button>
                   </div>
                   <div id="collaborationTools" class="fileToolGroup" role="group" aria-label="文件协作">
                     <button type="button" id="generationRuns" title="生成记录" hidden><i data-ico="history"></i><span class="fileToolLabel">生成记录</span></button>
@@ -262,6 +262,7 @@
         <button id="agentSettings" data-pane="agentPage">
           Agent 工具与技能</button
         ><button id="models" data-pane="modelPage">对话模型</button>
+        <button id="fimModels" data-pane="fimPage">FIM 补全</button>
         <button id="speechSettings" data-pane="speechPage">语音模型</button>
       </nav>
       <section id="agentPage" class="subpage" hidden>
@@ -275,6 +276,7 @@
         <p id="skillStatus" role="status"></p>
       </section>
       <section id="modelPage" class="subpage" hidden>
+        <div id="providerEditor">
         <section id="providerDirectory" aria-labelledby="providerListTitle">
           <div class="providerHeading">
             <h3 id="providerListTitle">已配置的供应商</h3>
@@ -296,6 +298,11 @@
           </fieldset>
           <p id="modelStatus" role="status"></p>
         </form>
+        </div>
+      </section>
+      <section id="fimPage" class="subpage" hidden>
+        <p class="fimHelp">正文、代码和表格共用 FIM 接口。每个 Base URL 可添加多个模型 ID，使用时在自动补全旁切换。</p>
+        <p class="fimHelp">填写服务地址，系统会自动追加 /completions。DeepSeek 使用 https://api.deepseek.com/beta。</p>
       </section>
       <section id="speechPage" class="subpage" hidden></section>
     </dialog>

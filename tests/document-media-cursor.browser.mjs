@@ -29,15 +29,15 @@ test("文档图文、视频和表格混排时按光标位置补全", { timeout:6
       before:"先检查套餐", after:"", add:"有效期。", photos:[0], block:"bulletList / listItem / paragraph" },
     { title:"段首插入，前为视频，后为连续图片", left:v1, right:i1+i2+"<p>原始截图</p>",
       before:"", after:"先选模型。", add:"操作说明：", boundary:"image", photos:[0,1] },
-    { title:"段中纠错，连续图片与连续视频之间", left:i1+i2, right:v1+v2+"<p>保留这段。</p>",
-      before:"本次调用", after:"已成攻。", replace:"成攻", add:"成功", boundary:"video", photos:[1,0], cancel:true },
+    { title:"段中补写，连续图片与连续视频之间", left:i1+i2, right:v1+v2+"<p>保留这段。</p>",
+      before:"本次调用", after:"。", add:"已成功", boundary:"video", photos:[1,0], cancel:true },
     { title:"空行续写，上下都是视频", left:"<p>接入步骤</p>"+v1, right:v2+"<p>完成后再提交。</p>",
       before:"", after:"", add:"请确认模型名称。", boundary:"video", photos:[] },
     { title:"段尾续写，连续视频后引用两个图表的数据", left:v1+v2, right:table(8)+i1+table(12)+i2+"<p>统计口径</p>",
       before:"本周用量", after:"", add:"较上周增加。", boundary:"table", photos:[0,1], tables:[8,12] },
     { title:"视频后的表格仅作参考，取消后重新采纳", left:i1, right:v1+table(42)+i2+"<p>订阅说明</p>",
       before:"模型", after:"计费", add:"按量", boundary:"video", photos:[0,1], references:[42], cancel:true },
-    { title:"文档末尾，交错表格、视频和图片，重复图片只发送一次", left:table(5)+i1+v1+i2+table(9)+i1+i3,
+    { title:"文档末尾，交错表格、视频和图片，不发送图片原始数据", left:table(5)+i1+v1+i2+table(9)+i1+i3,
       right:"", before:"验收结论", after:"", add:"满足上线条件。", photos:[2,0,1], references:[5,9] },
   ];
   const render = ({ left, before, after, right, tag = "p", replace = "" }, add) =>
@@ -68,29 +68,22 @@ test("文档图文、视频和表格混排时按光标位置补全", { timeout:6
       return box.height ? {x:box.left+1, y:box.top+box.height/2} : {x:fallback.left+1,y:fallback.top+fallback.height/2};
     }, before.length);
     await page.mouse.click(point.x,point.y);
-    const propose = input => [{ target:input.cursor.target, old_text:replace, new_text:add }];
-    const { input, tools, images:sent, trigger } = await complete(propose);
-    assert.equal(trigger, "manual");
-    assert.deepEqual(tools.map(tool => tool.function.name), ["edit_online_doc"]);
-    assert.equal(input.id, id);
-    assert.equal(input.blockPath, sample.block ?? "paragraph");
-    assert.equal(input.cursor.blockOffset, before.length);
-    assert.equal(input.cursorAt, before ? (after ? "middle" : "end") : (after ? "start" : "empty"));
+    const { input, body } = await complete(add);
+    assert.equal(body.max_tokens,240);
+    assert.equal(input.block, sample.block ?? "paragraph");
     assert.equal(input.boundary, boundary);
-    assert.equal(input.atFileEnd, !right);
     assert.ok(input.before.endsWith(before));
-    assert.equal(input.targets.find(t => t.key === input.cursor.target)?.text, after);
-    assert.deepEqual(sent, photos.map(i => images[i]));
-    assert.deepEqual((input.images || []).map(img => img.alt), photos.map(i => "界面"+(i+1)));
-    assert.ok(videos.every(id => !JSON.stringify(input).includes(id)));
-    if (tables) assert.deepEqual(input.tables.map(t => Number(t.cells.A2)), tables);
-    if (references) assert.deepEqual(input.referenceTables.map(t => Number(t.cells.A2)), references);
+    assert.ok(body.suffix.startsWith(after));
+    assert.ok(!body.prompt.includes("data:image"));
+    assert.ok([...videos,...images].every(id => !JSON.stringify(body).includes(id)));
+    for (const i of photos) assert.ok(JSON.stringify(body).includes("界面"+(i+1)));
+    if (tables || references) assert.deepEqual(input.tables.map(t => Number(t.cells.A2)), tables ?? references);
     await preview.waitFor();
     if (sample.cancel) {
       await page.keyboard.press("Escape");
       await preview.waitFor({ state:"detached" });
       assert.equal(await savedDocument(page, id), html);
-      await complete(propose);
+      await complete(add);
       await preview.waitFor();
     }
     await page.keyboard.press("Tab");

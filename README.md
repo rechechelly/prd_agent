@@ -68,8 +68,9 @@ npm start
 ```
 
 1. Open [localhost:4317](http://127.0.0.1:4317/). Sign in as `admin` with the generated password in `.private/首次登录密码.txt`. Switch between English and 简体中文 on the sign-in page or in the sidebar.
-2. Under **Workspace settings → Chat models**, add an OpenAI Chat Completions compatible provider with streaming tool calls. Completion requires forced tool choice. Use a vision model for images. By default Agent replies in the language of your request.
-3. Optional **Speech models** settings take an endpoint, API key and model name. Use a vLLM-compatible `wss://…/v1/realtime` endpoint for streaming with automatic language detection. Explicit Chinese, English or Japanese uses rolling transcription via `/v1/audio/transcriptions`.
+2. Under **Workspace settings → Chat models**, add an OpenAI Chat Completions compatible provider with streaming tool calls. Use a vision model for images. By default Agent replies in the language of your request.
+3. Under **Workspace settings → FIM completion**, enter a Base URL, API key and one model ID per line. Switch models beside Autocomplete for text, code and tables. [DeepSeek FIM](https://api-docs.deepseek.com/api/create-completion/) uses `https://api.deepseek.com/beta`. Other compatible providers must support `prompt` and `suffix` on `POST /completions`.
+4. Optional **Speech models** settings take an endpoint, API key and model name. Use a vLLM-compatible `wss://…/v1/realtime` endpoint for streaming with automatic language detection. Explicit Chinese, English or Japanese uses rolling transcription via `/v1/audio/transcriptions`.
 
 PaperSail is designed for a single self-hosted user. Workspace data lives in `.private/` by default. AI features send the relevant content or audio to the providers you configure. See the [deployment guide](部署说明.md) for public hosting and backups.
 

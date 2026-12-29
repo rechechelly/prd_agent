@@ -95,3 +95,18 @@ test("最近编辑条数和长段落摘录长度受限，连续输入只保留�
   h.clear();
   assert.deepEqual(h.recent(), []);
 });
+
+test("代码编辑历史只在原代码块中生效，替换后的旧内容不会重新发出",()=>{
+  const history = createCompletionHistory({includeCode:true});
+  const initial = node("doc",node("codeBlock",schema.text("foo")),node("codeBlock",schema.text("bar")));
+  let state = EditorState.create({doc:initial});
+  const tr = state.tr.insertText("()",4);
+  history.record(tr);
+  state = state.apply(tr);
+  assert.deepEqual(history.recent(true,state.doc.resolve(4)),[{before:"foo",after:"foo()"}]);
+  assert.deepEqual(history.recent(true,state.doc.resolve(9)),[]);
+  assert.deepEqual(history.recent(),[]);
+  const next = state.tr.insertText("baz",1,4);
+  history.record(next);
+  assert.deepEqual(history.recent(true,next.doc.resolve(3)).map(x=>x.after),["baz()"]);
+});

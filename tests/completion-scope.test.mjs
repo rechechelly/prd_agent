@@ -1,35 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clipCompletionFill, describeWritableRanges } from "../server/models/completion-scope.mjs";
-import { documentCompletionTools, documentToolChanges } from "../server/models/document-completion-tools.mjs";
+import { clipCompletionFill, describeWritableRanges } from "../shared/completion-scope.mjs";
+import { cellFimRequest, cellFimResult } from "../shared/fim-cells.mjs";
 import { cellAddress } from "../shared/table-cells.mjs";
-import { isCompletionCell, writableCellWindow, workbookCompletionEdits } from "../shared/table-completion-context.mjs";
+import { sparseCellContext, isCompletionCell, writableCellWindow, workbookCompletionEdits } from "../shared/table-completion-context.mjs";
 import { workbookFillBounds, workbookRange, workbookRangeUpdates } from "../shared/workbook.mjs";
 
-test("文档表格补全用公式填充和日期格式化，拒绝已移除的操作", () => {
-  const table = "T1", cells = { A2: "2026-12-16", B2: "3", C2: "", C3: "" };
-  const input = {
-    doc: "doc",
-    targets: Object.entries(cells).map(([key, text]) => ({ key, text })),
-    table: { id: table, width: 3, height: 3, cells },
-    cellContext: { table, cursor: "A2", cells, writable: writableCellWindow("A2") },
-  };
-  const tools = documentCompletionTools(input);
-  assert.deepEqual(tools.map(t => t.function.name), ["edit_online_doc"]);
-  assert.doesNotMatch(JSON.stringify(tools), /calculate_column|query_to_sheet|"calc"|assertions|return_ranges/);
-  const preview = (operations, name = "edit_online_doc") => documentToolChanges([{ type: "function", function: {
-    name, arguments: JSON.stringify({ id: input.doc, operations }),
-  } }], input);
-  const fill = { op: "fill_range", table, range: "C2:C3", formula: "=B2*2" };
-  assert.throws(() => preview([fill], "edit_online_table"), /无效的补全工具/);
-  assert.throws(() => preview([fill, { op: "calculate_column", table, column: "C",
-    calc: { op: "product", refs: ["B", 2] } }]), /补全参数/);
-  assert.throws(() => preview([{ op: "set_cells", table, cells: [
-    { cell: "C2", calc: { op: "product", refs: ["B2", 2] } },
-  ] }]), /补全参数/);
-  const result = preview([fill, { op: "format_dates", table, column: "A", format: "YYYY-MM" }]);
-  assert.deepEqual(result.changes.map(c => [c.target, c.format]), [["A", "YYYY-MM"]]);
-  assert.deepEqual(result.cellEdits.map(c => [c.target, c.formula]), [["C2", "=B2*2"], ["C3", "=B3*2"]]);
+function documentInput(cells,cursor="A2") {
+  return {cellContext:{...sparseCellContext(cells,cursor),table:"T1"},table:{id:"T1",width:3,height:3},
+    targets:[{key:cursor,text:cells[cursor] || ""}],cursor:{blockOffset:cells[cursor]?.length || 0}};
+}
+
+test("文档表格 FIM 展开相对公式，拒绝工具指令和不完整的结果", async () => {
+  const input = documentInput({A2:"2026-12-16",B2:"3"});
+  const request = cellFimRequest("收入",input);
+  assert.doesNotMatch(JSON.stringify(request),/edit_online_|calculate_column|import_file|tool_calls/);
+  const preview = (text, truncated=false) => cellFimResult({text,truncated},input);
+  for (const text of ['{"operations":[]}', '"C2":{"calc":"product"}', '"C2":null', '"C2":"=B2*2","C2:C3":"=B2*3"',
+      '"C1:C3":1', '"T2!C3":1', '"C2":{"value":1,"formula":"=1"}', '"C2":"unfinished'])
+    await assert.rejects(preview(text));
+  await assert.rejects(preview('{"C2":"=B2*2"}',true));
+  for (const text of ['"C2:C3":"=B2*2"', '{"C2:C3":"=B2*2"}', '"C2":"=B2*2","C2:C3":"=B2*2"}']) {
+    const result = await preview(text);
+    assert.deepEqual(result.cellEdits.map(c => [c.target, c.formula]), [["C2","=B2*2"],["C3","=B3*2"]]);
+  }
+});
+
+test("表头和多行数组必须精确匹配目标范围", async () => {
+  const input = documentInput({},"A1");
+  const run = async map => (await cellFimResult({text:JSON.stringify(map)},input)).cellEdits.map(c=>[c.target,c.value]);
+  assert.deepEqual(await run({"A1:C1":["产品","用量","费用"]}),[["A1","产品"],["B1","用量"],["C1","费用"]]);
+  assert.deepEqual(await run({"A1:A2":["产品","用量"]}),[["A1","产品"],["A2","用量"]]);
+  assert.deepEqual(await run({"A1:B2":[[1,2],[3,4]]}),[["A1",1],["B1",2],["A2",3],["B2",4]]);
+  for (const map of [{"A1:C1":[1,2]},{"A1:A2":[1,2,3]},{"A1:B2":[1,2,3,4]},{"A1:B1":[1,2],A1:1}])
+    await assert.rejects(run(map));
 });
 
 test("光标、反向选区及多选区的模型可写范围与实际可写单元格一致", () => {
@@ -80,13 +84,11 @@ test("大范围裁剪保持紧凑，随后行仍可从 A 列填充", () => {
 });
 
 test("补全保留模型提交的字面值与公式，避免按表前描述重算建议", async () => {
-  const { completionReply } = await import("../server/models/completion-output.mjs");
-  const cells = {A1:"数量",B1:"单价",C1:"金额",A2:"2",B2:"3",C2:""};
-  const table = {id:"T1",height:2,width:3,cells,leadIn:"金额=数量×单价。"};
-  const targets = [{key:"C2",text:""}, {key:"pAfter",text:"总计：",append:true}];
-  const input = {doc:"test", documentLayout:true, table, targets};
-  for (const new_text of ["7","=A2*B2+1","—"]) {
-    const edits = [{target:"C2",old_text:"",new_text},{target:"pAfter",old_text:"",new_text:"7 元"}];
-    assert.deepEqual(completionReply(edits,input,targets,table).changes,edits);
+  const input = documentInput({A1:"数量",B1:"单价",C1:"金额",A2:"2",B2:"3"},"C2");
+  input.table.leadIn = "金额=数量×单价。";
+  for (const value of [7,"7","=A2*B2+1","—",false]) {
+    const edits = await cellFimResult({text:JSON.stringify({C2:value})},input);
+    const field = String(value).startsWith("=") ? "formula" : "value";
+    assert.deepEqual(edits.cellEdits,[{target:"C2",old_text:"",[field]:value}]);
   }
 });

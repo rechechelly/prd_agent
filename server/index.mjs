@@ -1,5 +1,6 @@
 import { modelRoute } from "./models/routes.mjs";
-import { profiles } from "./models/providers.mjs";
+import { profiles, modelConfig } from "./models/providers.mjs";
+import { fillMiddle } from "./models/fim.mjs";
 import { isSessionRunning } from "./agent/run.mjs";
 import { removeTranscript } from "./agent/queue.mjs";
 import { sessionStore } from "./agent/history.mjs";
@@ -347,6 +348,15 @@ const server = http.createServer(async (req, res) => {
       return res.end(
         CFB.write(zip, { type: "buffer", fileType: "zip", compression: true }),
       );
+    }
+    if (p === "/api/fim" && method === "POST") {
+      const controller = new AbortController();
+      res.once("close", () => controller.abort());
+      const input = await body(req, {limit:320000});
+      if (res.destroyed) return;
+      const result = await fillMiddle(modelConfig("completion", input?.modelId), input, controller.signal);
+      if (!res.destroyed) send(res, result);
+      return;
     }
     if (p === "/api/agent-catalog" && method === "GET")
       return send(res, agentCatalog());

@@ -24,6 +24,10 @@ async function fixture(t, initial = { title: "项目说明", type: "文档", htm
     name: "Local", base: "http://127.0.0.1:" + server.address().port + "/v1", apiKey: "local", models: ["fixture"],
   } });
   assert.ok(saved.ok(), await saved.text());
+  const fim = await page.request.post("/api/providers/save", {data:{
+    kind:"fim", name:"FIM", base:"http://127.0.0.1:" + server.address().port + "/v1", apiKey:"fixture", models:["fim-only"],
+  }});
+  assert.ok(fim.ok(), await fim.text());
   await page.reload();
   async function send(text) {
     await page.locator("#question .ProseMirror").fill(text);
@@ -38,7 +42,8 @@ async function fixture(t, initial = { title: "项目说明", type: "文档", htm
     const [req, res] = (await requests.next()).value;
     let body = "";
     for await (const chunk of req) body += chunk;
-    return { res, messages: JSON.parse(body).messages };
+    const payload = JSON.parse(body);
+    return { res, path:req.url, payload, messages:payload.messages };
   }
   async function next() {
     const { res, messages } = await request();
@@ -237,16 +242,15 @@ test("接手的文档正常支持双 Tab 补全、保存并基于该文件新开
   await page.keyboard.press("End");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  const { messages, res } = await request();
-  const content = messages.at(-1).content;
-  const input = JSON.parse(Array.isArray(content) ? content[0].text : content);
-  assert.equal(input.id, id);
-  assert.ok(input.before.endsWith("初版规则"));
-  const edit = { id, list: [{target:"L1", old_text:"", new_text:"，按月结算。"}] };
-  const message = { role:"assistant", content:null, tool_calls:[{ id:"edit", type:"function",
-    function:{ name:"edit_online_doc", arguments:JSON.stringify(edit) } }] };
+  const { path, payload, res } = await request();
+  assert.equal(path,"/v1/completions");
+  assert.equal(payload.model,"fim-only");
+  assert.ok(payload.prompt.endsWith("初版规则"));
+  assert.equal(payload.suffix,"");
+  assert.ok(!JSON.stringify(payload).includes(id));
+  assert.equal(payload.tools,undefined);
   res.writeHead(200, { "Content-Type":"application/json" });
-  res.end(JSON.stringify({ choices:[{message, finish_reason:"tool_calls"}] }));
+  res.end(JSON.stringify({ choices:[{text:"，按月结算。", finish_reason:"stop"}] }));
   await editor.locator(".completionAddition").first().waitFor();
   await page.keyboard.press("Tab");
   await editor.locator(".completionAddition").first().waitFor({ state: "detached" });

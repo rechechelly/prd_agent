@@ -4,18 +4,17 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tip
 import { CellSelection, cellAround, selectedRect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { editOnlineFileBody } from "../../shared/online-file-edit.mjs";
-import { htmlRawMode } from "../../shared/html-completion-context.mjs";
 import { fallbackCompletion } from "../../shared/completion-fallback.mjs";
 import { targetEdits } from "../../shared/completion-targets.mjs";
-import { api, online } from "../service";
+import { online } from "../service";
 import { selectedModel } from "../workspace/providers";
 import { toast } from "../shared";
-import { blockPathAt, completionSuffix, documentCompletionRange, forwardTargets, resolveCellTargets } from "./completion-range";
-import { completionImages } from "./completion-images";
+import { documentCompletionRange, forwardTargets, resolveCellTargets } from "./completion-range";
+import { requestFim } from "../workspace/fim";
 import { createCompletionHistory } from "./completion-history";
-import { proseStructure } from "./completion-structure";
+import { textContext } from "./fim-context";
 import { showCompletionIndicator } from "./completion-indicator";
-import { previewCellEdits, previewFormulaWarning, previewTables } from "./completion-tables";
+import { previewCellEdits, previewFormulaWarning } from "./completion-tables";
 
 // Tab's browser default can't be replayed after waiting for the second key.
 function normalTab(view, event) {
@@ -58,14 +57,23 @@ function distantMaterial(doc, cursor) {
   return contextSample;
 }
 
-async function requestCompletion(context, file, signal) {
-  if (!online) return fallbackCompletion(context);
-  return api("agent", {mode:"complete", doc:file.id, title:file.title, ...context}, {signal});
+// Consume a typed prefix of a plain, visible completion without a round trip.
+// A replacement, formatting change, paste at another position or selection
+// change must invalidate the previous snapshot.
+function typedThrough(old, state, candidate) {
+  const text = candidate?.continuation;
+  if (!text || !old.selection.empty || !state.selection.empty ||
+      candidate.tr.before !== old.doc || candidate.at !== old.selection.from) return;
+  const length = state.selection.from - old.selection.from;
+  if (length < 1 || length >= text.length || !old.selection.$from.parent.isTextblock) return;
+  if (state.doc.content.size - old.doc.content.size !== length ||
+      !old.tr.insertText(text.slice(0,length)).doc.eq(state.doc)) return;
+  return {changes:[{target:"L1",old_text:"",new_text:text.slice(length)}]};
 }
 
 export function editorCompletion({ getFile, isActive, autoEnabled, markdown, status }) {
   const key = new PluginKey("inlineCompletion");
-  const history = markdown && createCompletionHistory();
+  const history = createCompletionHistory({includeCode:true});
   let skipAutoFor, historyFile, dismissed;
   let view, debounce, tab, controller, candidate, previous, composing = false, accepting = false;
   function reset() {
@@ -88,9 +96,9 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
   function dismiss(replacing) {
     if (candidate?.signature) {
       dismissed = {signature:candidate.signature, replacing, pos:view.state.selection.from};
-    }
+    } else if (!replacing) dismissed = undefined;
   }
-  async function generate(manual) {
+  async function generate(manual, reuse) {
     debounce = undefined;
     if (manual) dismiss(true);
     const rejected = dismissed?.pos === view.state.selection.from ? dismissed : undefined;
@@ -101,58 +109,25 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     const token = controller = new AbortController();
     const file = getFile(), { doc: base, selection } = view.state;
     const $from = completionPoint(selection), from = $from.pos;
-    const gap = !$from.parent.isTextblock;
     const fileId = file.id, fileBody = file.html;
-    const suffix = gap ? {text:""} : completionSuffix($from);
     const code = !!$from.parent.type.spec.code && !cellAround($from);
-    const offset = $from.parentOffset, block = $from.parent;
-    const codeLanguage = code ? (markdown ? block.attrs.language || "" : "html") : undefined;
-    const starts = offset === 0 || (code && block.textBetween(offset - 1, offset) === "\n");
-    const ends = offset === block.content.size || (code && block.textBetween(offset, offset + 1) === "\n");
-    const {targets, table, tables, tableSpans, documentLayout, cellContext, referenceTables} = code ?
-      {targets:forwardTargets($from)} : documentCompletionRange($from);
+    const codeLanguage = code ? (markdown ? $from.parent.attrs.language || "" : "html") : undefined;
+    const {targets, table, tableSpan, cellContext, referenceTables} = code ?
+      {targets:online ? [{key:"L1",text:"",start:from}] : forwardTargets($from)} : documentCompletionRange($from);
     if (cellContext && selection instanceof CellSelection) {
       const rect = selectedRect(view.state);
       cellContext.selection = {top:rect.top+1,bottom:rect.bottom,left:rect.left+1,right:rect.right};
     }
-    const cursor = {position:from, blockOffset:offset, target:targets.find(t => t.start + (t.caretOffset || 0) === from)?.key};
+    const cursor = {blockOffset:$from.parentOffset, target:cellContext?.cursor ?? "L1"};
     const prose = !code && !cellContext;
-    const structure = prose ? proseStructure($from) : undefined;
-    const leaf = side => node => {
-      if (structure && (node.type.name === "image" || node.type.name === "video")) {
-        const media = structure[side] ??= [];
-        if (media.length < 12) media.push(node.type.name);
-      }
-      return "\n";
-    };
-    const recentEdits = prose && historyFile === fileId ? history?.recent() : undefined;
-    if (code) {
-      const text = block.textContent;
-      if (offset > 3500 && /^html$/i.test(codeLanguage)) cursor.rawMode = htmlRawMode(text,offset);
-      let line = 1, start = 0;
-      for (let newline = text.indexOf("\n"); newline >= 0 && newline < offset; newline = text.indexOf("\n", start)) {
-        start = newline + 1;
-        line++;
-      }
-      Object.assign(cursor, {line, column:offset - start + 1});
-    }
     const context = {
-      cursor,
-      structureTables: cellContext ? tableSpans?.filter(t => t.complete).map(t => t.id) : undefined,
-      structure, recentEdits:recentEdits?.length ? recentEdits : undefined,
-      before: cellContext ? "" : base.textBetween(Math.max(0, from - 3501), from, "\n", leaf("mediaBefore")).slice(-3500),
-      after: cellContext ? "" : suffix.boundary === "image" ? suffix.text :
-        base.textBetween(from, Math.min(base.content.size, from + 1001), "\n", leaf("mediaAfter")).slice(0, 1000),
-      table, tables, cellContext, referenceTables, documentLayout, targets: targets.map(({key,text,append}) => ({key,text,append})),
-      boundary: gap ? ($from.nodeBefore?.type.name || $from.nodeAfter?.type.name) : suffix.boundary,
-      editableAfter: suffix.text, blockPath: blockPathAt($from),
-      cursorAt: gap ? "empty" : starts ? (ends ? "empty" : "start") : ends ? "end" : "middle",
-      atFileEnd: Selection.atEnd(base).from === from,
-      codeLanguage,
-      modelId: selectedModel("completion"), previous: last, trigger:manual ? "manual" : "auto",
+      cursor, table, cellContext, referenceTables, targets,
+      ...(!cellContext && !reuse && textContext($from,codeLanguage,cursor,online)),
+      recentEdits: !cellContext && historyFile === fileId ? history.recent(code,$from) : undefined,
+      previous: last, trigger:manual ? "manual" : "auto",
     };
-    if (!context.before.trim() && !context.after.trim() && !table && !tables && !referenceTables?.length) {
-      context.contextSample = distantMaterial(base, from);
+    if (!reuse && !cellContext && !context.before.trim() && !context.after.trim() && !referenceTables?.length) {
+      if (prose) context.contextSample = distantMaterial(base, from);
       if (!context.contextSample && (!manual || !online)) {
         reset();
         if (manual) toast(ui("输入内容后可获取补全建议"));
@@ -162,27 +137,25 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     context.hasContent = true;
     const current = () => !token.signal.aborted && eligible() && file === getFile() && file.id === fileId && file.html === fileBody &&
       view.state.doc === base && selection.eq(view.state.selection);
-    const hideIndicator = showCompletionIndicator(view, from, token.signal);
+    const hideIndicator = !reuse && showCompletionIndicator(view, from, token.signal);
     try {
-      status(ui("正在补全…"));
-      if (online && !code && !cellContext) context.images = await completionImages(view, from, tableSpans, token.signal);
-      if (!current()) return;
-      const {changes, cellEdits = [], tables:operations, source, reason} = await requestCompletion(context, file, token.signal);
+      if (!reuse) status(ui("正在补全…"));
+      const {changes, cellEdits = [], source, reason} = reuse ?? (online ?
+        await requestFim(file, context, token.signal) : fallbackCompletion(context));
       if (!current()) {
         if (controller === token) clear();
         return;
       }
-      const editTargets = cellContext ? resolveCellTargets(base, tableSpans[0], cellContext, [...changes,...cellEdits], from) : targets;
+      const editTargets = cellContext ? resolveCellTargets(base, tableSpan, cellContext, [...changes,...cellEdits], from) : targets;
       const byKey = new Map(editTargets.map(t => [t.key, t]));
       const applicable = cellContext ? changes.filter(edit => byKey.has(edit.target)) : changes;
       const matches = targetEdits(editTargets, applicable, context.before, cellContext ? editTargets.length : undefined).map(edit => {
         const {start} = byKey.get(edit.target);
         return { start: start + edit.from, end: start + edit.to, content: edit.content, target:edit.target };
-      }).filter(edit => !(prose && edit.start === from && edit.end === from && history?.restoresDeletion(from, edit.content)));
+      }).filter(edit => !(!cellContext && edit.start === from && edit.end === from && history.restoresDeletion(from, edit.content)));
       const typedEdits = cellEdits.filter(edit => byKey.has(edit.target));
-      const signature = prose && matches.length && !operations?.length && !typedEdits.length &&
-        matches.every(edit => /^(L\d+|p\d+|pAfter)$/.test(edit.target))
-        ? JSON.stringify(matches.map(({start,end,content}) => [start,end,content.trim()])) : undefined;
+      const signature = JSON.stringify([matches.map(({start,end,content}) =>
+        [start,end,code ? content : content.trim()]), typedEdits]);
       // Esc cancels the preview. A later explicit request can recover it.
       // Double Tab on a visible suggestion requests a different suggestion.
       if (signature && signature === rejected?.signature && (!manual || rejected.replacing)) {
@@ -205,8 +178,6 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         });
       });
       const formulas = typedEdits.length ? previewCellEdits(fileId,base,typedEdits,byKey,edits,decorations) : [];
-      if (operations?.length)
-        previewTables({fileId, base, cursor:from, spans:tableSpans, operations, edits, decorations, formulas});
       if (!edits.length) {
         status(manual ? ui("暂无可采纳的补全") : "");
         return;
@@ -219,8 +190,12 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       });
       const end = tr.mapping.map(edits.reduce((end, edit) => Math.max(end, edit.range.to), from));
       tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
-      const warning = previewFormulaWarning(tr.doc,tableSpans?.[0],formulas);
-      candidate = { suggestion: cellContext ? {operations,changes,cellEdits} : changes, tr, current, signature };
+      const warning = previewFormulaWarning(tr.doc,tableSpan,formulas);
+      const continuation = online && !cellContext && edits.length === 1 && edits[0].range.from === from &&
+        edits[0].range.to === from && typeof edits[0].content === "string" && edits[0].content === changes[0]?.new_text &&
+        !edits[0].content.includes("\n") ? edits[0].content : undefined;
+      candidate = { suggestion: cellContext ? {cellEdits} : changes, tr, current, signature,
+        at:from, fileId, continuation };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
       status(warning + (source === "local" ? ui("本地 · ") : "") + (edits.length > 1 ? ui("Tab 采纳 ") + edits.length + ui(" 处") : ui("Tab 采纳")), reason);
     } catch (e) {
@@ -229,11 +204,13 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         if (manual) toast(e.message);
       }
     } finally {
-      hideIndicator();
+      if (hideIndicator) hideIndicator();
     }
   }
-  function schedule() {
-    if (autoEnabled() && eligible()) debounce = setTimeout(() => generate(false), 350);
+  function schedule(reuse) {
+    if (!autoEnabled() || !eligible() || (online && !selectedModel("completion"))) return;
+    const delay = view.state.selection.$from.parent.type.spec.code ? 180 : 280;
+    debounce = setTimeout(() => generate(false, reuse), reuse ? 0 : delay);
   }
   function accept(result) {
     if (result !== candidate) return;
@@ -272,7 +249,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
     key,
     state: {
       init() {
-        history?.clear();
+        history.clear();
         dismissed = undefined;
         return DecorationSet.empty;
       },
@@ -280,7 +257,7 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         if (tr.docChanged) {
           skipAutoFor = tr.getMeta("skipAutoCompletion") ? tr.doc : undefined;
           dismissed = undefined;
-          if (history && online) {
+          if (online) {
             const id = getFile()?.id;
             if (historyFile !== id || tr.getMeta("preventUpdate")) history.clear();
             historyFile = id;
@@ -313,8 +290,10 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
         const changed = doc !== old.doc;
         if (!changed && selection.eq(old.selection)) return;
         const reschedule = debounce !== undefined;
+        const reuse = changed && !composing && !view.composing && candidate?.fileId === getFile()?.id
+          ? typedThrough(old, view.state, candidate) : undefined;
         reset();
-        if (!accepting && doc !== skipAutoFor && (changed || reschedule)) schedule();
+        if (!accepting && doc !== skipAutoFor && (changed || reschedule)) schedule(reuse);
       }, destroy() { reset(); view = undefined; } };
     },
   });
