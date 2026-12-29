@@ -52,7 +52,7 @@ async function fixture(t) {
     if (typeof output !== "string") {
       const fileEdit = Array.isArray(output);
       message.tool_calls = [{id:"edit",type:"function",function:{
-        name:fileEdit ? (input.blockPath === "source" ? "edit_online_html" : "edit_online_file") : "edit_online_table",
+        name:input.blockPath === "source" ? "edit_online_html" : input.cellContext?.sheet ? "edit_online_table" : "edit_online_doc",
         arguments:JSON.stringify({id:input.id,...(fileEdit ? {list:output} : output)}),
       }}];
     }
@@ -644,9 +644,10 @@ test("Online file inline completion in Chromium", { timeout: 90000 }, async t =>
   });
   for (const {input, tools, choice, parallel, system} of calls) {
     const names = tools.map(tool => tool.function.name);
-    const expected = input.cellContext ? "edit_online_table" : input.id === source.id ? "edit_online_html" : "edit_online_file";
+    const expected = input.id === source.id ? "edit_online_html" :
+      [book.id, bills.id].includes(input.id) ? "edit_online_table" : "edit_online_doc";
     assert.deepEqual(names, [expected]);
-    if (input.id === source.id) assert.match(system, /Call edit_online_html exactly once/);
+    assert.ok(system.includes("Call " + expected + " "));
     assert.equal(choice,"required");
     assert.equal(parallel,false);
   }

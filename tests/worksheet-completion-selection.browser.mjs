@@ -18,6 +18,27 @@ async function worksheet(t, ...sheets) {
   return { page, at, complete, saved };
 }
 
+test("工作簿补全提示新公式错误时区分原有报错和普通文本，仍支持取消和采纳", async t => {
+  const cells = { A1:{formula:"=1/0"}, B2:{value:2}, B3:{value:0} };
+  const {page,at,complete,saved} = await worksheet(t,{id:"sales",name:"费用",cells});
+  const status = page.locator("#completionToggle");
+  await at("C2").click();
+  await complete({operations:[{op:"fill_range",sheet:"sales",range:"C2:C3",formula:"=1/B2"}]});
+  await status.filter({hasText:"费用!C3 #DIV/0!"}).waitFor();
+  assert.match(await status.textContent(),/Tab/);
+  await page.keyboard.press("Escape");
+  await at("C3").locator("ins").waitFor({state:"detached"});
+  assert.doesNotMatch(await status.textContent(),/⚠/);
+  assert.deepEqual((await saved()).cells,cells);
+  const formula = '="#DIV/0!"';
+  await complete({operations:[{op:"set_cells",sheet:"sales",cells:[{cell:"C2",formula}]}]});
+  await at("C2").locator("ins").waitFor();
+  assert.doesNotMatch(await status.textContent(),/⚠/);
+  await page.keyboard.press("Tab");
+  await at("C2").locator("ins").waitFor({state:"detached"});
+  assert.deepEqual((await saved()).cells.C2,{formula});
+});
+
 test("反向框选补全跳过隐藏行列、筛掉的行和合并从格，按原始坐标计算公式", async t => {
   const cells = {
     A1:{value:"渠道"}, B1:{value:"数量"}, C1:{value:"费用"},

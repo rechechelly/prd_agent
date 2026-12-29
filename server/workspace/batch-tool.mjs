@@ -67,10 +67,18 @@ export function defineOnlineTool({ workspace, parameters, validation = parameter
       // Expose only committed results. In particular a failed list must never
       // leave its first items in the shell view of the workspace.
       if (!workspace?.snapshots) return result;
-      if (!batch || !input.list) return workspace.snapshots.receipt(input, result);
-      for (const [index, item] of input.list.entries())
-        result[index] = await workspace.snapshots.receipt(item, result[index]);
-      return result;
+      const receipt = !batch || !input.list ? await workspace.snapshots.receipt(input, result) : result;
+      if (batch && input.list) {
+        for (const [index, item] of input.list.entries())
+          receipt[index] = await workspace.snapshots.receipt(item, result[index]);
+      }
+      // Read-only receipts add paths and versions after the batch size check.
+      // Avoid returning truncated JSON. Never turn a committed write into a failure.
+      const limit = definition.outputLimits?.maxBytes;
+      if (definition.replay === "safe" && Number.isFinite(limit) &&
+          Buffer.byteLength(JSON.stringify(receipt)) > limit)
+        throw Error("返回数据过长，请减少批次项数或读取范围");
+      return receipt;
     },
   });
 }
@@ -81,14 +89,15 @@ export function onlineBatchTool(workspace, { parameters, execute, readOnly = fal
     outputLimits: { maxBytes: maxResultBytes },
     ...(readOnly && { replay: "safe" }),
     async execute({ list, ...single }, _api, context) {
-      if (list === undefined) return execute(workspace, single);
+      if (list === undefined) return execute(workspace, single, context);
       async function run(target) {
         const results = [];
+        const state = definition.batchContext?.createState?.();
         let bytes = 2; // JSON array brackets
         for (const [index, item] of list.entries()) {
           context?.abortSignal?.throwIfAborted();
           try {
-            const result = await execute(target, item);
+            const result = await execute(target, item, context, state);
             if (Number.isFinite(maxResultBytes)) {
               bytes += Buffer.byteLength(JSON.stringify(result)) + (index ? 1 : 0);
               if (bytes > maxResultBytes) throw Error("返回数据过长，请减少批次项数或读取范围");

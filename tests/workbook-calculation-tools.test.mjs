@@ -20,14 +20,15 @@ after(async () => {
 
 const id = "budget", sheet = "销售'额";
 const set = (...cells) => ({ op: "set_cells", sheet, cells });
-const create = { type: "spreadsheet", parent_id: null, title: "新账簿" };
+const create = { parent_id: null, title: "新账簿" };
+const fileTools = workspace => Object.fromEntries(onlineFileTools(workspace).map(tool => [tool.name, tool]));
 function fixture() {
   const workbook = { sheets: [
     { id: "main", name: sheet, cells: { A1: { value: 1 }, A2: { value: 0 }, A3: { value: 2 }, B1: { formula: "=A1+A3" }, Z9: { formula: "=1/0" } } },
     { id: "extra", name: "预算 表", cells: { B2: { value: 12 } } },
   ] };
   const workspace = onlineWorkspace([{ id, type: "表格", title: "预算", workbook }], id);
-  const [write, read] = onlineFileTools(workspace);
+  const { write_online_table:write, read_online_table:read } = fileTools(workspace);
   const edit = onlineTableTool(workspace);
   const base_version = workspace.read({ id }).content_version;
   return { workspace, base_version, write: args => write.execute(args), read: args => read.execute({ id, ...args }),
@@ -54,7 +55,7 @@ test("range reads expose content and only add value for existing formulas withou
     { id: "extra", name: "预算 表", cells: { B2: { value: 12 } } },
   ] };
   const workspace = onlineWorkspace([{ id, type: "表格", title: "预算", workbook }], id);
-  const [, read] = onlineFileTools(workspace);
+  const { read_online_table:read } = fileTools(workspace);
   const version = workspace.read({ id }).content_version;
   const [row, blank] = ok(await read.execute({ id, sheet, list: [{ range: "A3:N3" }, { range: "A4" }] }));
   assert.equal(row.content_version, version);
@@ -76,7 +77,7 @@ test("range reads expose content and only add value for existing formulas withou
 
 test("read schemas and execution reject removed analysis fields for single and batch requests", async () => {
   const { workspace } = fixture();
-  const [, read] = onlineFileTools(workspace);
+  const { read_online_table:read } = fileTools(workspace);
   const fields = { evaluate: [{ name: "预算", formula: "=B1" }], query: { metrics: [{ name: "总额", column: "A", op: "sum" }] } };
   for (const [field, input] of Object.entries(fields)) {
     assert.equal(Object.hasOwn(read.parameters.properties, field), false);
@@ -94,7 +95,7 @@ test("document table reads recalculate stored formulas against the entire table,
   const html = `<table><tr><td>2</td><td>3</td><td data-formula="=A1+B1">999</td>
     <td data-formula="=1/0">999</td><td data-cell-type="text">003</td></tr></table>`;
   const workspace = onlineWorkspace([{ id, type: "文档", title: "对账", html }], id);
-  const [, read] = onlineFileTools(workspace);
+  const { read_online_doc:read } = fileTools(workspace);
   const { cells } = ok(await read.execute({ id, table: "T1", range: "C1:E1" }));
   assert.deepEqual(cells.map(({ header, align, ...cell }) => cell), [
     { address: "C1", content: "=A1+B1", value: 5 },
@@ -150,7 +151,7 @@ test("verify the final coordinates after a move, skip overwritten and only_empty
 
 test("workbook creation rejects retired fields before creating a single file or any file in a list", async () => {
   const { write, workspace } = fixture();
-  const [tool] = onlineFileTools(workspace);
+  const { write_online_table:tool } = fileTools(workspace);
   assert.doesNotMatch(JSON.stringify([tool.description, tool.parameters]), /return_ranges|assertions/);
   const operations = [{ op: "set_cells", sheet: "Sheet1", cells: [{ cell: "A1", value: 3 }] }];
   const fields = { assertions: [{ sheet: "Sheet1", formula: "=A1=3" }], return_ranges: [{ sheet: "Sheet1", range: "A1" }] };
@@ -159,7 +160,7 @@ test("workbook creation rejects retired fields before creating a single file or 
     const unsupported = new RegExp("不支持字段 " + key);
     fails(await write(request), unsupported);
     fails(await write({ list: [{ ...create, title: "先创建" }, request] }), new RegExp("不支持字段 list\\[1\\]\\." + key));
-    assert.throws(() => workspace.create(request), unsupported);
+    assert.throws(() => workspace.create({ ...request, type: "spreadsheet" }), unsupported);
   }
   assert.deepEqual(workspace.entries, []);
 });
@@ -232,10 +233,9 @@ test("invalid sort and copy inputs or a merged area cannot partially write", asy
 test("document tables report failures together and validate only the final formulas in a corrected batch", async () => {
   const html = "<table><tr><td>3</td><td></td></tr></table><p>说明</p><table><tr><td>4</td><td></td></tr></table>";
   const workspace = onlineWorkspace([{ id, type:"文档", title:"对账", html }], id);
-  const [, read] = onlineFileTools(workspace);
+  const { read_online_doc:read, edit_online_doc:edit } = fileTools(workspace);
   const preview = ok(await read.execute({id,table:"T2",range:"A1"}));
   assert.equal(preview.cells[0].content, 4);
-  const edit = onlineTableTool(workspace);
   const request = { id, base_version:preview.content_version };
   const put = (table, formula) => ({ op:"set_cells", table, cells:[{ cell:"B1", formula }] });
   const bad = put("T1", '=A1+"Pro"');
@@ -253,7 +253,7 @@ test("document tables report failures together and validate only the final formu
 });
 
 test("workbook creation preserves SHEETS(), quoted strings and worksheet discovery", async () => {
-  const { write, read } = fixture();
+  const { write, read, workspace } = fixture();
   const result = ok(await write({ ...create, operations: [
     { op: "rename_sheet", sheet: "Sheet1", name: sheet }, { op: "add_sheet", name: "预算 表" },
     set({ cell: "D2", formula: "=SHEETS()" }, { cell: "D3", formula: '="SHEETS()"' }, { cell: "D4", value: 0 })] }));
@@ -263,7 +263,9 @@ test("workbook creation preserves SHEETS(), quoted strings and worksheet discove
     { address: "D4", content: 0 },
   ]);
   assert.deepEqual(ok(await read({ id:result.id, sheet, range: "D2:D3" })).cells.map(x => x.value), [2, "SHEETS()"]);
-  assert.deepEqual(ok(await read({ id:result.id, view: "tables", search: "预算" })).sheets.map(x => x.name), ["预算 表"]);
+  const found = ok(await fileTools(workspace).grep_online_table.execute({ id:result.id, patterns:["预算"] }));
+  assert.equal(found.results[0].count, 1);
+  assert.equal(found.results[0].matches[0].name, "预算 表");
 });
 
 test("sorting keeps source keys attached to records while moving local references", async () => {
@@ -306,17 +308,19 @@ test("the same single-cell shorthand works for create and edit while contradicto
 
 test("retired operations are absent from edit and create schemas and invalidate the entire batch", async () => {
   const { workspace, edit, write, base_version } = fixture();
-  const [createTool] = onlineFileTools(workspace);
+  const { write_online_table:createTool } = fileTools(workspace);
   const table = "T1";
   const html = "<table><tr><td>数量</td><td>金额</td></tr><tr><td>3</td><td></td></tr></table>";
   const doc = onlineWorkspace([{ id, type: "文档", html }], id);
-  const full = onlineTableTool(doc);
+  const full = fileTools(doc).edit_online_doc;
+  const workbook = onlineTableTool(workspace);
   const scoped = onlineTableTool(doc, { fileId: id, table });
-  for (const tool of [createTool, full, scoped]) {
+  for (const tool of [createTool, full, scoped, workbook]) {
     assert.doesNotMatch(JSON.stringify([tool.description, tool.parameters]), /query_to_sheet|calculate_column/);
   }
-  for (const tool of [full, scoped]) {
-    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ["base_version", "id", "operations"]);
+  assert.deepEqual(Object.keys(scoped.parameters.properties).sort(), ["base_version", "id", "operations"]);
+  assert.deepEqual(Object.keys(workbook.parameters.properties).sort(), ["base_version", "id", "operations", "parent_id", "title"]);
+  for (const tool of [full, scoped, workbook]) {
     assert.doesNotMatch(JSON.stringify(tool.parameters), /"calc"|assertions|return_ranges/);
   }
   for (const key of ["assertions", "return_ranges"]) {
@@ -351,7 +355,7 @@ test("document edits still support formula fills, date formatting and static val
   const html = "<table><tr><td>日期</td><td>数量</td><td>金额</td><td>快照</td></tr>" +
     "<tr><td>2026-12-16</td><td>3</td><td></td><td></td></tr><tr><td>2027-01-03</td><td>4</td><td></td><td></td></tr></table>";
   const doc = onlineWorkspace([{ id, type: "文档", html }], id);
-  const tool = onlineTableTool(doc);
+  const tool = fileTools(doc).edit_online_doc;
   const table = "T1";
   const receipt = ok(await tool.execute({ id, base_version: doc.read({ id }).content_version, operations: [
     { op: "format_dates", table, column: "A", format: "YYYY-MM" },
@@ -374,16 +378,16 @@ test("formula failures explain unavailable worksheets and conditional extrema wi
   fails(await edit({ operations: [set({ cell: "D1", formula: '=MIN(IF(1=2,5,""),IF(1=1,2,""))' })] }), /辅助列/);
 });
 
-test("mixed edits identify the exact embedded image and HTML search tolerates a redundant range", async () => {
+test("mixed edits identify the exact embedded image and search accepts only parameters for its file type", async () => {
   const html = '<p>旧标题</p><table><tr><td>单价</td><td><img alt="一"><img alt="二"></td></tr></table>';
   const workspace = onlineWorkspace([{ id, type: "文档", html }, { id: "page", type: "交互 HTML", html: "render(0)" }], id);
-  const [, read, edit] = onlineFileTools(workspace);
+  const { edit_online_doc:edit, grep_online_html:grepHtml, grep_online_doc:grepDoc } = fileTools(workspace);
   fails(await edit.execute({ id, list: [
     { old_text: "旧标题", new_text: "新标题" }, { old_text: 'alt="二"', new_text: 'alt="修改"' },
   ] }), /第 2 项位于 T1!B1.*edit_image.*image_index 为 2/);
   assert.equal(workspace.read({ id }).content, html);
-  const result = ok(await read.execute({ id: "page", range: "A1:A1", search: "render" }));
-  assert.equal(result.matches[0].offset, 0);
-  assert.match(result.warning, /range/);
-  fails(await read.execute({ id, range: "A1:A1", search: "单价" }), /search/);
+  const result = ok(await grepHtml.execute({ id: "page", patterns:["render"] }));
+  assert.equal(result.results[0].matches[0].offset, 0);
+  fails(await grepHtml.execute({ id: "page", range: "A1:A1", patterns:["render"] }), /range/);
+  fails(await grepDoc.execute({ id, range: "A1:A1", patterns:["单价"] }), /range/);
 });

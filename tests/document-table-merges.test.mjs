@@ -13,6 +13,7 @@ after(async () => {
 });
 const { readDocumentTables, editDocumentTables } = await import("../server/agent/document-tables.mjs");
 const { onlineWorkspace } = await import("../server/workspace/online-files.mjs");
+const { onlineFileTools } = await import("../server/workspace/file-tools.mjs");
 const { onlineTableTool } = await import("../server/agent/table-tool.mjs");
 const { cellSelectionScope } = await import("../server/agent/cell-selection.mjs");
 
@@ -99,7 +100,7 @@ test("full document and selected-cell tool writes use the read version and fail 
   const space = onlineWorkspace([doc],doc.id);
   const base = space.read({id:doc.id,view:"tables"}).content_version;
   const operations = [{op:"merge_cells",table,range:"A1:B1"}];
-  const full = onlineTableTool(space);
+  const full = onlineFileTools(space).find(tool => tool.name === "edit_online_doc");
   const write = (tool,ops,version = base) => tool.execute({id:doc.id,base_version:version,operations:ops});
   const failed = await write(full,[...operations,{op:"unmerge_cells",table,range:"Z9"}]);
   assert.equal(failed.isError,true);

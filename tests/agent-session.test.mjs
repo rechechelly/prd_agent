@@ -58,7 +58,7 @@ for (const [action, title] of [
       for await (const chunk of req) body += chunk;
       requests.push(JSON.parse(body).messages);
       if (requests.length === 1) return respond(res,[
-        ["read_online_file",{id:other.id}],
+        ["read_online_html",{id:other.id}],
         ["edit_online_html",{id:other.id,old_text:"old",new_text:"draft"}],
         ["write",{path:"scratch.csv",content:"A,B\n1,2"}],
       ]);
@@ -383,7 +383,7 @@ test("HTML draft status is temporary and does not block further local work", {ti
   assert.deepEqual(requests.at(-1).filter(m => m.role === "tool").slice(0,6).map(m => m.content),Array(6).fill(doc.html));
 });
 
-test("Pi validates the eight typed tools and returns a single up-to-date draft of each file", {timeout:15000}, async t => {
+test("Pi validates all sixteen typed tools and returns a single up-to-date draft of each file", {timeout:15000}, async t => {
   const doc = {id:randomUUID(),type:"文档",title:"Root",html:"<p>Original</p>"};
   const session = {id:randomUUID(),sourceId:doc.id,messages:[],contextWindow:200000};
   const results = [];
@@ -403,8 +403,20 @@ test("Pi validates the eight typed tools and returns a single up-to-date draft o
       try {return JSON.parse(m.content);} catch {return {error:m.content};}
     });
     results.push(receipts);
-    if (results.length > 1 || receipts.length !== 4 || !receipts.every(r => r.id)) return respond(res);
-    const [document,book,canvas,page] = receipts;
+    if (results.length > 3 || receipts.length !== 4 || !receipts.every(r => r.id)) return respond(res);
+    const [document,book,canvas,page] = results[0];
+    if (results.length === 2) return respond(res, [
+      ["read_online_doc", {id:document.id,table:"T1",range:"B2"}],
+      ["read_online_table", {id:book.id,sheet:"Sheet1",range:"C2"}],
+      ["read_online_canvas", {id:canvas.id}],
+      ["read_online_html", {id:page.id}],
+    ]);
+    if (results.length === 3) return respond(res, [
+      ["grep_online_doc", {id:document.id,patterns:["Report","Unit price"]}],
+      ["grep_online_table", {id:book.id,sheet:"Sheet1",patterns:["=B2/1.06"]}],
+      ["grep_online_canvas", {id:canvas.id,patterns:["Start","End"]}],
+      ["grep_online_html", {id:page.id,patterns:["Revenue","Draft"]}],
+    ]);
     respond(res, [
       ["edit_online_doc", {id:document.id,base_version:document.content_version,operations:[
         {op:"set_cells",table:"T1",cells:[{cell:"B2",formula:"=A2*3"}]}]}],
@@ -419,7 +431,7 @@ test("Pi validates the eight typed tools and returns a single up-to-date draft o
   t.after(()=>{server.closeAllConnections();server.close();});
   const provider = {name:"test",model:"test",secret:"local",base:"http://127.0.0.1:"+server.address().port+"/v1"};
   const result = await runAgent({doc,docs:[doc],session}, {requestId:randomUUID(),question:"Prepare the reports",refs:[]}, provider, {signal:t.signal});
-  assert.equal(result.toolCalls.length,8, JSON.stringify(results).slice(-1000));
+  assert.equal(result.toolCalls.length,16, JSON.stringify(results).slice(-1000));
   assert.ok(result.toolCalls.every(c => c.status === "done"),JSON.stringify(result.toolCalls));
   assert.equal(result.workspaceFiles.length,4);
   const page = result.workspaceFiles.find(f=>f.title==="Dashboard.html");
@@ -431,6 +443,71 @@ test("Pi validates the eight typed tools and returns a single up-to-date draft o
   assert.equal(edited.content_version,contentVersion(page.html));
   assert.notEqual(edited.content_version,created.content_version);
   assert.equal(results[1][1].sample[0].value,100);
+  const [, changes, reads, searches] = results;
+  assert.equal(reads[0].cells[0].value,12);
+  assert.equal(reads[1].cells[0].value,100);
+  assert.equal(reads[3].content,page.html);
+  assert.deepEqual(searches.map(r=>r.content_version),changes.map(r=>r.content_version));
+  assert.deepEqual(searches.map(r=>r.results.map(term=>term.count>0)),[[true,true],[true],[true,true],[true,false]]);
+  assert.equal(searches[0].results[1].matches[0].address,"A1");
+  assert.equal(searches[1].results[0].matches[0].value,changes[1].sample[0].value);
+  assert.equal(searches[2].results[1].matches[0].text,"End");
+  assert.equal(searches[3].results[0].matches[0].content,"Revenue");
   assert.equal(result.workspaceFiles.find(f=>f.title==="Flow").drawing.elements.length,3);
   assert.match(result.workspaceFiles.find(f=>f.title==="Requirements").html,/A2\*3/);
+});
+
+test("Pi edits all four file types directly from grep hits with no intervening reads", {timeout:15000}, async t => {
+  const doc = {id:randomUUID(),type:"文档",title:"说明",html:"<p>报价待定</p>"};
+  const embedded = {id:randomUUID(),type:"文档",title:"用量",
+    html:'<table><tr><td>3</td><td data-formula="=A1*125">1</td></tr></table>'};
+  const page = {id:randomUUID(),type:"交互 HTML",title:"原型",html:"<button>报价待定</button>"};
+  const book = {id:randomUUID(),type:"表格",title:"价格",workbook:{sheets:[
+    {id:"sales",name:"明细",cells:{A1:{value:3},B1:{formula:"=A1*125"}}},
+  ]}};
+  const board = {id:randomUUID(),type:"画布",title:"流程",scene:[
+    {id:"price",type:"rectangle",x:10,y:20,width:80,height:40},
+    {id:"caption",type:"text",text:"报价待定",containerId:"price"},
+  ]};
+  const docs = [doc,page,embedded,book,board];
+  const session = {id:randomUUID(),sourceId:doc.id,messages:[],contextWindow:200000};
+  const types = ["doc","html","doc","table","canvas"];
+  const terms = ["报价待定","报价待定","*125","*125","待定"];
+  let round = 0, hits;
+  const server = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (++round === 1) return respond(res, docs.map(({id},i) =>
+      ["grep_online_"+types[i], {id,pattern:terms[i],literal:true}]));
+    if (round !== 2) return respond(res);
+    const calls = JSON.parse(body).messages.filter(m => m.role === "tool");
+    const replies = calls.map(m => { try {return JSON.parse(m.content);} catch {return {};} });
+    hits = replies.map(r => r.results?.[0].matches[0]);
+    if (hits.length !== docs.length || !hits.every(Boolean)) return respond(res);
+    return respond(res, replies.map(({id,content_version:base_version},i) => {
+      const {content,value,sheet,table,address,id:elementId,type,text} = hits[i];
+      const change = address ? {operations:[{
+        op:"set_cells", ...(table ? {table} : {sheet}), cells:[{cell:address,value:value+1}],
+      }]} : elementId ? {elements:[{id:elementId,type,text:text.replace("待定","确认")}]} :
+        {old_text:content,new_text:"报价确认"};
+      return ["edit_online_"+types[i],{id,base_version,...change}];
+    }));
+  });
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const provider = {name:"test",model:"test",secret:"local",base:"http://127.0.0.1:"+server.address().port+"/v1"};
+  const result = await runAgent({doc,docs,session}, {requestId:randomUUID(),question:"Update quotes",refs:[]}, provider, {signal:t.signal});
+  assert.deepEqual(result.toolCalls.map(c=>c.name), ["grep","edit"].flatMap(op=>types.map(type=>op+"_online_"+type)));
+  assert.ok(result.toolCalls.every(c=>c.status==="done"),JSON.stringify(result.toolCalls).slice(-1800));
+  assert.deepEqual(hits.map(h=>h.content ?? h.text), ["报价待定","报价待定","=A1*125","=A1*125","报价待定"]);
+  assert.equal(hits[0].anchor,"B1");
+  assert.equal(hits[2].table,"T1");
+  assert.equal(hits[3].sheet,"sales");
+  assert.deepEqual(hits.slice(2,4).map(h=>h.value), [375,375]);
+  assert.equal(hits[4].id,"price");
+  assert.equal(hits[4].x,10);
+  const change = node => result.workspaceChanges.find(entry=>entry.id===node.id);
+  assert.equal(change(page).html,"<button>报价确认</button>");
+  assert.match(change(embedded).html,/>376</);
+  assert.equal(change(board).drawing.elements[0].text,"报价确认");
 });

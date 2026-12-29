@@ -190,7 +190,7 @@ export function cellSelectionScope(ref, source) {
         structural = true;
         const sample = next.length <= 16 ? next.join("、") : next[0] + " … " + next.at(-1);
         return result + "。当前选区 " + next.length + " 格" + (sample ? "（" + sample + "）" : "") +
-          (next.length > 16 ? "。可用 read_online_file({id,selection:true}) 核对当前坐标" : "");
+          (next.length > 16 ? "。可用 read_online_doc({id,selection:true}) 核对当前坐标" : "");
       } finally { pending = undefined; }
     },
   };

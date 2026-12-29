@@ -41,7 +41,7 @@ async function session(id, files = docs, scope) {
   const workspace = onlineWorkspace(files, "doc", null, {drafts});
   workspace.snapshots = onlineSnapshots(online, workspace, scope, selections);
   await workspace.snapshots.prepare("doc", [], refs);
-  const [, read, edit] = onlineFileTools(workspace);
+  const tools = Object.fromEntries(onlineFileTools(workspace).map(tool => [tool.name, tool]));
   const call = tool => async args => {
     const result = await tool.execute(args);
     assert.equal(result.isError, false, result.output[0].text);
@@ -49,7 +49,10 @@ async function session(id, files = docs, scope) {
   };
   const file = receipt => path.resolve(env.cwd, receipt.path);
   return {
-    stage, workspace, drafts, read:call(read), edit:call(edit),
+    stage, workspace, drafts,
+    read: call(tools.read_online_doc), edit: call(tools.edit_online_doc),
+    readHtml: call(tools.read_online_html), editHtml: call(tools.edit_online_html),
+    readTable: call(tools.read_online_table), readCanvas: call(tools.read_online_canvas),
     table:call(onlineTableTool(workspace)), draw:call(drawCanvasTool(workspace)),
     record:entry => workspace.snapshots.record(id, entry),
     file, body:receipt => fs.readFile(file(receipt), "utf8"),
@@ -59,15 +62,18 @@ async function session(id, files = docs, scope) {
 test("forks pin four file drafts at the selected reply and can still fork the earlier question after deletion", async () => {
   const parent = identity("parent"), branch = identity("branch"), early = identity("early");
   const original = await session(parent);
-  const [doc, page, book, board] = await original.read({list:docs.map(({id}) => ({id}))});
+  const doc = await original.read({id:"doc"});
+  const page = await original.readHtml({id:"page"});
+  const book = await original.readTable({id:"book"});
+  const board = await original.readCanvas({id:"board"});
   await original.record(1);
   await original.edit({id:"doc", old_text:"原需求", new_text:"需求一"});
-  await original.edit({id:"page", old_text:"原页面", new_text:"页面一"});
+  await original.editHtml({id:"page", old_text:"原页面", new_text:"页面一"});
   const total = await original.table(cells(book.content_version, {cell:"C1", formula:"=A1+B1"}));
   await original.draw({id:"board", elements:[{id:"start", type:"rectangle", text:"提交", x:0, y:0, width:90, height:40}]});
   await original.record(2);
 
-  await original.edit({id:"page", old_text:"页面一", new_text:"后续页面"});
+  await original.editHtml({id:"page", old_text:"页面一", new_text:"后续页面"});
   await original.table(cells(total.content_version, {cell:"C1", value:999}));
   await original.record(3);
   await forkSnapshots(parent, branch, new Map([[1,11],[2,12]]), 2);
@@ -80,7 +86,7 @@ test("forks pin four file drafts at the selected reply and can still fork the ea
   assert.equal(await child.body(page), "<h1>页面一</h1>");
   assert.equal(contentVersion(await child.body(book)), total.content_version);
   assert.equal(JSON.parse(await child.body(board)).elements[0].text, "提交");
-  const inherited = await child.read({id:"book", sheet:"Sheet1", range:"C1"});
+  const inherited = await child.readTable({id:"book", sheet:"Sheet1", range:"C1"});
   assert.deepEqual(inherited.cells, [{address:"C1", content:"=A1+B1", value:5}]);
   assert.equal(inherited.path, book.path);
   assert.equal((await fs.stat(child.file(inherited))).mode & 0o222, 0);
@@ -113,7 +119,7 @@ test("a fork cannot overwrite a newer saved version or restore a deleted file", 
   const parent = identity("before-save"), branch = identity("after-save");
   const original = await session(parent);
   const doc = await original.edit({id:"doc", old_text:"原需求", new_text:"未采纳"});
-  const page = await original.edit({id:"page", old_text:"原页面", new_text:"已删除"});
+  const page = await original.editHtml({id:"page", old_text:"原页面", new_text:"已删除"});
   await original.record(2);
   await forkSnapshots(parent, branch, new Map([[2,12]]), 2);
   const child = await session(branch, [{...docs[0], html:"<p>手工修改</p>"}]);
@@ -126,8 +132,8 @@ test("a fork cannot overwrite a newer saved version or restore a deleted file", 
 test("restoring inherited edits to the saved version clears their draft, including after another fork", async () => {
   const parent = identity("edited"), branch = identity("reverted"), followup = identity("followup");
   const original = await session(parent);
-  const page = await original.edit({id:"page", old_text:"原页面", new_text:"页面一"});
-  const book = await original.read({id:"book"});
+  const page = await original.editHtml({id:"page", old_text:"原页面", new_text:"页面一"});
+  const book = await original.readTable({id:"book"});
   const updated = await original.table(cells(book.content_version, {cell:"A1", value:6}));
   const board = await original.draw({id:"board", elements:[{id:"box", type:"rectangle", x:0, y:0, width:40, height:40}]});
   await original.record(2);
@@ -138,7 +144,7 @@ test("restoring inherited edits to the saved version clears their draft, includi
   assert.ok(failed.isError);
   assert.equal(JSON.parse(await child.body(board)).elements[0].id, "box");
   await child.draw({list:[remove]});
-  await child.edit({id:"page", old_text:"页面一", new_text:"原页面"});
+  await child.editHtml({id:"page", old_text:"页面一", new_text:"原页面"});
   const restored = await child.table(cells(updated.content_version, {cell:"A1", value:2}));
   assert.equal(restored.content_version, book.content_version);
   assert.equal(await child.body(book), JSON.stringify(workbook));
@@ -160,25 +166,25 @@ test("restoring inherited edits to the saved version clears their draft, includi
 test("a fork restores paths from different turns without mounting later files", async () => {
   const parent = identity("multiple"), child = identity("earlier");
   const first = await session(parent);
-  const page = await first.edit({id:"page", old_text:"原页面", new_text:"第一轮"});
+  const page = await first.editHtml({id:"page", old_text:"原页面", new_text:"第一轮"});
   await first.record(2);
   const second = await session(parent);
   const doc = await second.edit({id:"doc", old_text:"原需求", new_text:"第二轮"});
   await second.record(4);
   const last = await session(parent);
-  const book = await last.read({id:"book"});
+  const book = await last.readTable({id:"book"});
   await last.record(6);
   await forkSnapshots(parent, child, new Map([[2,12],[4,14],[6,16]]), 4);
   await removeTranscript(parent);
   const branch = await session(child);
   for (const file of [page, doc]) {
     assert.equal(contentVersion(await branch.body(file)), file.content_version);
-    const version = await branch.read({id:file.id});
+    const version = await (file === doc ? branch.read : branch.readHtml)({id:file.id});
     assert.equal(version.path, file.path);
     assert.equal(version.content_version, file.content_version);
   }
   await assert.rejects(branch.body(book), {code:"ENOENT"});
-  await branch.edit({id:"page", base_version:page.content_version, old_text:"第一轮", new_text:"第二版"});
+  await branch.editHtml({id:"page", base_version:page.content_version, old_text:"第一轮", new_text:"第二版"});
   assert.equal(await branch.body(page), "<h1>第二版</h1>");
   await removeTranscript(child);
   await assert.rejects(branch.body(page), {code:"ENOENT"});

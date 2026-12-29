@@ -8,6 +8,8 @@ import { documentParameters, editTable } from "../agent/table-tool.mjs";
 import { withDocumentOperations } from "./document-import.mjs";
 import { editDocumentTables } from "../agent/document-tables.mjs";
 import { canvasElements } from "./canvas-tools.mjs";
+import { grepOnline } from "./typed-search.mjs";
+import { onlineReader, onlineToolType } from "./tool-types.mjs";
 import { documentContent, documentFormat } from "./document-format.mjs";
 import { initialOperations, normalizeTableRequest, validateInitialOperations } from "./spreadsheet.mjs";
 
@@ -112,48 +114,82 @@ function documentTools(workspace) {
   ];
 }
 
-export function onlineFileTools(workspace, scope) {
+const paging = { offset: opt(int({minimum:0})), limit: opt(int({minimum:1})) };
+const tables = { table: opt(str()), range: opt(str()) };
+const sheets = { sheet: opt(str()), range: opt(str()) };
+const term = str({minLength:1, maxLength:256});
+const search = {
+  pattern: opt(term), patterns: opt(arr(term, {minItems:1, maxItems:16})),
+  literal: opt(bool({description:"Match plain text instead of regular expressions."})),
+  ignoreCase: opt(bool()), mode: opt(oneOf(["content","count"])),
+  offset: paging.offset, limit: opt(int({minimum:1, maximum:100})),
+  context: opt(int({minimum:0, maximum:10, description:"Extra lines per side. Long lines are clipped."})),
+};
+
+function lookupTools(workspace, scope, type) {
+  const text = type === "doc" || type === "html";
+  const reference = text ? {
+    selection: opt(bool()), version: opt(int({minimum:0})),
+    file: opt(oneOf([type === "doc" ? "prd" : "html"])),
+  } : {};
+  const read = "read_online_" + type, grep = "grep_online_" + type;
+  const cells = type === "table" ? sheets : type === "doc" ? tables : {};
+  const grepFields = {id, ...reference, ...(type === "table" && sheets), ...search};
+  function checkTarget(target, args) {
+    const node = target.source(args);
+    if (onlineToolType(node.type) !== type)
+      throw Error("文件类型不符，请用 " + onlineReader(node.type) + " 读取目标。文档内表格属于文档。");
+  }
   return [
-    // Publish only folder creation and metadata changes under the generic names.
-    // Keep the full validators for calls already recorded by earlier sessions.
-    createTypedFile(workspace, "write_online_file", obj({...destination, type:oneOf(["folder"])}), createFile, {
-      normalize:normalizeTableRequest,
-      validation:obj({...destination, type:oneOf(Object.keys(onlineFileTypes)), content:opt(str()),
-        format:documentFormat, operations:initialOperations, import_file:htmlImport}),
+    onlineBatchTool(workspace, {
+      name: read, description: toolDescriptions[read], strict:true, readOnly:true,
+      batchContext: {
+        fields: ["id", ...Object.keys(reference), ...Object.keys(cells)],
+        merge: (defaults, item) => ({...defaults, ...item}),
+      },
+      addressHint: "Pass the file id. Use " + grep + " with patterns for searches.",
+      parameters: obj({
+        id, ...reference, ...cells, ...(type !== "table" && paging),
+        ...(type === "doc" && {view:opt(oneOf(["tables"])),
+          table_offset:opt(int({minimum:0})), block_offset:opt(int({minimum:0}))}),
+      }),
+      // A requested full source must survive Pi's default byte limit.
+      maxResultBytes: Infinity,
+      execute(target, args) {
+        checkTarget(target, args);
+        return target.read(args, scope);
+      },
     }),
     onlineBatchTool(workspace, {
-      name: "read_online_file",
-      strict: true,
-      readOnly: true,
+      name: grep, description: toolDescriptions[grep], strict:true, readOnly:true,
       batchContext: {
-        fields: ["id", "table", "sheet", "range"],
-        merge(defaults, item) {
-          const inherited = {...defaults};
-          if (item?.table !== undefined) delete inherited.sheet;
-          if (item?.sheet !== undefined) delete inherited.table;
-          return {...inherited, ...item};
-        },
+        fields:Object.keys(grepFields),
+        merge:(defaults, item) => ({...defaults, ...item}),
+        // A batch may search multiple sheets of the same revision.
+        ...(type === "table" && {createState:() => new WeakMap()}),
       },
-      addressHint: "Pass id. For cells, use sheet and range for a workbook or table and range for a document.",
-      description: toolDescriptions.read_online_file,
-      parameters: obj({ id, selection:opt(bool()), search:opt(str({maxLength:256})),
-        view:opt(oneOf(["tables"])), table:opt(str()), sheet:opt(str()), range:opt(str()),
-        table_offset:opt(int({minimum:0})), block_offset:opt(int({minimum:0})),
-        version:opt(int()), file:opt(oneOf(["prd", "html"])),
-        offset:opt(int({minimum:0})), limit:opt(int({minimum:1})) }),
-      // Pi otherwise truncates the serialized JSON at its default byte limit.
-      maxResultBytes: Infinity,
-      execute: (target, args) => target.read(args, scope),
+      parameters: obj(grepFields),
+      addressHint:"Pass id with pattern or patterns. Set literal:true for literal text.",
+      execute(target, args, context, state) {
+        checkTarget(target, args);
+        return grepOnline(target, type, args, scope, context?.abortSignal, state);
+      },
     }),
+  ];
+}
+
+export function onlineFileTools(workspace, scope) {
+  return [
+    ...["doc", "html", "table", "canvas"].flatMap(type => lookupTools(workspace, scope, type)),
+    createTypedFile(workspace, "write_online_folder", obj(destination),
+      (target, args) => target.create({...args, type:"folder"})),
     defineOnlineTool({
-      workspace,
-      name: "edit_online_file",
-      description: toolDescriptions.edit_online_file,
-      addressHint: "Pass id and title or parent_id. Edit page content with edit_online_html.",
-      parameters:obj(location),
-      validation:obj({...docEdits, import_file:htmlImport}),
-      async execute(args) {
-        return workspace.edit(args.import_file === undefined ? args : await importHtml(workspace, args, true));
+      workspace, name:"edit_online_folder", description:toolDescriptions.edit_online_folder,
+      parameters:obj(location), strict:true,
+      execute(args) {
+        if (workspace.target(args.id).type !== onlineFileTypes.folder)
+          throw Error("仅适用于文件夹，请用对应文件类型的编辑工具。");
+        return workspace.edit(args);
       },
     }),
     defineOnlineTool({

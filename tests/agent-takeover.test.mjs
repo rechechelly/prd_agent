@@ -72,8 +72,12 @@ async function pauseAfterWrite(t) {
           old_text:"Manual edit",new_text:"New suggestion"}]]);
       default:
         if (messages.at(-1).role === "user" && JSON.stringify(messages.at(-1)).includes("Read revised files"))
-          return respond(res,[["read_online_file",{list:files.map(({id,type}) =>
-            type === "spreadsheet" ? {id,sheet:"Sheet1",range:"A1"} : {id})}]]);
+          return respond(res,[
+            ["read_online_doc",{id:files[0].id}],
+            ["read_online_html",{id:files[1].id}],
+            ["read_online_canvas",{id:files[2].id}],
+            ["read_online_table",{id:files[3].id,sheet:"Sheet1",range:"A1"}],
+          ]);
         return respond(res);
     }
   });
@@ -177,7 +181,7 @@ test("handoff delivers all four draft types once, keeps existing edits reviewabl
   await runAgent({session,doc,docs:[doc,notes,page,canvas,report]},{
     ...req,requestId:randomUUID(),question:"Read revised files"
   },provider,{signal:t.signal});
-  const read = JSON.parse(requests.at(-1).at(-1).content);
+  const read = requests.at(-1).slice(-4).map(message => JSON.parse(message.content));
   assert.deepEqual(read.map(item => item.id),identities);
   assert.equal(read[0].content,notes.html);
   assert.equal(read[1].content,page.html);

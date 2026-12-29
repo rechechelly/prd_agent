@@ -1,27 +1,41 @@
-// All offsets refer to the source visible to the model, in JavaScript UTF-16 units.
-export function searchSource(source, search, offset, limit = 8) {
-  if (typeof search !== "string" || !search.trim() || search.length > 256)
-    throw Error("search 需要 1 至 256 个字符的非空关键词。");
-  const context = 240;
-  const maximum = Math.min(limit, 32);
-  const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
-  pattern.lastIndex = offset;
+// Pi's context counts lines. Cap the window on each side too, because
+// captured pages often have hundreds of kilobytes on one minified line.
+export function searchHit(source, match, context) {
+  const offset = match.index, end = offset + match[0].length;
+  if (match[0].length > 512) {
+    const content = match[0].slice(0, 512);
+    return {offset, content, snippet_offset:offset, snippet:content, truncated:true, length:match[0].length};
+  }
+  const before = source.slice(Math.max(0, offset - 240), offset).split(/(\r\n|\r|\n)/);
+  const after = source.slice(end, end + 240).split(/(\r\n|\r|\n)/);
+  const left = before.slice(-2 * context - 1).join("").length;
+  const right = after.slice(0, 2 * context + 1).join("").length;
+  const start = offset - left;
+  return { offset, content: match[0], snippet_offset: start, snippet: source.slice(start, end + right) };
+}
+
+// A global matchAll iterator advances even for zero-width regular expressions.
+// Positions in results and pagination use the same UTF-16 offsets as reads.
+export function searchSource(source, pattern, { offset, limit, context }) {
   const breaks = source.matchAll(/\r\n|[\r\n]/g);
   let line = 1, nextBreak = breaks.next().value;
   const matches = [];
+  let count = 0, next_offset = null;
   for (const match of source.matchAll(pattern)) {
+    count++;
     const at = match.index;
-    if (at < offset) continue; // A Unicode search can back up to the start of a surrogate pair.
-    if (matches.length === maximum) return { matches, next_offset: at };
+    if (!limit || at < offset) continue;
+    if (matches.length === limit) {
+      next_offset ??= at;
+      continue;
+    }
     while (nextBreak && nextBreak.index + nextBreak[0].length <= at) {
       line++;
       nextBreak = breaks.next().value;
     }
-    const start = Math.max(0, at - context);
-    matches.push({ line, offset: at, text: match[0], snippet_offset: start,
-      snippet: source.slice(start, at + match[0].length + context) });
+    matches.push({ line, ...searchHit(source, match, context) });
   }
-  return { matches, next_offset: null };
+  return { count, matches, next_offset };
 }
 
 export function changedSourceRanges(before, after, edits, showLocations) {

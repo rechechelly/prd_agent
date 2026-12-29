@@ -147,7 +147,7 @@ test("展开长工具记录时暂停始终固定在输出区底部，切换会�
   const input = await send("逐段检查项目说明");
   let pending = await next();
   for (let i = 0; i < 20; i++) {
-    pending.reply("read_online_file", { id: source.id, offset: i % 5, limit: 6 });
+    pending.reply("read_online_doc", { id: source.id, offset: i % 5, limit: 6 });
     pending = await next();
     assert.equal(pending.result().id, source.id);
   }
@@ -244,7 +244,7 @@ test("接手的文档正常支持双 Tab 补全、保存并基于该文件新开
   assert.ok(input.before.endsWith("初版规则"));
   const edit = { id, list: [{target:"L1", old_text:"", new_text:"，按月结算。"}] };
   const message = { role:"assistant", content:null, tool_calls:[{ id:"edit", type:"function",
-    function:{ name:"edit_online_file", arguments:JSON.stringify(edit) } }] };
+    function:{ name:"edit_online_doc", arguments:JSON.stringify(edit) } }] };
   res.writeHead(200, { "Content-Type":"application/json" });
   res.end(JSON.stringify({ choices:[{message, finish_reason:"tool_calls"}] }));
   await editor.locator(".completionAddition").first().waitFor();

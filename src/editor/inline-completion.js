@@ -15,7 +15,7 @@ import { completionImages } from "./completion-images";
 import { createCompletionHistory } from "./completion-history";
 import { proseStructure } from "./completion-structure";
 import { showCompletionIndicator } from "./completion-indicator";
-import { previewCellEdits, previewTables } from "./completion-tables";
+import { previewCellEdits, previewFormulaWarning, previewTables } from "./completion-tables";
 
 // Tab's browser default can't be replayed after waiting for the second key.
 function normalTab(view, event) {
@@ -204,9 +204,9 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
           return {range:{fileId, base, from:at ?? start, to:at ?? end}, content};
         });
       });
-      if (typedEdits.length) previewCellEdits(fileId,base,typedEdits,byKey,edits,decorations);
+      const formulas = typedEdits.length ? previewCellEdits(fileId,base,typedEdits,byKey,edits,decorations) : [];
       if (operations?.length)
-        previewTables({fileId, base, cursor:from, spans:tableSpans, operations, edits, decorations});
+        previewTables({fileId, base, cursor:from, spans:tableSpans, operations, edits, decorations, formulas});
       if (!edits.length) {
         status(manual ? ui("暂无可采纳的补全") : "");
         return;
@@ -219,9 +219,10 @@ export function editorCompletion({ getFile, isActive, autoEnabled, markdown, sta
       });
       const end = tr.mapping.map(edits.reduce((end, edit) => Math.max(end, edit.range.to), from));
       tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
+      const warning = previewFormulaWarning(tr.doc,tableSpans?.[0],formulas);
       candidate = { suggestion: cellContext ? {operations,changes,cellEdits} : changes, tr, current, signature };
       view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(base, decorations)));
-      status((source === "local" ? ui("本地 · ") : "") + (edits.length > 1 ? ui("Tab 采纳 ") + edits.length + ui(" 处") : ui("Tab 采纳")), reason);
+      status(warning + (source === "local" ? ui("本地 · ") : "") + (edits.length > 1 ? ui("Tab 采纳 ") + edits.length + ui(" 处") : ui("Tab 采纳")), reason);
     } catch (e) {
       if (current()) {
         status(ui("补全失败"), e.message);

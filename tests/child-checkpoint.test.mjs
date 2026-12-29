@@ -77,7 +77,7 @@ test("pausing before a child answers retains its committed file for preview and 
       case 4: return reply(["edit_online_doc", { id: childId, old_text: "draft", new_text: "resumed" }]);
       case 5:
         missingVersion = messages.at(-1).content;
-        return reply(["read_online_file", { id: childId }]);
+        return reply(["read_online_doc", { id: childId }]);
       case 6:
         latest = JSON.parse(messages.at(-1).content);
         return reply(["edit_online_doc", {

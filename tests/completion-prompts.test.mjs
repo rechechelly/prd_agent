@@ -17,6 +17,10 @@ test("completion modes keep English instructions separate from file content and 
     const prompts = [prose,source,embedded[0].content,book[0].content];
     assert.deepEqual(JSON.parse(embedded[1].content).cellContext,cellContext);
     assert.deepEqual(JSON.parse(book[1].content).cellContext,workbookContext);
+    assert.match(prose,/Call edit_online_doc exactly once/);
+    assert.match(source,/Call edit_online_html exactly once/);
+    assert.match(embedded[0].content,/Call edit_online_doc once/);
+    assert.match(book[0].content,/Call edit_online_table once/);
     assert.match(prose,/cursorLine/);
     assert.match(source,/CSS/);
     assert.match(embedded[0].content,/caret.left/);

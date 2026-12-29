@@ -121,7 +121,7 @@ test("126378 行工作簿经在线工具编辑、预览、放弃和采纳后正�
       return Buffer.from("来源编号\n001\n002");
     },
   });
-  const read = onlineFileTools(work).find(tool => tool.name === "read_online_file");
+  const read = onlineFileTools(work).find(tool => tool.name === "read_online_table");
   const edit = onlineTableTool(work);
   const meta = await toolResult(read, {id: file.id});
   assert.equal(meta.sheets[0].rows, rows);

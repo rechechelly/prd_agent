@@ -35,13 +35,13 @@ function completionTool(input) {
     const fills = [{value},{formula},{series:workbookFillSeries}].map(fields =>
       obj({op:oneOf(["fill_range"]),table,range:str(),only_empty:opt(bool()),...fields}));
     const rows = input.structureTables?.length ? axisOperations(["rows"],{values:opt(insertValues)}) : [];
-    return {name:"edit_online_table",
+    return {name:"edit_online_doc",
       description:`Preview writable cells in this table only. Use set_cells for distinct values or formulas. For repeated value, top-left formula or linear/cyclic series use fill_range. Relative references shift. only_empty preserves existing cells. Limit ${tableCellLimit} cells. Empty operations means no change.`,
       parameters:obj({id,operations:arr(union([set,...fills,formatDatesOperation,...rows]))})};
   }
   const code = typeof input.codeLanguage === "string";
   const hasTables = !code && (input.table || input.tables?.length || input.referenceTables?.length);
-  return {name:code ? codeCompletionToolName(input) : "edit_online_file",
+  return {name:code ? codeCompletionToolName(input) : "edit_online_doc",
     description:"Preview replacements and insertions across editable targets. An empty old_text inserts according to append. Use an empty list for no change. " +
       (code ? "Match the source language." : hasTables ? "Use Markdown and pipe tables. Edit later tables and prose together. Use {{value}} with calc for numeric summaries." :
         "For insertions new_text contains only the missing fragment, excluding all existing text on both sides."),

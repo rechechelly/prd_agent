@@ -85,8 +85,15 @@ function operationErrors(schemas, args, errors) {
 export function onlineTableTool(workspace, scope) {
   const operations = scope
     ? [...documentOperations, importOperation({ table })]
-    : [...documentTables, ...workbookOperations];
-  const target = {id:str({minLength:1}), base_version:str({minLength:1})};
+    : workbookOperations;
+  const version = str({minLength:1});
+  const target = {
+    id:str({minLength:1}),
+    ...(scope ? {base_version:version} : {
+      base_version:opt(version), title:opt(str({minLength:1})), parent_id:opt(nullable(str({minLength:1}))),
+    }),
+  };
+  const requiredForCells = schema => scope ? schema : opt(schema);
   return defineOnlineTool({
     workspace,
     name:scope ? "edit_online_doc" : "edit_online_table",
@@ -94,13 +101,22 @@ export function onlineTableTool(workspace, scope) {
       ? "Edit selected document cells only. Pass id, content_version as base_version, and operations. " + documentCellInstructions +
         " import_file takes CSV/Excel path, table and top-left cell. The entire destination must fit the selection. On formula errors correct and retry the whole batch with the same base_version."
       : toolDescriptions.edit_online_table,
-    parameters:obj({...target, operations:compactOperations(scope ? operations : workbookOperations)}),
-    validation:obj({...target, operations:arr(union(operations), {minItems:1,maxItems:100})}),
+    parameters:obj({...target, operations:requiredForCells(compactOperations(operations))}),
+    validation:obj({...target, operations:requiredForCells(arr(union(operations), {minItems:1,maxItems:100}))}),
     strict:true,
     normalize:normalizeTableRequest,
     refineErrors:(args, errors) => operationErrors(operations, args, errors),
     addressHint:"Pass id, base_version and operations. Merge by range. Use edit_online_doc with table for document tables or edit_online_table with sheet for workbooks.",
-    execute: args => editTable(workspace, scope, args),
+    execute(args) {
+      if (!scope) {
+        if (workspace.target(args.id).type !== "表格")
+          throw Error("edit_online_table 仅适用于独立工作簿。文档内表格请用 edit_online_doc。");
+        if (!args.operations) return workspace.edit(args);
+        if (!args.base_version || args.title !== undefined || args.parent_id !== undefined)
+          throw Error("编辑工作簿请传 id、base_version 和 operations。移动或重命名请单独提交。");
+      }
+      return editTable(workspace, scope, args);
+    },
   });
 }
 

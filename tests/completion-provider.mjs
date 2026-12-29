@@ -21,7 +21,7 @@ export async function mockCompletionProvider(t, page, docs) {
         return res.writeHead(500).end("Unexpected model request");
       const output = typeof pending === "function" ? pending(input) : pending;
       const file = Array.isArray(output);
-      const tool = { name:file ? "edit_online_file" : "edit_online_table",
+      const tool = { name:input.cellContext?.sheet ? "edit_online_table" : "edit_online_doc",
         arguments:JSON.stringify({ id:input.id, ...(file ? { list:output } : output) }) };
       const message = { role:"assistant", content:null, tool_calls:[{ id:"edit", type:"function", function:tool }] };
       res.writeHead(200, { "Content-Type":"application/json" }).end(JSON.stringify({

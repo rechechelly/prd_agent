@@ -53,10 +53,11 @@ test("instructions and bundled skills route edits by destination, including cont
   const prd = skills.load("prd-writing");
   const analysis = skills.load("workbook-analysis");
   for (const kind of ["doc","html","canvas","table"]) {
-    for (const verb of ["write","edit"]) assert.ok(instructions.includes(verb + "_online_" + kind));
+    for (const verb of ["read","grep","write","edit"]) assert.ok(instructions.includes(verb + "_online_" + kind));
   }
-  assert.match(instructions, /Move or rename any file with edit_online_file/);
-  assert.match(instructions, /write_online_file with type:'folder'/);
+  assert.match(instructions, /edit_online_folder/);
+  assert.match(instructions, /write_online_folder/);
+  assert.doesNotMatch(instructions, /(?:read|write|edit)_online_file\b/);
   for (const text of [instructions, prd]) {
     assert.match(text, /insert_image.*image_id.*insert_video.*video_id.*path/);
     assert.match(text, /anchor:.*B1.*T1.*side:.*before.*after/);
@@ -83,17 +84,18 @@ test("instructions and bundled skills route edits by destination, including cont
 test("imported skills with former tool names get current file-type guidance", async () => {
   const dir = await mkdtemp(path.join(directory, "legacy-"));
   const name = "legacy";
-  const original = "Use write_file, edit_file or draw_online_canvas. For HTML use write_online_file and edit_online_file.";
+  const original = "Use write_file, edit_file or draw_online_canvas. For HTML use read_online_file, write_online_file and edit_online_file.";
   await writeFile(path.join(dir, "SKILL.md"), original);
   const skill = {dir, name, file:"skills/legacy/SKILL.md", description:"Legacy tools"};
   const instructions = skillRuntime({skills:new Map([[name,skill]])}).load(name);
   assert.match(instructions, /draw_online_canvas → edit_online_canvas/);
   assert.match(instructions, /write_file → write_online_doc.*write_online_table.*write_online_html/);
   assert.match(instructions, /edit_file → edit_online_doc.*edit_online_table.*edit_online_html/);
-  assert.match(instructions, /write_online_file → write_online_html for HTML/);
-  assert.match(instructions, /edit_online_file → edit_online_html for HTML/);
+  assert.match(instructions, /read_online_file → .*grep tool with patterns/);
+  assert.match(instructions, /write_online_file → write_online_folder.*matching write tool/);
+  assert.match(instructions, /edit_online_file → the matching edit tool/);
   assert.match(instructions, /Omit type/);
-  assert.match(instructions, /write_online_file with type:'folder' for folders and edit_online_file for moves and renames/);
+  assert.match(instructions, /Move or rename via the matching edit tool with id and title or parent_id/);
   assert.ok(instructions.includes(original));
 });
 
@@ -134,7 +136,7 @@ test("Agent prompts pass through task-relative paths and versions only for prepa
   for (const type of ["文档", "表格", "交互 HTML", "原型画布"]) {
     const doc = { id:"current", title:"Trial", type, scene:[], html:"<p>Sample</p>" };
     const docs = [doc, page];
-    const ref = { type:page.type, read_online_file:{id:page.id} };
+    const ref = { type:page.type, read_online_html:{id:page.id} };
     const snapshots = onlineSnapshots(online, onlineWorkspace(docs, doc.id));
     const currentFile = await snapshots.prepare(doc.id, [ref]);
     function prompt(snapshot) {
@@ -189,10 +191,12 @@ test("a truncated HTML prompt supports one batched search and one verified onlin
     assert.equal(result.isError, false, result.output[0].text);
     return JSON.parse(result.output[0].text);
   }
-  const found = await call("read_online_file", {id:page.id, list:[{search:"主机名称"}, {search:"购买资源包"}]});
+  const {results:found, content_version} = await call("grep_online_html", {id:page.id, patterns:["主机名称", "购买资源包"]});
+  assert.equal(content_version, page.content_version);
+  assert.deepEqual(found.map(result => result.count), [1, 1]);
   const labels = ["主机ID", "余额充值"];
-  const edits = found.map(({matches}, i) => ({old_text:matches[0].text, new_text:labels[i]}));
-  const receipt = await call("edit_online_html", {id:page.id, base_version:page.content_version, list:edits});
+  const edits = found.map(({matches}, i) => ({old_text:matches[0].content, new_text:labels[i]}));
+  const receipt = await call("edit_online_html", {id:page.id, base_version:content_version, list:edits});
   const updated = prefix + "<h1>主机ID</h1><button>余额充值</button></main>";
   assert.equal(receipt.count, 2);
   for (const [index, label] of labels.entries()) {

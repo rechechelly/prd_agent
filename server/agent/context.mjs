@@ -1,3 +1,4 @@
+import { onlineReader } from "../workspace/tool-types.mjs";
 import { fileKey, maxAttachmentBytes, resolveFile } from "../../shared/assistant-context.mjs";
 import { attachment, attachmentBytes, imageAttachment, referenceImage } from "../attachments/attachments.mjs";
 import { attachmentForModel } from "../attachments/model-images.mjs";
@@ -25,7 +26,7 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
         ...(scope.imageIds?.length && {image_ids: scope.imageIds}),
         ...(scope.wholeBlocks && { whole_blocks:true }),
         text: ref.text.slice(0, 2000), fragment, truncated,
-        ...(truncated && { read_online_file: { id: scope.fileId, selection: true, offset: fragment.length } }) });
+        ...(truncated && { [onlineReader(docs.find(doc => doc.id === scope.fileId)?.type)]: { id: scope.fileId, selection: true, offset: fragment.length } }) });
       continue;
     }
     if (ref.kind === "image") {
@@ -85,7 +86,8 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       const imageIds = new Set();
       content = images.projectHtml(source.content || "", id => imageIds.add(id));
       const reader = { id: ref.id, ...(ref.version !== undefined && { version: ref.version, file: ref.file }) };
-      const reference = { title, type: source.type, read_online_file: reader };
+      const tool = onlineReader(source.type);
+      const reference = { title, type: source.type, [tool]: tool === "list_online_files" ? {parent_id:ref.id} : reader };
       if (imageIds.size) reference.image_ids = [...imageIds];
       if (!ref.historyOnly && content.length <= remaining) {
         reference.content = content;

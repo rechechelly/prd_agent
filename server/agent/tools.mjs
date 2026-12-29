@@ -95,10 +95,11 @@ export function createAgentTools({
     taskBash(network.vars),
     drawCanvasTool(workspace),
     compactTool,
-  ];
+  ].filter(Boolean);
   if (!scope) return [...availableTools, onlineTableTool(workspace), subagentTool];
   const scopedTools = availableTools.filter(tool =>
-    ["read", "read_online_file", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name) ||
+    ["read", "read_online_image", "list_online_files", "skill_load", "compact_context"].includes(tool.name) ||
+    /^(read|grep)_online_(doc|html|table|canvas)$/.test(tool.name) ||
     (scopedImport && scope.cells && ["bash", "write", "edit"].includes(tool.name))
   );
   if (scope.cells) scopedTools.push(onlineTableTool(workspace, scope));

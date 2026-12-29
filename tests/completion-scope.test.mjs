@@ -15,11 +15,13 @@ test("文档表格补全用公式填充和日期格式化，拒绝已移除的�
     cellContext: { table, cursor: "A2", cells, writable: writableCellWindow("A2") },
   };
   const tools = documentCompletionTools(input);
+  assert.deepEqual(tools.map(t => t.function.name), ["edit_online_doc"]);
   assert.doesNotMatch(JSON.stringify(tools), /calculate_column|query_to_sheet|"calc"|assertions|return_ranges/);
-  const preview = operations => documentToolChanges([{ type: "function", function: {
-    name: "edit_online_table", arguments: JSON.stringify({ id: input.doc, operations }),
+  const preview = (operations, name = "edit_online_doc") => documentToolChanges([{ type: "function", function: {
+    name, arguments: JSON.stringify({ id: input.doc, operations }),
   } }], input);
   const fill = { op: "fill_range", table, range: "C2:C3", formula: "=B2*2" };
+  assert.throws(() => preview([fill], "edit_online_table"), /无效的补全工具/);
   assert.throws(() => preview([fill, { op: "calculate_column", table, column: "C",
     calc: { op: "product", refs: ["B", 2] } }]), /补全参数/);
   assert.throws(() => preview([{ op: "set_cells", table, cells: [

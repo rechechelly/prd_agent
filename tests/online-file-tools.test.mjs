@@ -25,8 +25,8 @@ after(async () => {
 
 function tools(nodes, scope) {
   const workspace = onlineWorkspace(nodes, nodes[0].id);
-  const [write, read, edit] = onlineFileTools(workspace, scope);
-  return { workspace, write, read, edit };
+  const byName = Object.fromEntries(onlineFileTools(workspace, scope).map(tool => [tool.name, tool]));
+  return { workspace, ...byName };
 }
 
 async function call(tool, args) {
@@ -38,10 +38,10 @@ async function call(tool, args) {
 }
 
 const title = "算力服务器管理-原型.html";
-const html = { type: "html", parent_id: null, title, content: "<main>v1</main>" };
+const html = { parent_id: null, title, content: "<main>v1</main>" };
 
 test("inline script syntax warnings preserve the HTML draft and support a targeted repair", async () => {
-  const { write, edit, workspace } = tools([{ id: "doc", type: "文档", title: "PRD" }]);
+  const { write_online_html:write, edit_online_html:edit, workspace } = tools([{ id: "doc", type: "文档", title: "PRD" }]);
   const content = [
     "<main>租期</main>", "<script", ' type="text/javascript">', "const host = 1;",
     "const status = '租用中;", "</script>",
@@ -65,7 +65,7 @@ test("inline script syntax warnings preserve the HTML draft and support a target
 });
 
 test("HTML diagnostics ignore inert scripts and never execute valid code", async () => {
-  const { write } = tools([{ id: "doc", type: "文档", title: "PRD" }]);
+  const { write_online_html:write, write_online_doc:writeDoc } = tools([{ id: "doc", type: "文档", title: "PRD" }]);
   const content = [
     "<!-- <script>const bad = ;</script> -->",
     "<template><script>const bad = ;</script></template>",
@@ -78,13 +78,13 @@ test("HTML diagnostics ignore inert scripts and never execute valid code", async
   assert.deepEqual(page.validation, { javascript: "partial", scripts_checked: 1, reason: "external_or_module" });
   assert.equal(page.syntax_warning, undefined);
   assert.equal(globalThis.paperSailScriptRan, undefined);
-  const rich = await call(write, { ...html, type:"document", content:"<script>const bad=;</script>" });
+  const rich = await call(writeDoc, { ...html, content:"<script>const bad=;</script>" });
   assert.equal(rich.validation, undefined);
   assert.equal(rich.syntax_warning, undefined);
 });
 
 test("HTML receipts distinguish full checks, skipped scripts, and bounded checks", async () => {
-  const { write } = tools([{ id: "doc", type: "文档", title: "PRD" }]);
+  const { write_online_html:write } = tools([{ id: "doc", type: "文档", title: "PRD" }]);
   const script = "<script>void 0;</script>";
   const cases = [
     ["<p>Static</p>", "skipped", 0, "no_inline_script"],
@@ -104,7 +104,7 @@ test("HTML receipts distinguish full checks, skipped scripts, and bounded checks
 });
 
 test("an HTML receipt reports one compact warning even with long minified scripts", async () => {
-  const { write } = tools([{ id:"doc", type:"文档", title:"PRD" }]);
+  const { write_online_html:write } = tools([{ id:"doc", type:"文档", title:"PRD" }]);
   const code = "0;".repeat(30000) + "const price = ;";
   const content = "<script>" + code + "</script>\n<script>const units = ;</script>";
   const page = await call(write, { ...html, content });
@@ -114,13 +114,12 @@ test("an HTML receipt reports one compact warning even with long minified script
 });
 
 test("names are scoped to immediate parent and canonical type, including pending files", async () => {
-  const { workspace, write, read, edit } = tools([
+  const { workspace, write_online_html:write, read_online_html:read, edit_online_html:edit, write_online_doc:writeDoc } = tools([
     { id: "original", type: "HTML", title, html: "previous" },
     { id: "folder", type: "文件夹", title },
   ]);
-  const [{ id }, child] = await call(write, { list: [
-    { ...html, type: "document" }, { ...html, parent_id: "folder" },
-  ] });
+  const { id } = await call(writeDoc, html);
+  const child = await call(write, { ...html, parent_id: "folder" });
   assert.notEqual(id, child.id);
   assert.equal((await call(write, { ...html, parent_id: "folder" })).id, child.id);
   assert.equal(workspace.entries.length, 2);
@@ -139,26 +138,56 @@ test("names are scoped to immediate parent and canonical type, including pending
 });
 
 test("move and rename allow other types but reject duplicate document aliases and roll back failed batches", async () => {
-  const { workspace, edit, write } = tools([
+  const { workspace, edit_online_html:edit, edit_online_doc:editDoc, write_online_html:write } = tools([
     { id: "doc", title, type: "需求文档" },
     { id: "parent", title: "父级", type: "文件夹" },
     { id: "page", title: "草稿", type: "交互 HTML", parent: "parent" },
     { id: "memo", title, type: "备忘录", parent: "parent" },
   ]);
   assert.equal((await edit.execute({ id: "page", title, parent_id: null })).isError, false);
-  assert.equal((await edit.execute({ id: "memo", parent_id: null })).isError, true);
+  const duplicate = await editDoc.execute({ id: "memo", parent_id: null });
+  assert.ok(duplicate.isError);
+  assert.match(duplicate.output[0].text, /同名/);
   assert.equal(workspace.target("memo").parent, "parent");
-  const batch = await write.execute({ list: [{ title, type: "canvas", parent_id: null }, html] });
+  const batch = await write.execute({ list: [{ ...html, title: "新页面" }, html] });
   assert.ok(batch.isError);
   assert.match(batch.output[0].text, /第 2 项.*同名/);
   assert.equal(workspace.entries.length, 0);
 });
 
+test("typed metadata edits move and rename files and folders without allowing changes to other types", async () => {
+  const workspace = onlineWorkspace([{id:"root",title:"Root",type:"文档"}], "root");
+  const tools = agentTools(workspace);
+  const folder = await call(tools.write_online_folder, {parent_id:null, title:"Drafts"});
+  assert.equal(folder.type, "folder");
+  const rename = await tools.edit_online_folder.execute({id:folder.id,title:"Review",parent_id:"root"});
+  assert.equal(rename.isError, false, rename.output[0].text);
+  assert.equal(workspace.target(folder.id).title, "Review");
+  assert.equal(workspace.target(folder.id).parent, "root");
+  const files = {doc:{content:"<p>Text</p>"}, html:{content:"<main>Page</main>"}, table:{}, canvas:{elements:[]}};
+  for (const [kind, args] of Object.entries(files)) {
+    const {id} = await call(tools["write_online_" + kind], {parent_id:null, title:kind, ...args});
+    const edit = tools["edit_online_" + kind];
+    assert.ok((await edit.execute({id:folder.id,title:"Invalid"})).isError);
+    assert.ok((await tools.edit_online_folder.execute({id,title:"Invalid"})).isError);
+    const moved = await edit.execute({id, title:kind + " draft", parent_id:folder.id});
+    assert.equal(moved.isError, false, moved.output[0].text);
+    assert.equal(workspace.target(id).title, kind + " draft");
+    assert.equal(workspace.target(id).parent, folder.id);
+  }
+  assert.equal(workspace.target(folder.id).title, "Review");
+  const listing = await call(tools.list_online_files, {parent_id:folder.id});
+  assert.deepEqual(listing.files.map(file => file.title).sort(), Object.keys(files).map(k => k + " draft").sort());
+  assert.ok((await tools.edit_online_folder.execute({id:folder.id,parent_id:listing.files[0].id})).isError);
+  assert.equal(workspace.target(folder.id).parent, "root");
+});
+
 test("unpaged HTML and document reads return complete JSON, preserving explicit pages, search and batches", async () => {
   const source = "<html>" + "字".repeat(65442 - 13) + "</html>";
   const doc = "<p>" + "中文段落".repeat(25000) + "</p>";
-  const { read, workspace } = tools([
+  const { read_online_html:read, read_online_doc:readDoc, grep_online_html:grep, workspace } = tools([
     { id: "page", title, type: "交互 HTML", html: source },
+    { id: "page2", title: "Copy", type: "交互 HTML", html: source },
     { id: "doc", title, type: "文档", html: doc },
   ]);
   const whole = await call(read, { id: "page" });
@@ -166,23 +195,26 @@ test("unpaged HTML and document reads return complete JSON, preserving explicit 
   assert.equal(whole.content, source);
   assert.equal(whole.content_version, contentVersion(source));
   assert.equal(whole.next_offset, null);
-  const batch = await call(read, { list: [{ id: "page" }, { id: "doc" }] });
-  assert.deepEqual(batch.map(r => r.content), [source, doc]);
-  assert.equal((await call(read, { id: "doc" })).content, doc);
-  const status = await workspace.saveDocumentHtml("doc", batch[1].content_version, "<p>new</p>");
+  const batch = await call(read, { list: [{ id: "page" }, { id: "page2" }] });
+  assert.deepEqual(batch.map(r => r.content), [source, source]);
+  assert.ok((await read.execute({ list: [{ id: "page" }, { id: "doc" }] })).isError);
+  const document = await call(readDoc, { id: "doc" });
+  assert.equal(document.content, doc);
+  const status = await workspace.saveDocumentHtml("doc", document.content_version, "<p>new</p>");
   assert.equal(typeof status, "string");
   const page = await call(read, { id: "page", offset: 31200, limit: 3000 });
   assert.equal(page.content, source.slice(31200, 34200));
   assert.equal(page.next_offset, 34200);
   assert.equal((await call(read, { id: "page", limit: 6 })).content, "<html>");
   assert.equal((await call(read, { id: "page", offset: 65435 })).content, "</html>");
-  assert.equal((await call(read, { id: "page", search: "</html>" })).matches[0].offset, 65435);
+  assert.ok((await read.execute({ id: "page", search: "</html>" })).isError);
+  assert.equal((await call(grep, { id: "page", patterns: ["</html>"] })).results[0].matches[0].offset, 65435);
 });
 
 test("source reads honor only caller pagination, including large multi-byte batches and selections", async () => {
   const source = "长文本".repeat(300000) + "end";
   const fragment = source.slice(500000);
-  const { read } = tools([{ id: "large", type: "文档", html: source }], {
+  const { read_online_doc:read } = tools([{ id: "large", type: "文档", html: source }], {
     fileId: "large", read: () => fragment,
   });
   const whole = await call(read, { id: "large" });
@@ -203,16 +235,32 @@ test("source reads honor only caller pagination, including large multi-byte batc
 test("explicit workbook and embedded table ranges keep long cell text", async () => {
   const value = "表格".repeat(12000);
   const sheet = { id: "s", name: "Sheet1", cells: { A1: { value }, B1: { value } } };
-  const { read } = tools([
+  const { read_online_doc:readDoc, read_online_table:readTable } = tools([
     { id: "doc", type: "文档", html: "<table><tr><td>" + value + "</td></tr></table>" },
     { id: "book", type: "表格", workbook: { sheets: [sheet] } },
   ]);
-  const [doc, book] = await call(read, { list: [
-    { id: "doc", table: "T1", range: "A1" },
-    { id: "book", sheet: "s", range: "A1:B1" },
-  ] });
+  const doc = await call(readDoc, { id: "doc", table: "T1", range: "A1" });
+  const book = await call(readTable, { id: "book", sheet: "s", range: "A1:B1" });
   assert.equal(doc.cells[0].content, value);
   assert.deepEqual(book.cells.map(c => c.content), [value, value]);
+});
+
+test("table tools cannot read or update document tables, and document tools reject workbooks", async () => {
+  const doc = { id:"doc", type:"文档", html:"<table><tr><td>100</td></tr></table>" };
+  const book = { id:"book", type:"表格", workbook:{sheets:[{id:"s",name:"Sheet1",cells:{A1:{value:50}}}]} };
+  const workspace = onlineWorkspace([doc, book], doc.id);
+  const t = agentTools(workspace);
+  for (const [wrong, id] of [["table",doc.id], ["doc",book.id]]) {
+    const base_version = workspace.read({id}).content_version;
+    const destination = wrong === "doc" ? {table:"T1"} : {sheet:"s"};
+    const operations = [{op:"set_cells", ...destination, cells:[{cell:"A1",value:0}]}];
+    for (const [verb, args] of [["read",{}],["grep",{patterns:["0"]}],["edit",{base_version,operations}]]) {
+      const result = await t[verb + "_online_" + wrong].execute({id,...args});
+      assert.equal(result.isError, true, result.output[0].text);
+    }
+    assert.equal(workspace.read({id}).content_version, base_version);
+  }
+  assert.deepEqual(workspace.changes, []);
 });
 
 function agentTools(workspace, scope) {
@@ -226,10 +274,13 @@ function agentTools(workspace, scope) {
 test("typed file tools retain compact declarations, native spreadsheet formulas and editable canvas elements", async () => {
   const workspace = onlineWorkspace([{id:"doc",type:"文档",title:"Notes"}],"doc");
   const tools = agentTools(workspace);
-  for (const kind of ["canvas", "doc", "table", "html", "file"])
-    for (const verb of ["write","edit"]) assert.ok(tools[verb + "_online_" + kind]);
+  for (const kind of ["canvas", "doc", "table", "html"])
+    for (const verb of ["read", "grep", "write", "edit"]) assert.ok(tools[verb + "_online_" + kind]);
+  for (const verb of ["read", "grep", "write", "edit"]) assert.equal(tools[verb + "_online_file"], undefined);
   assert.equal(tools.draw_online_canvas, undefined);
-  assert.equal(tools.write_online_file.parameters.properties.operations, undefined);
+  assert.equal(tools.write_online_folder.parameters.properties.operations, undefined);
+  assert.ok(tools.edit_online_folder);
+  assert.ok(tools.list_online_files);
   const operations = tools.edit_online_table.parameters.properties.operations;
   assert.ok(operations.items.properties.op.enum.includes("add_sheet"));
   assert.ok(!operations.items.properties.op.enum.includes("create_table"));

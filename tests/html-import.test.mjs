@@ -27,7 +27,7 @@ async function fixture(identity, current) {
   const { env, online, readImportFile } = await taskEnvironment(stage, {}, { mountForShell() {} }, false, identity);
   const workspace = onlineWorkspace([page, doc], page.id, current, { images: onlineImages(), readImportFile });
   workspace.snapshots = onlineSnapshots(online, workspace);
-  const { write_online_html: write, read_online_file: read, edit_online_html: edit } =
+  const { write_online_html: write, read_online_html: read, edit_online_html: edit } =
     Object.fromEntries(onlineFileTools(workspace).map(tool => [tool.name, tool]));
   const local = name => path.resolve(env.cwd, name);
   const snapshot = receipt => fs.readFile(local(receipt.path), "utf8");

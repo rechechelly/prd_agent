@@ -19,7 +19,7 @@ const htmlRule = {
 // Document code blocks can also use HTML. Only the standalone editor has a source node.
 export function codeCompletionToolName({codeLanguage, blockPath}) {
   return /^html$/i.test(codeLanguage) && (blockPath === "source" || blockPath === undefined)
-    ? "edit_online_html" : "edit_online_file";
+    ? "edit_online_html" : "edit_online_doc";
 }
 
 export function codeCompletionPrompt(input) {

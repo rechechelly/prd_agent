@@ -53,8 +53,7 @@ function visitTableCells(table, visit) {
 
 const formulaReaders = new WeakMap();
 
-export function documentCellValue(table, cell, row, column) {
-  if (!cell.attrs.formula) return documentCellInput(cellText(cell), cell.attrs.cellType).value;
+export function documentFormulaReader(table) {
   let describe = formulaReaders.get(table);
   if (!describe) {
     const cells = {};
@@ -64,7 +63,12 @@ export function documentCellValue(table, cell, row, column) {
     describe = documentTableValues(cells);
     formulaReaders.set(table, describe);
   }
-  return describe(cellAddress(row + 1, column + 1)).value;
+  return describe;
+}
+
+export function documentCellValue(table, cell, row, column) {
+  if (!cell.attrs.formula) return documentCellInput(cellText(cell), cell.attrs.cellType).value;
+  return documentFormulaReader(table)(cellAddress(row + 1, column + 1)).value;
 }
 
 function updateTable(tr, table, start, previousCell) {

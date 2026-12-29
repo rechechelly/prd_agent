@@ -72,9 +72,14 @@ test("a fast Bash cancels the Pi sleep and does not request a progress assessmen
   assert.equal(result.toolCalls[0].status, "done");
   assert.equal(turns.length, 2);
   const names = turns[0].tools.map(t => t.function.name);
-  for (const name of ["write_online_canvas", "edit_online_canvas", "write_online_doc", "edit_online_doc",
-    "write_online_table", "edit_online_table", "read_online_file", "write_online_html", "edit_online_html", "subagent"])
-    assert.ok(names.includes(name), name);
+  for (const kind of ["canvas", "doc", "table", "html"]) {
+    for (const verb of ["read", "grep", "write", "edit"]) {
+      const name = verb + "_online_" + kind;
+      assert.ok(names.includes(name), name);
+    }
+  }
+  for (const name of ["list_online_files", "subagent"]) assert.ok(names.includes(name), name);
+  for (const name of ["read_online_file", "write_online_file", "edit_online_file"]) assert.ok(!names.includes(name), name);
   for (const name of ["write_online_html", "edit_online_html"]) {
     const {properties} = turns[0].tools.find(t => t.function.name === name).function.parameters;
     assert.equal(properties.type, undefined);

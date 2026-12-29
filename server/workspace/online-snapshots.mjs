@@ -1,3 +1,4 @@
+import { onlineReader } from "./tool-types.mjs";
 import { boardType } from "../../shared/workspace-files.mjs";
 import { createWorkbook } from "../../shared/workbook.mjs";
 import { contentVersion } from "./online-files.mjs";
@@ -59,7 +60,7 @@ export function onlineSnapshots(online, workspace, scope, selections) {
       mounted.delete(name);
       await online.remove(name).catch(() => {});
       return { content_version: revision ?? digest,
-        path_warning: "Snapshot unavailable. Ignore previous paths. Use read_online_file for this version. Do not repeat the edit." };
+        path_warning: "Snapshot unavailable. Ignore previous paths. Use " + onlineReader(node.type) + " for this version. Do not repeat the edit." };
     }
     const info = { path, content_version: revision ?? digest, ...(selection && { path_scope: "selection" }) };
     mounted.set(name, { ref, info, digest, source, selection: fragment, drawing: node.drawing });
@@ -70,7 +71,7 @@ export function onlineSnapshots(online, workspace, scope, selections) {
     const current = await expose({ id });
     for (const ref of references) {
       const input = ref.kind === "sheet_range" || (scope && ref.id === scope.fileId)
-        ? { id: ref.id } : ref.read_online_file;
+        ? { id: ref.id } : ref.read_online_doc ?? ref.read_online_html ?? ref.read_online_table ?? ref.read_online_canvas;
       if (input) Object.assign(ref, await expose(input));
     }
     for (const input of previous) {

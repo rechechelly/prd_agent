@@ -42,9 +42,9 @@ test("CSV and TSV references expose the original bytes and a bounded text previe
   assert.deepEqual(Buffer.from(files[list[1].originalFile]()), tsv);
   const source = { id: "source", type: "文档", title: "Source" };
   const workspace = onlineWorkspace([source], source.id, undefined, { readImportFile: name => Buffer.from(files[name]()) });
-  const [write] = onlineFileTools(workspace);
+  const write = onlineFileTools(workspace).find(tool => tool.name === "write_online_table");
   const result = await write.execute({
-    title:"Report", type:"spreadsheet", parent_id:null,
+    title:"Report", parent_id:null,
     operations:[
       { op:"import_file", path:list[0].originalFile, source_range:"A40002:B40002", sheet:"Sheet1" },
       { op:"import_file", path:list[1].originalFile, source_range:"A2:B2", sheet:"Sheet1", cell:"A2" },
@@ -75,10 +75,12 @@ test("reject binary input masquerading as CSV and unsupported attachment extensi
 });
 
 test("import errors identify path for both destinations and scoped imports cannot create tables", () => {
-  const tool = onlineTableTool({});
+  const workbook = onlineTableTool({});
+  const doc = onlineFileTools({}).find(tool => tool.name === "edit_online_doc");
   const selected = onlineTableTool({}, {fileId:"doc",table:"T1"});
   const args = target => ({id:"doc", base_version:"v", operations:[{op:"import_file", ...target}]});
   for (const target of [{sheet:"Sales"},{table:"T1"},{table:"new"}]) {
+    const tool = target.sheet ? workbook : doc;
     assert.throws(() => tool.prepareArguments(args(target)), /operations\.0\.path/);
   }
   assert.throws(() => selected.prepareArguments(args({table:"new",path:"notes.csv"})), /operations\.0\.table/);

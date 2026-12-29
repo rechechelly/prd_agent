@@ -3,8 +3,8 @@ import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { addRow, removeRow, TableMap } from "@tiptap/pm/tables";
 import { Decoration } from "@tiptap/pm/view";
-import { cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
-import { documentFormulaPlugin, rebaseTableFormulas } from "./document-cell-formulas";
+import { cellAddress, cellIndices, tableCellLimit } from "../../shared/table-cells.mjs";
+import { documentFormulaPlugin, documentFormulaReader, rebaseTableFormulas } from "./document-cell-formulas";
 import { editOnlineFileBody } from "../../shared/online-file-edit.mjs";
 import { documentCellInput } from "../../shared/document-cell-formulas.mjs";
 
@@ -15,7 +15,7 @@ export function previewCellEdits(fileId, base, proposals, targets, edits, decora
     if (typeof content === "string") tr.insertText(content,from,to);
     else tr.replaceRange(from,to,content);
   });
-  const pending = [];
+  const pending = [], formulas = [];
   for (const {target,formula,value} of proposals) {
     const field = targets.get(target);
     if (!field) continue;
@@ -24,6 +24,7 @@ export function previewCellEdits(fileId, base, proposals, targets, edits, decora
     if (formula ? prior.formula === formula : !prior.formula && prior.value === value) continue;
     const at = tr.mapping.map(pos);
     if (formula) {
+      formulas.push(cellIndices(target));
       tr.setNodeAttribute(at,"cellType",null).setNodeAttribute(at,"formula",formula);
     } else {
       const text = value == null ? "" : String(value);
@@ -50,6 +51,20 @@ export function previewCellEdits(fileId, base, proposals, targets, edits, decora
     }, {side:1, ignoreSelection:true}));
     edits.push({range:{fileId,base,from:pos,to:pos+cell.nodeSize}, content:new Slice(Fragment.from(next),0,0)});
   }
+  return formulas;
+}
+
+// A formula can legitimately return the text "#DIV/0!". Use the evaluator's error field.
+export function previewFormulaWarning(doc, span, formulas) {
+  if (!formulas.length) return "";
+  const describe = documentFormulaReader(doc.nodeAt(span.start));
+  for (const {row,column} of formulas) {
+    if (row < 0) continue;
+    const address = cellAddress(row+1,column+1);
+    const {error} = describe(address);
+    if (error) return `⚠ ${span.id}!${address} ${error} · `;
+  }
+  return "";
 }
 
 function cellPosition(map, address) {
@@ -63,7 +78,7 @@ function paragraph(schema, text) {
 }
 
 // Run the editor's table commands on an isolated copy. Every changed position must be writable.
-function changeTable(state, op, floor) {
+function changeTable(state, op, floor, formulas) {
   const apply = tr => {
     for (const step of tr.steps) step.getMap().forEach(start => {
       if (start < floor) throw Error(ui("该行操作会修改光标前的内容"));
@@ -81,6 +96,12 @@ function changeTable(state, op, floor) {
   if ((!insert && op.op !== "delete_rows") || !Number.isSafeInteger(count) || count < 1 ||
       (insert ? (map.height + count) * map.width > tableCellLimit : at + count > map.height || count === map.height))
     throw Error(ui("新增或删除的行超出范围"));
+  // Keep proposed formula addresses aligned with the final preview. Skip removed rows.
+  for (const cell of formulas) {
+    if (cell.row < at) continue;
+    if (insert) cell.row += count;
+    else cell.row = cell.row < at + count ? -1 : cell.row - count;
+  }
   for (let i = 0; i < count; i++) {
     const tr = state.tr;
     const row = at + (insert ? i : 0);
@@ -107,7 +128,7 @@ function changeTable(state, op, floor) {
   return state;
 }
 
-export function previewTables({fileId,base,cursor,spans,operations,edits,decorations}) {
+export function previewTables({fileId,base,cursor,spans,operations,edits,decorations,formulas = []}) {
   const {schema} = base.type, serializer = DOMSerializer.fromSchema(schema);
   const span = spans?.find(s => s.complete && operations.every(op => op.table === s.id));
   if (!span) throw Error(ui("表格超出本次可编辑范围"));
@@ -125,7 +146,7 @@ export function previewTables({fileId,base,cursor,spans,operations,edits,decorat
   for (const edit of inside) edits.splice(edits.indexOf(edit),1);
   for (let i = decorations.length - 1; i >= 0; i--)
     if (decorations[i].from > span.start && decorations[i].to < span.after) decorations.splice(i,1);
-  for (const op of operations) state = changeTable(state,op,cursor - span.start);
+  for (const op of operations) state = changeTable(state,op,cursor - span.start,formulas);
   const node = state.doc.firstChild;
   decorations.push(Decoration.node(span.start,span.after,{"data-inline-delta":"remove"}));
   decorations.push(Decoration.widget(span.after,() => {

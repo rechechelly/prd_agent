@@ -26,7 +26,7 @@ const doc = {id:"doc", title:"报告", type:"文档", html:"<p>开头</p><table>
 const sheet = "Sheet1";
 const table = "T1";
 const fromCsv = {op:"import_file", path:"data.csv"};
-const create = {parent_id:null, title:"报表", type:"spreadsheet"};
+const create = {parent_id:null, title:"报表"};
 function fixture(files = {}) {
   const workbook = createWorkbook();
   workbook.sheets[0].cells = { A1:{value:"old"}, B2:{value:3,style:{bold:true}}, C2:{value:5} };
@@ -37,13 +37,14 @@ function fixture(files = {}) {
       return sources[name];
     },
   });
-  const [write] = onlineFileTools(workspace);
+  const tools = Object.fromEntries(onlineFileTools(workspace).map(tool => [tool.name, tool]));
   return {
     sources, workspace,
-    edit: (id, operations, scope) => onlineTableTool(workspace, scope).execute({
+    edit: (id, operations, scope) => (id === "book" || scope ? onlineTableTool(workspace, scope) : tools.edit_online_doc).execute({
       id, base_version:workspace.read({id}).content_version, operations,
     }),
-    write: args => write.execute(args),
+    write: args => tools.write_online_table.execute(args),
+    writeDoc: args => tools.write_online_doc.execute(args),
   };
 }
 function ok(response) {
@@ -188,8 +189,8 @@ test("large CSV supports more than 2,000 cells in one operation, clears blanks, 
 });
 
 test("new tables can be read by their final table numbers after a mixed import", async () => {
-  const {workspace,edit,write} = fixture({"report.csv":Buffer.from("ID,金额\na,12\nb,18")});
-  const {id} = ok(await write({parent_id:null, type:"document", title:"空文档"}));
+  const {workspace,edit,writeDoc} = fixture({"report.csv":Buffer.from("ID,金额\na,12\nb,18")});
+  const {id} = ok(await writeDoc({parent_id:null, title:"空文档", content:""}));
   const append = {op:"import_file",table:"new",path:"report.csv",cell:"A1"};
   const result = ok(await edit(id,[append]));
   assert.equal(result.results[0].table,"T1");

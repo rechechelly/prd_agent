@@ -2,7 +2,8 @@ import { ui, english } from "../../i18n.js";
 import { cellIndices } from "../../../shared/table-cells.mjs";
 import { workbookCompletionContext, workbookCompletionEdits } from "../../../shared/table-completion-context.mjs";
 import { coveredCellAnchor } from "../../../shared/workbook-ranges.mjs";
-import { applyWorkbookOperations, cellText, workbookValues } from "../../../shared/workbook.mjs";
+import { applyWorkbookOperations, cellText } from "../../../shared/workbook.mjs";
+import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
 import { formatValue } from "./cell-format";
 
 // Keep the previous tool arguments compact even when a fill expands to thousands of cells.
@@ -92,18 +93,29 @@ export function sheetCompletion({ request, autoEnabled, status, snapshot, redraw
         tell(manual ? ui("暂无可采纳的补全") : "");
         return;
       }
-      const value = workbookValues(next);
+      const describe = workbookCellDetails(next);
+      let warning = "";
+      for (const address of changed) {
+        const formula = after.cells[address]?.formula;
+        if (!formula || formula === base.sheet.cells[address]?.formula) continue;
+        const {error} = describe(after.id,address);
+        if (error) {
+          warning = `⚠ ${after.name}!${address} ${error} · `;
+          break;
+        }
+      }
       // The virtual grid requests displays for visible cells, even when a fill spans many rows.
       candidate = { base, next, previous:previousSuggestion(reply), cells:{
         has:address => changed.has(address),
         get(address) {
           if (!changed.has(address)) return;
-          const cell = after.cells[address], result = value(after.id,address);
+          const cell = after.cells[address], {error,value} = describe(after.id,address);
+          const result = error ?? value ?? "";
           return {raw:cellText(cell), style:cell?.style, value:result, display:formatValue(result,cell?.style,!!next.date1904)};
         },
       }};
       redraw();
-      tell((english ? `${changed.size} edits · Tab ✓ · Esc ×` : `${changed.size} 处补全 · Tab 采纳 · Esc 取消`));
+      tell(warning + (english ? `${changed.size} edits · Tab ✓ · Esc ×` : `${changed.size} 处补全 · Tab 采纳 · Esc 取消`));
     } catch (e) {
       if (!token.signal.aborted && current(base)) tell(ui("补全失败"), e.message);
     } finally {

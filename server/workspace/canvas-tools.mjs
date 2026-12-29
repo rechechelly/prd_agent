@@ -1,7 +1,7 @@
 import { contentVersion } from "./online-files.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { onlineBatchTool } from "./batch-tool.mjs";
-import { arr, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, nullable, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { validateDrawing } from "../../shared/canvas-model.mjs";
 import { boardType } from "../../shared/workspace-files.mjs";
 export function effectiveCanvas({ scene = [], drawing }) {
@@ -51,23 +51,30 @@ export function drawCanvasTool(workspace) {
     addressHint: "Pass the canvas id and elements:[{id,type,text}]. Put labels on each node or arrow in text.",
     parameters: obj({
       id: str({ pattern: "\\S", description: "Target canvas file ID" }),
+      title: opt(str({minLength:1})),
+      parent_id: opt(nullable(str({minLength:1}))),
       base_version: opt(str({ minLength: 1 })),
       elements: opt(canvasElements),
       remove: opt(arr(str({ description: "Existing element IDs to remove" }))),
     }),
-    execute(draft, args) {
+    async execute(draft, args) {
       const doc = draft.target(args.id);
       if (!boardType(doc.type))
         throw Error(
           "目标不是画布。用 list_online_files 找到目标画布，或用 write_online_canvas 创建画布，再传入其 id。",
         );
+      if (args.title !== undefined || args.parent_id !== undefined) {
+        if (args.elements || args.remove)
+          throw Error("移动或重命名画布请单独提交。");
+        return draft.edit(args);
+      }
       const scene = doc.scene || [];
       const pending = new Map(doc.drawing?.elements.map((e) => [e.id, e]));
       const removed = new Set(doc.drawing?.remove);
       const elements = [...effectiveCanvas(doc).values()];
       const { base_version, ...edit } = args;
       if (base_version !== undefined && base_version !== contentVersion(JSON.stringify({ elements })))
-        throw Error("画布版本已变化，请用 read_online_file 重读后使用新的 content_version 作为 base_version。");
+        throw Error("画布版本已变化，请用 read_online_canvas 重读后使用新的 content_version 作为 base_version。");
       const batch = validateDrawing(edit, elements);
       for (const item of batch.elements) {
         removed.delete(item.id);

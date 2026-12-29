@@ -45,7 +45,7 @@ export function onlineImages() {
   const restoreHtml = html => html.replace(imageId, (id, at) => {
     if (!imageValue(html, at)) return id;
     const url = original(id);
-    if (!url) throw Error("图片 ID 尚未载入。请使用会话附件的 image_id，或用 read_online_file 读取来源文件后重试。");
+    if (!url) throw Error("图片 ID 尚未载入。请使用会话附件的 image_id，或用 read_online_doc 或 read_online_html 读取来源文件后重试。");
     return url;
   });
   function forModel(id, title, model) {

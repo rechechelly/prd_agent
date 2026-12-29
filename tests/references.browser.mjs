@@ -268,14 +268,15 @@ test("多文件引用与选区通过 Agent 队列到达模型", { timeout: 60000
     const { refs, sent } = await send(doc, "对照这些材料说明退款流程");
     const ids = [doc, html, book, board].map(file => file.id);
     assert.deepEqual(sent.map(r => r.id), ids);
-    assert.deepEqual(refs.map(r => r.read_online_file.id), ids);
+    const readers = ["read_online_doc", "read_online_html", "read_online_table", "read_online_canvas"];
+    assert.deepEqual(refs.map((r, i) => r[readers[i]].id), ids);
     assert.deepEqual(refs.map(r => r.type), ["document", "html", "spreadsheet", "canvas"]);
     assert.equal(refs[0].content, doc.html);
     assert.equal(refs[1].content, html.html);
     assert.match(refs[2].content, /订单.*退款/);
     assert.match(refs[3].content, /待审批/);
     assert.equal(new Set(refs.map(ref => ref.path)).size, ids.length);
-    for (const ref of refs) assert.ok(path.basename(ref.path).startsWith(ref.read_online_file.id + "."));
+    for (const [i, ref] of refs.entries()) assert.ok(path.basename(ref.path).startsWith(ids[i] + "."));
   });
   await t.test("正文划词工具可替换先前选区，只引用最后一次所选片段", async () => {
     for (const text of ["退款规则", "按渠道展示"]) {
@@ -353,7 +354,7 @@ test("多文件引用与选区通过 Agent 队列到达模型", { timeout: 60000
     await page.locator('[data-node="' + html.id + '"]').dragTo(page.locator("#question .ProseMirror"));
     await chips.filter({hasText: html.title}).waitFor();
     const {refs} = await send(board, "核对画布与需求和页面的差异");
-    assert.deepEqual(refs.map(r => r.read_online_file.id), [doc.id, html.id]);
+    assert.deepEqual([refs[0].read_online_doc.id, refs[1].read_online_html.id], [doc.id, html.id]);
     assert.deepEqual(refs.map(r => r.content), [doc.html, html.html]);
   });
   await t.test("文档图片选区对应正确的图像 ID 和模型图片参数", async () => {

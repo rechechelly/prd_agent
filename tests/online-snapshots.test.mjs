@@ -32,12 +32,12 @@ async function start(identity, scope) {
   const nodes = [page, doc, {id:"book", type:"表格", title:"工作簿", workbook:createWorkbook()}];
   const workspace = onlineWorkspace(nodes, page.id, null, {images:onlineImages(), readImportFile});
   workspace.snapshots = onlineSnapshots(online, workspace, scope);
-  const [write,read,edit,list] = onlineFileTools(workspace, scope);
+  const tools = Object.fromEntries(onlineFileTools(workspace, scope).map(tool => [tool.name, tool]));
   async function contents({path:file}) {
     assert.equal(path.dirname(file), "../online");
     return fs.readFile(path.resolve(env.cwd, file), "utf8");
   }
-  return {workspace, online, write, read, edit, list, cwd:env.cwd, table:onlineTableTool(workspace), contents};
+  return {workspace, online, tools, cwd:env.cwd, table:onlineTableTool(workspace), contents};
 }
 async function ok(tool, args) {
   const result = await tool.execute(args);
@@ -46,23 +46,24 @@ async function ok(tool, args) {
 }
 
 test("listing never mounts files, while references, historical reads and edits expose the correct revisions", async () => {
-  const {online,workspace,read,edit,list,contents} = await start("refs");
-  const files = await ok(list,{parent_id:null});
+  const {online,workspace,tools,contents} = await start("refs");
+  const files = await ok(tools.list_online_files,{parent_id:null});
   assert.equal(files.files.length,3);
   assert.ok(files.files.every(file => !file.path));
   assert.deepEqual(await online.list(),[]);
-  const refs = [{read_online_file:{id:"doc"}},{read_online_file:{id:"doc",version:3,file:"html"}}];
+  const refs = [{read_online_doc:{id:"doc"}},{read_online_html:{id:"doc",version:3,file:"html"}}];
   const current = await workspace.snapshots.prepare("page",refs);
   assert.equal(await contents(current),page.html);
   assert.equal(await contents(refs[0]),doc.html);
   assert.equal(await contents(refs[1]),"<p>old</p>");
-  const [body, source] = await ok(read,{list:[{id:"doc"},{id:"page"}]});
+  const body = await ok(tools.read_online_doc,{id:"doc"});
+  const source = await ok(tools.read_online_html,{id:"page"});
   assert.equal(body.path,refs[0].path);
   assert.equal(source.path,current.path);
   assert.ok(body.content.includes("xuye-image:"));
   assert.equal(contentVersion(body.content),refs[0].content_version);
   assert.equal(source.content_version,contentVersion(page.html));
-  const change = await ok(edit,{id:"page",base_version:current.content_version,old_text:"before",new_text:"after"});
+  const change = await ok(tools.edit_online_html,{id:"page",base_version:current.content_version,old_text:"before",new_text:"after"});
   assert.equal(change.path,current.path);
   assert.equal(change.content_version,contentVersion("<p>after</p>"));
   assert.equal(await contents(current),"<p>after</p>");
@@ -72,18 +73,21 @@ test("listing never mounts files, while references, historical reads and edits e
   assert.equal(latest.path,current.path);
   assert.equal(await later.contents(latest),page.html);
   assert.equal(await contents(current),"<p>after</p>");
-  const historical = await ok(later.read,refs[1].read_online_file);
+  const historical = await ok(later.tools.read_online_html,refs[1].read_online_html);
   assert.equal(historical.path,refs[1].path);
   assert.equal(await later.contents(historical),"<p>old</p>");
 });
 
 test("failed batches never reach the task view, successful creates and drawing edits refresh it", async () => {
-  const {online,workspace,write,contents} = await start("batch");
-  const canvas = {title:"流程",parent_id:null,type:"canvas"};
-  const failure = await write.execute({list:[canvas,{title:"bad",type:"document",parent_id:"missing"}]});
+  const {online,workspace,tools,contents} = await start("batch");
+  const canvas = {title:"流程",parent_id:null,elements:[]};
+  const failure = await tools.write_online_canvas.execute({list:[canvas,{title:"bad",elements:[],parent_id:"missing"}]});
   assert.ok(failure.isError);
+  assert.match(failure.output[0].text,/第 2 项/);
   assert.deepEqual(await online.list(),[]);
-  const [board,created] = await ok(write,{list:[canvas,{title:"文档",type:"document",content:"<p>OK</p>",parent_id:null}]});
+  const [board,second] = await ok(tools.write_online_canvas,{list:[canvas,{...canvas,title:"另一个流程"}]});
+  assert.deepEqual(JSON.parse(await contents(second)),{elements:[]});
+  const created = await ok(tools.write_online_doc,{title:"文档",content:"<p>OK</p>",parent_id:null});
   assert.equal(await contents(created),"<p>OK</p>");
   const draw = drawCanvasTool(workspace);
   const drawn = await ok(draw,{id:board.id,elements:[{id:"box",type:"rectangle",x:0,y:0,width:90,height:80,text:"输入"}]});
@@ -94,11 +98,12 @@ test("failed batches never reach the task view, successful creates and drawing e
 });
 
 test("one write imports a generated CSV and fills formulas, publishing only a valid workbook", async () => {
-  const {workspace,online,cwd,contents,write,read} = await start("csv-create");
+  const {workspace,online,cwd,contents,tools} = await start("csv-create");
+  const {write_online_table:write, read_online_table:read} = tools;
   const file = "report.csv", sheet = "Sheet1";
   await fs.writeFile(path.join(cwd,file), '\uFEFF渠道,收入,订单数,客单价\r\n"API,国内",120,3,\r\n海外,0,0,\r\n直销,129,2,\r\n');
   const create = formula => ({
-    type:"spreadsheet", title:"渠道汇总", parent_id:null,
+    title:"渠道汇总", parent_id:null,
     operations:[
       {op:"import_file", path:file, sheet},
       {op:"fill_range", sheet, range:"D2:D4", formula},
@@ -124,8 +129,8 @@ test("one write imports a generated CSV and fills formulas, publishing only a va
 });
 
 test("the same generated CSV feeds a workbook and a document, with no partial update on error", async () => {
-  const {workspace,cwd,contents,table} = await start("csv");
-  const refs = [{read_online_file:{id:"doc"}}];
+  const {workspace,cwd,contents,table,tools} = await start("csv");
+  const refs = [{read_online_doc:{id:"doc"}}];
   const book = await workspace.snapshots.prepare("book",refs);
   const before = await contents(book);
   await fs.writeFile(path.join(cwd,"data.csv"),"渠道,收入\nAPI,180\n线上,120");
@@ -138,7 +143,7 @@ test("the same generated CSV feeds a workbook and a document, with no partial up
   assert.equal(change.path,book.path);
   assert.equal(change.content_version,contentVersion(await contents(book)));
   assert.equal(JSON.parse(await contents(book)).sheets[0].cells.B2.value,180);
-  const edit = await ok(table,{id:"doc",base_version:refs[0].content_version,operations:[{...source,table:"new"}]});
+  const edit = await ok(tools.edit_online_doc,{id:"doc",base_version:refs[0].content_version,operations:[{...source,table:"new"}]});
   const rows = workspace.read({id:"doc",table:edit.results[0].table,range:"B2:B3"});
   assert.deepEqual(rows.cells.map(c=>c.content),[180,120]);
   assert.equal(edit.path,refs[0].path);
@@ -180,8 +185,8 @@ test("a redundant file hint for a current screenshot never changes image members
 });
 
 test("parent and child compare versions under one commit lock for every online file type", async () => {
-  const {workspace, write, read, table, contents} = await start("cas");
-  const board = await ok(write, {parent_id:null, title:"Flow", type:"canvas"});
+  const {workspace, tools:files, table, contents} = await start("cas");
+  const board = await ok(files.write_online_canvas, {parent_id:null, title:"Flow", elements:[]});
   const shared = sharedDrafts(true);
   const env = {}, child = {};
   const environment = {env, childEnvironment: async () => ({env:child})};
@@ -207,7 +212,8 @@ test("parent and child compare versions under one commit lock for every online f
     ["canvas", board.id, text => ({elements:[{id:"box",type:"rectangle",text}]})],
   ];
   for (const [type, id, edit] of cases) {
-    const before = await ok(read,{id,selection:false});
+    const read = files["read_online_" + type];
+    const before = await ok(read,{id,...(["doc", "html"].includes(type) ? {selection:false} : {})});
     const base = {id,base_version:before.content_version};
     assert.ok(base.base_version);
     const a = execute(type,{...base,...edit("Winner")}, env);

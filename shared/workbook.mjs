@@ -42,7 +42,7 @@ export function workbookSheet(book, selector) {
   const sheet =
     book.sheets.find((s) => s.id === selector) ??
     book.sheets.find((s) => s.name.toLowerCase() === selector.toLowerCase());
-  if (!sheet) throw Error("工作表不存在：" + selector + "。用 read_online_file({id}) 查看当前 sheets，再按返回的工作表 ID 或名称读取。");
+  if (!sheet) throw Error("工作表不存在：" + selector + "。用 read_online_table({id}) 查看当前 sheets，再按返回的工作表 ID 或名称读取。");
   return sheet;
 }
 function checkCell(cell) {

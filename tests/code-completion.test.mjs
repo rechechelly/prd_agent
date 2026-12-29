@@ -7,13 +7,13 @@ import { targetEdits } from "../shared/completion-targets.mjs";
 
 const insertion = new_text => ({target:"L1",old_text:"",new_text});
 
-test("HTML source previews use edit_online_html and document code blocks retain their own tool", () => {
+test("HTML source previews use edit_online_html and document code blocks use edit_online_doc", () => {
   for (const [codeLanguage, blockPath, name] of [
     ["html", "source", "edit_online_html"],
     ["HTML", undefined, "edit_online_html"],
-    ["html", "codeBlock", "edit_online_file"],
-    ["html", "blockquote / codeBlock", "edit_online_file"],
-    ["javascript", "codeBlock", "edit_online_file"],
+    ["html", "codeBlock", "edit_online_doc"],
+    ["html", "blockquote / codeBlock", "edit_online_doc"],
+    ["javascript", "codeBlock", "edit_online_doc"],
   ]) {
     const input = {doc:"page", codeLanguage, blockPath, targets:[{key:"L1",text:""}]};
     const tools = documentCompletionTools(input);
@@ -25,7 +25,7 @@ test("HTML source previews use edit_online_html and document code blocks retain 
     const preview = (tool, args) => documentToolChanges([{type:"function",
       function:{name:tool, arguments:JSON.stringify({id:input.doc,...args})}}],input);
     assert.deepEqual(preview(name,{list}), {changes:list});
-    const wrong = name === "edit_online_html" ? "edit_online_file" : "edit_online_html";
+    const wrong = name === "edit_online_html" ? "edit_online_doc" : "edit_online_html";
     assert.throws(() => preview(wrong,{list}), /无效的补全工具/);
     assert.throws(() => preview(name,{import_file:"page.html"}), /补全参数/);
     assert.throws(() => preview(name,{list:[insertion("done"), {...insertion(""),target:"L2"}]}), /目标超出/);

@@ -69,7 +69,7 @@ test("文档表格双 Tab 在连续表格和图片、视频间准确定位，采
         assert.equal(trigger, "manual");
         assert.equal(input.id, file.id);
         assert.deepEqual(sent, []);
-        assert.deepEqual(tools.map(tool => tool.function.name), ["edit_online_table"]);
+        assert.deepEqual(tools.map(tool => tool.function.name), ["edit_online_doc"]);
         assert.equal(input.cellContext.table, id);
         assert.equal(input.cellContext.cursor, cursor);
         assert.deepEqual(input.cellContext.writableRanges, ranges);
@@ -148,6 +148,30 @@ test("空表可按引言补全，双 Tab 换一版不采纳前一版，同值公
   await page.reload();
   assert.equal(await at(5).textContent(),"15");
   assert.equal(await at(5).getAttribute("data-formula"),"=B2*5");
+});
+
+test("文档表格补全提示新公式错误的表号和位置，插入行后使用预览坐标", async t => {
+  const page = await savedWorkspace(t, await launchBrowser(t));
+  const file = {id:randomUUID(),type:"文档",title:"费用",
+    html:table(Array(9).fill("")) + table(["项目","次数","金额","甲","0","","乙","0",""])};
+  const { complete } = await mockCompletionProvider(t,page,[file]);
+  const grid = page.getByRole("textbox",{name:"文档正文"}).locator("table").nth(1);
+  const status = page.locator("#completionToggle");
+  const set = cells => ({op:"set_cells",table:"T2",cells});
+  await grid.locator("td").nth(2).click();
+  await complete({operations:[set([{cell:"C2",formula:'="#DIV/0!"'}])]});
+  await grid.locator(".completionAddition").waitFor();
+  assert.doesNotMatch(await status.textContent(),/⚠/);
+  await complete({operations:[
+    set([{cell:"C3",formula:"=1/B3"}]),
+    {op:"insert_rows",table:"T2",cell:"C2",side:"after"}
+  ]});
+  await status.filter({hasText:"T2!C4 #DIV/0!"}).waitFor();
+  assert.match(await status.textContent(),/Tab/);
+  await page.keyboard.press("Escape");
+  await page.locator(".completionAddition").first().waitFor({state:"detached"});
+  assert.doesNotMatch(await status.textContent(),/⚠/);
+  assert.doesNotMatch(await savedDocument(page,file.id),/data-formula/);
 });
 
 test("单元格中间补全携带光标两侧的原文，采纳保留左右两端", async t => {

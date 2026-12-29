@@ -3,7 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { boardType, onlineFileTypes, sameFileSlot, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { preserveDocumentTables, readDocumentTables } from "../agent/document-tables.mjs";
 import { editSourceBody, textEditOperations } from "../../shared/online-file-edit.mjs";
-import { changedSourceRanges, searchSource } from "./source-search.mjs";
+import { changedSourceRanges } from "./source-search.mjs";
+import { onlineReader } from "./tool-types.mjs";
 import { htmlSyntaxReceipt } from "./html-syntax.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
 import { applyWorkbookOperations, createWorkbook, workbookSheet } from "../../shared/workbook.mjs";
@@ -172,29 +173,15 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
   }
   const readTarget = ref => projectNode(source(ref));
 
-  function read({ id, selection, version, file, view, table, sheet, range, search, table_offset, block_offset, offset, limit, ...extra }, scope) {
+  function read({ id, selection, version, file, view, table, sheet, range, table_offset, block_offset, offset, limit, ...extra }, scope) {
     checkFields(extra);
     if (selection === false && !scope) selection = undefined;
     if (selection !== undefined && (selection !== true || !scope || id !== scope.fileId || version !== undefined || file !== undefined))
       throw Error("补读选区须传本轮选区的 id 和 selection:true。读取整个文件请省略 selection。");
     const n = readTarget({ id, version, file });
-    if (n.type === onlineFileTypes.spreadsheet && search !== undefined &&
-        [selection, table, sheet, range, table_offset, block_offset, offset, limit].every(v => v === undefined)) {
-      const result = readWorkbook(n, null, null, contentVersion(JSON.stringify(n.workbook ?? createWorkbook())));
-      const term = search?.trim().toLowerCase();
-      if (term) result.sheets = result.sheets.filter(tab =>
-        [tab.id, tab.name, ...Object.values(tab.first_row ?? {})].some(label => label.toLowerCase().includes(term)));
-      return { ...result, search_scope: "工作表名、ID 和首行表头摘要" };
-    }
-    const htmlSearch = search !== undefined && storedDocumentType(n.type) === onlineFileTypes.html;
-    const ignoredRange = htmlSearch && range !== undefined;
-    if (ignoredRange) range = undefined;
-    if (search !== undefined && (boardType(n.type) || n.type === "文件夹" || n.type === onlineFileTypes.spreadsheet ||
-      [view,table,sheet,range,table_offset,block_offset].some(v => v !== undefined)))
-      throw Error("search 用于查找文档正文或 HTML 源码。读取单元格请使用 sheet 或 table，并指定 range。");
     if (n.type === onlineFileTypes.spreadsheet) {
       if ([view, table, selection, table_offset, block_offset, offset, limit].some(v=>v!==undefined))
-        throw Error("独立工作簿的工作表清单用 read_online_file({id}) 读取，再用 {id,sheet,range} 读取单元格。view:'tables' 和 table 用于文档内表格。");
+        throw Error("独立工作簿的工作表清单用 read_online_table({id}) 读取，再用 {id,sheet,range} 读取单元格。view:'tables' 和 table 用于文档内表格。");
       return readWorkbook(n,sheet,range,contentVersion(JSON.stringify(n.workbook ?? createWorkbook())));
     }
     if (sheet !== undefined) throw Error("sheet 参数仅用于独立表格文件");
@@ -229,9 +216,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       ...(version === undefined && { parent_id: n.parent || null }),
       content_version,
       length: body.length,
-      ...(ignoredRange && { warning: "HTML 按源码搜索，已忽略单元格范围 range。" }),
-      ...(search !== undefined ? { search, ...searchSource(body, search, offset, limit) }
-        : { content: body.slice(offset, end), next_offset: end < body.length ? end : null }),
+      content: body.slice(offset, end), next_offset: end < body.length ? end : null,
     };
   }
 
@@ -405,9 +390,9 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         throw Error("该类型不支持此正文操作");
       const body = n.html || "";
       if (wholeBody && (replace_all !== true || !base_version))
-        throw Error("局部替换请传 list 或 old_text。整篇替换需先用 read_online_file 读取目标，再传 replace_all:true、base_version（读取结果的 content_version）和完整 content");
+        throw Error("局部替换请传 list 或 old_text。整篇替换需先用 " + onlineReader(n.type) + " 读取目标，再传 replace_all:true、base_version（读取结果的 content_version）和完整 content");
       if (base_version !== undefined && base_version !== contentVersion(body))
-        throw Error("正文版本不匹配，请用 read_online_file 重读目标片段，基于最新内容修订后使用新的 content_version 作为 base_version");
+        throw Error("正文版本不匹配，请用 " + onlineReader(n.type) + " 重读目标片段，基于最新内容修订后使用新的 content_version 作为 base_version");
       const edits = list
         ? textEditOperations(list)
         : [{ content, oldText: old_text, append }];
@@ -415,7 +400,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       try { edited = editSourceBody(n.id, body, edits); }
       catch (error) {
         if (error.code === "ambiguous_text" && richDocument && /<table\b/i.test(body))
-          error.message += "\n按表或列统一修改时，请用 read_online_file({id,view:'tables'}) 取得表号，再用 edit_online_doc 按范围批量处理。";
+          error.message += "\n按表或列统一修改时，请用 read_online_doc({id,view:'tables'}) 取得表号，再用 edit_online_doc 按范围批量处理。";
         throw error;
       }
       const after = edited.content;

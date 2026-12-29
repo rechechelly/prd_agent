@@ -101,7 +101,7 @@ test("Pi children isolate local files, share an HTML draft and recover from a co
           return call("subagent", { tasks: Object.keys(edits).map(task => ({ task, context: id })) });
         case 2:
           assert.deepEqual(JSON.parse(last), [{ text: "heading done" }, { text: "button done" }]);
-          return call("read_online_file", { id });
+          return call("read_online_html", { id });
         case 3:
           finalRead = JSON.parse(last);
           return { content: "Complete" };
@@ -119,7 +119,7 @@ test("Pi children isolate local files, share an HTML draft and recover from a co
       const last = receipts.at(-1)?.content;
       switch (receipts.length) {
         case 0:
-          return call("read_online_file", { id });
+          return call("read_online_html", { id });
         case 1: {
           const snapshot = JSON.parse(last);
           assert.equal(snapshot.content, initial);
@@ -137,9 +137,9 @@ test("Pi children isolate local files, share an HTML draft and recover from a co
         case 4:
           if (last.includes("base_version")) {
             assert.match(last, /版本不匹配/);
-            assert.match(last, /read_online_file/);
+            assert.match(last, /read_online_html/);
             conflicts.push(task);
-            return call("read_online_file", { id });
+            return call("read_online_html", { id });
           }
           assert.equal(JSON.parse(last).content_version, contentVersion(page));
           successes.push(task);
@@ -206,7 +206,7 @@ test("four parallel Pi delegates deliver all file types and return answers in ta
           operations: [{ op: "fill_range", sheet, range, formula: "=A2*10" }] });
         const edit = JSON.parse(receipts[1].content);
         assert.deepEqual(edit.sample.map(cell => cell.value), [20, 40]);
-        if (receipts.length === 2) return call("read_online_file", { id, sheet, range });
+        if (receipts.length === 2) return call("read_online_table", { id, sheet, range });
         const read = JSON.parse(receipts[2].content);
         assert.equal(read.content_version, edit.content_version);
         assert.deepEqual(read.cells.map(cell => [cell.content, cell.value]),

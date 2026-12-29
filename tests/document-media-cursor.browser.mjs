@@ -71,7 +71,7 @@ test("文档图文、视频和表格混排时按光标位置补全", { timeout:6
     const propose = input => [{ target:input.cursor.target, old_text:replace, new_text:add }];
     const { input, tools, images:sent, trigger } = await complete(propose);
     assert.equal(trigger, "manual");
-    assert.deepEqual(tools.map(tool => tool.function.name), ["edit_online_file"]);
+    assert.deepEqual(tools.map(tool => tool.function.name), ["edit_online_doc"]);
     assert.equal(input.id, id);
     assert.equal(input.blockPath, sample.block ?? "paragraph");
     assert.equal(input.cursor.blockOffset, before.length);

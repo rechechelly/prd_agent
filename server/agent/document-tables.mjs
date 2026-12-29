@@ -91,16 +91,118 @@ export function preserveDocumentTables(before, after, matches = []) {
     if (table.done) return;
   }
   throw Error("本批正文未修改。" + tableEditHint(before, matches) +
-    "正文编辑请原样保留已有表格，移除涉及表格内部的项再批量提交其余项。表格修改用 edit_online_doc，位置不明时用 read_online_file 的 tables 视图。");
+    "正文编辑请原样保留已有表格，移除涉及表格内部的项再批量提交其余项。表格修改用 edit_online_doc，位置不明时用 read_online_doc 的 tables 视图。");
 }
 
 export function documentTableAt(html, index) {
   return documentIndex(html).tables.get(tableId(index))?.node;
 }
 
+// A whole paragraph can also occur verbatim inside a cell. Include an
+// adjacent tag when it makes old_text unique without changing the edit API.
+function distinguishParagraph(html, hit) {
+  const {snippet, snippet_offset:start} = hit;
+  if (!snippet || hit.truncated || html.indexOf(snippet) === html.lastIndexOf(snippet)) return;
+  const end = start + snippet.length;
+  const left = html.slice(Math.max(0, hit.offset - 240), start).match(/(?:<[^<>]+>)?\s*$/)[0];
+  const right = html.slice(end, hit.offset + hit.content.length + 240).match(/^\s*(?:<[^<>]+>)?/)[0];
+  for (const [before,after] of [[left,""],["",right],[left,right]]) {
+    if (!before && !after) continue;
+    const candidate = before + snippet + after;
+    if (html.indexOf(candidate) !== html.lastIndexOf(candidate)) continue;
+    hit.snippet = candidate;
+    hit.snippet_offset = start - before.length;
+    return;
+  }
+}
+
+// Map grep's UTF-16 positions to the same block and cell IDs that edits
+// accept. Look up only hits wholly contained in a block or a single cell.
+export function describeDocumentHits(html, hits, {selection, table, context}) {
+  if (!hits.length || (selection && !table)) return;
+  hits.sort((a, b) => a.offset - b.offset);
+  function* within({startOffset, endOffset}) {
+    let lo = 0, hi = hits.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (hits[mid].offset < startOffset) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < hits.length && hits[i].offset < endOffset; i++) {
+      const hit = hits[i];
+      if (hit.offset + (hit.length ?? hit.content.length) <= endOffset) yield hit;
+    }
+  }
+  function attach(hit, table, {address, content, value, header}) {
+    Object.assign(hit, {table, address, content, ...(value !== undefined && {value}), ...(header && {header})});
+  }
+  // Editors often serialize the whole document on one line. Distinguish
+  // prose and cells in the preview even if they contain identical words.
+  function clip(hit, {startOffset, endOffset}) {
+    if (context) return;
+    const start = Math.max(startOffset, hit.snippet_offset);
+    hit.snippet = hit.snippet.slice(start - hit.snippet_offset, endOffset - hit.snippet_offset);
+    hit.snippet_offset = start;
+  }
+  if (selection) {
+    // Cell selections are projected as a compact JSON array by the scope.
+    // Never look outside that projection, even when a keyword occurs twice.
+    let startOffset = 1;
+    for (const cell of JSON.parse(html)) {
+      const endOffset = startOffset + JSON.stringify(cell).length;
+      for (const hit of within({startOffset, endOffset})) {
+        clip(hit, {startOffset, endOffset});
+        attach(hit, table, cell);
+      }
+      startOffset = endOffset + 1;
+    }
+    return;
+  }
+  const {blocks, tables} = documentIndex(html);
+  for (const [anchor, node] of blocks) {
+    if (node.tagName === "table") continue;
+    for (const hit of within(node.sourceCodeLocation)) {
+      hit.anchor = anchor;
+      clip(hit, node.sourceCodeLocation);
+    }
+  }
+  // Later nested tables override outer owners. Keep lengths in source
+  // coordinates until all matches are assigned.
+  const owners = new Map();
+  for (const [id, {node}] of tables) {
+    const matches = [...within(node.sourceCodeLocation)];
+    if (!matches.length) continue;
+    for (const hit of matches) {
+      delete hit.anchor;
+      hit.table = id;
+    }
+    let grid;
+    try { grid = tableGrid(node); }
+    catch { continue; } // Malformed spans should not prevent a source search.
+    const entries = [], targets = [];
+    for (const [address, entry] of grid.cells) {
+      if (!entry.node.sourceCodeLocation) continue;
+      const found = [...within(entry.node.sourceCodeLocation)];
+      if (!found.length) continue;
+      for (const hit of found) clip(hit, entry.node.sourceCodeLocation);
+      entries.push({...entry, address, header:excerpt(grid.matrix[0][entry.column], 100)});
+      targets.push(found);
+    }
+    if (!entries.length) continue;
+    const cells = describeCells(entries, tableEntries(grid));
+    cells.forEach((cell, index) => {
+      for (const hit of targets[index]) owners.set(hit, {id, cell});
+    });
+  }
+  for (const [hit, {id, cell}] of owners) if (hit.table === id) attach(hit, id, cell);
+  if (tables.size && !context) {
+    for (const hit of hits) if (hit.anchor) distinguishParagraph(html, hit);
+  }
+}
+
 function required(map, key, kind) {
   const entry = map.get(key);
-  if (!entry) throw Error("找不到" + kind + " " + (key || "") + "，请用 read_online_file 的 tables 视图确认编号");
+  if (!entry) throw Error("找不到" + kind + " " + (key || "") + "，请用 read_online_doc 的 tables 视图确认编号");
   return entry;
 }
 

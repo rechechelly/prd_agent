@@ -55,7 +55,7 @@ export function sharedDrafts(shared = false) {
               context.abortSignal?.throwIfAborted();
               const runtime = child ? await environment.childEnvironment(api.conversationId) : environment;
               if (shared && needsVersion(tool.name, args))
-                return toolReply("共享草稿需要 base_version。请用 read_online_file 读取最新内容和 content_version 后再修改。", true);
+                return toolReply("共享草稿需要 base_version。请用 " + tool.name.replace(/^edit_/, "read_") + " 读取最新内容和 content_version 后再修改。", true);
               const result = await imports.run(runtime.readImportFile, () => tool.execute(args, api, context));
               // A delivery message ends the parent's request only. A delegate
               // must still return its own summary via its submission receipt.
@@ -72,7 +72,7 @@ export function sharedDrafts(shared = false) {
 }
 
 function needsVersion(name, args) {
-  if (name === "edit_online_canvas") return (args.list ?? [args]).some(item => !item.base_version);
-  if (!["edit_online_doc", "edit_online_html", "edit_online_file"].includes(name)) return false;
+  if (name === "edit_online_canvas") return (args.list ?? [args]).some(item => (item.elements || item.remove) && !item.base_version);
+  if (!["edit_online_doc", "edit_online_html"].includes(name)) return false;
   return !args.base_version && ["content", "import_file", "old_text", "list", "operations"].some(k => k in args);
 }
