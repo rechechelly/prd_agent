@@ -254,7 +254,7 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 - 公式出错时，工具返回 `isError: true`，整批回滚。错误信息包含总数和最多 8 处明细，每处给出位置（如 `经营!D2` 或 `T1!D2`）、错误码和公式片段。修正后，新建工作簿时重新提交完整创建请求，编辑已有文件时沿用原 `base_version` 重试完整批次。若是版本冲突，则须先读取最新版本。
 - `copy_values` 可以复制另一个工作簿的计算结果，写入的是当时的值，后续不会跟随来源更新。`sort_range` 支持按计算值和多列条件排序，范围需包含随行移动的列。
 
-更多例子见[表格分析技能](skills/workbook-analysis/SKILL.md)和[工具回归测试](tests/workbook-calculation-tools.test.mjs)。
+更多例子见[表格分析技能](skills/workbook-analysis/SKILL.md)。
 
 ### 在文档中插入图片和视频
 
@@ -473,15 +473,8 @@ Pi Durable 1.11.0 的原生文件工具也有同文件批量编辑接口 `edit({
 | GET 或 HEAD `api/resources/{id}` | 凭直链访问图片或视频，支持单段 Range 请求。加 `?download=1` 下载原文件 |
 | POST `api/share`、GET `s/{token}` | 发送 `{doc,lookup:true}` 查询状态，`{doc,enabled:true/false}` 开关链接。可指定 `file` 和 `version`。公开评审数据位于 `api/public/{token}` |
 
-## 本地验证
+## 构建与验收
 
-先在根目录运行 `npm ci` 和 `npm ci --prefix server`。浏览器测试使用独立数据目录，测试结束后清理。若未安装 Google Chrome，可通过 `XUYE_CHROME` 指定 Chromium 路径。
-
-```sh
-npm test
-npm run test:browser
-```
-
-只验证双 Tab 补全时，可运行 `npm run test:completion`。浏览器测试中的模型响应来自本地测试服务。真实模型的抽样结果见[版本验收记录](examples/v1.0.0-checks.md)。
+按照[本地启动](README.zh-CN.md#本地启动)安装依赖并构建。运行 `npm start` 后，在浏览器里确认工作台能加载、文件能保存，刷新后内容仍然可见。真实模型的抽样结果见[版本验收记录](examples/v1.0.0-checks.md)。
 
 日常开发使用 `chelen`，验收后将同一提交快进到 `main`，并在 `main` 上打版本标签。

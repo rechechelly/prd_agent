@@ -76,9 +76,7 @@ npm start
 
 ## 参与开发
 
-`npm test` 运行工具和逻辑测试，`npm run test:browser` 在 Chrome 或 Chromium 中运行交互测试。
-
-[开发指南](GUIDE.md) · [内置技能](skills/) · [Agent 工具](shared/agent-catalog.mjs) · [测试用例](tests/) · [版本验收记录](examples/v1.0.0-checks.md)
+[开发指南](GUIDE.md) · [内置技能](skills/) · [Agent 工具](shared/agent-catalog.mjs) · [版本验收记录](examples/v1.0.0-checks.md)
 
 感谢 [Pi](https://github.com/earendil-works/pi)、[Tiptap](https://github.com/ueberdosis/tiptap)、[Excalidraw](https://github.com/excalidraw/excalidraw) 和 [xlcalc](https://github.com/drakosha/xlcalc) 的维护者与贡献者。
 

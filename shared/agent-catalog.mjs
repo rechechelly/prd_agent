@@ -1,6 +1,14 @@
 export const documentCellInstructions = "Use table:'T1' on each table op. set_cells takes cells:[{cell:'B1',value:3,align:'right'},{cell:'C1',formula:'=B1*2'}]. fill_range takes range plus value, formula or series:{start,step} or {values:[...]}, optional only_empty. Merge/unmerge by range, split by cell. Insert/delete rows or columns at cell with count. Insert needs side:'before' or 'after'. format_dates takes column and format:'YYYY-MM'. Cell images use cell and image_id or path to insert, one-based image_index to edit/delete. Optional alt,width,height on insert/edit.";
 
-const grepOptions = " Pass id and pattern (regex) or patterns (up to 16 in one call). Set literal:true for plain text, ignoreCase:true to fold case, context for surrounding lines, limit per term, mode:'count' for totals only. Batch files with list.";
+function grepDescription(patterns, details) {
+  const example = JSON.stringify({ id: "file-id", patterns, literal: true });
+  return [
+    "Prefer this tool over Bash for online searches. Batch up to 16 terms in one call, e.g. " + example + ".",
+    "Use either pattern for one term or patterns for several. With literal:true, | is plain text. Use literal:false (default) for regex alternatives.",
+    details,
+    "Use ignoreCase:true to fold case, limit per term, mode:'count' for totals only. Batch files with list.",
+  ].join(" ");
+}
 
 export const toolDescriptions = {
   list_online_files: "List descendant IDs, titles, types and parents. Use parent_id:null at root. Read by id for content or snapshot path.",
@@ -8,10 +16,22 @@ export const toolDescriptions = {
   read_online_html: "Read HTML prototype source by id. Optional UTF-16 offset/limit. Batch with list. Use selection:true for a selection. Use version and file:'html' together for history.",
   read_online_table: "Read a standalone workbook. Pass id for all sheets, sheet (ID or name) and range for cells. Batch across sheets with {id,list:[{sheet,range},...]}. Cells give address and content, formulas also give computed value or error. For tables inside a document use read_online_doc.",
   read_online_canvas: "Read a canvas by id for element IDs, text and geometry. Optional UTF-16 offset/limit. Batch with list.",
-  grep_online_doc: "Search document source. Reuse content and snippet for prose edits or anchor for placement. Embedded cells give table, address and content, formulas also give computed value or error. Use edit_online_doc for both." + grepOptions,
-  grep_online_html: "Search HTML prototype source including inline scripts. Use exact content or a unique snippet as old_text. Returns line, offset and content_version." + grepOptions,
-  grep_online_table: "Search all sheets or one sheet and optional range. Matches sheet names, IDs, literal cells and formula source. Cell hits give sheet, name, address and content, formulas also give computed value or error." + grepOptions,
-  grep_online_canvas: "Search canvas IDs, types and labels. Matches give the editable owner's id, type, text, geometry and arrow endpoints when available. Edit by id and type." + grepOptions,
+  grep_online_doc: grepDescription(
+    ["Requirements", "Acceptance criteria"],
+    "Search document source with optional context lines. Reuse content and snippet for prose edits or anchor for placement. Embedded cells give table, address and content. Formulas also give computed value or error. Use edit_online_doc for both.",
+  ),
+  grep_online_html: grepDescription(
+    ["Model", "<select", "<input"],
+    "Search HTML and inline scripts with optional context lines. Returns line, offset and content_version. Reuse unique content or snippet as old_text in edit_online_html.",
+  ),
+  grep_online_table: grepDescription(
+    ["Revenue", "Cost", "Margin"],
+    "Search all sheets or one sheet and optional range. Matches sheet names, IDs, literal cells and formula source. Cell hits give sheet, name, address and content. Formulas also give computed value or error.",
+  ),
+  grep_online_canvas: grepDescription(
+    ["Review", "Approve", "Reject"],
+    "Search canvas IDs, types and labels. Matches give the editable owner's id, type, text, geometry and arrow endpoints when available. Edit by id and type.",
+  ),
   read_online_image: "Inspect an embedded image by file id and image_id. Supply version and file only for history.",
   write_online_folder: "Create a folder with title and parent_id (null at root).",
   edit_online_folder: "Rename or move a folder by id with title or parent_id (null for root).",

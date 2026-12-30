@@ -76,9 +76,7 @@ PaperSail is designed for a single self-hosted user. Workspace data lives in `.p
 
 ## Development
 
-Run `npm test` for the tool and logic suites and `npm run test:browser` for browser interactions in Chrome or Chromium.
-
-[Developer guide](GUIDE.md) · [Bundled skills](skills/) · [Agent tools](shared/agent-catalog.mjs) · [Tests](tests/) · [Release checks](examples/v1.0.0-checks.md)
+[Developer guide](GUIDE.md) · [Bundled skills](skills/) · [Agent tools](shared/agent-catalog.mjs) · [Release checks](examples/v1.0.0-checks.md)
 
 Built with [Pi](https://github.com/earendil-works/pi), [Tiptap](https://github.com/ueberdosis/tiptap), [Excalidraw](https://github.com/excalidraw/excalidraw) and [xlcalc](https://github.com/drakosha/xlcalc). Thank you to their maintainers and contributors.
 

@@ -24,7 +24,7 @@ PaperSail 的源码按 [Apache-2.0](LICENSE) 发布。下表列出直接使用�
 | [JSZip](https://github.com/Stuk/jszip) | 压缩文件读写 | MIT 或 GPL-3.0-or-later |
 | [saxes](https://github.com/lddubeau/saxes) · [YAML](https://github.com/eemeli/yaml) | XML 与技能元数据解析 | ISC |
 | [Pi](https://github.com/earendil-works/pi) | Chord、Pi AI、Pi Durable 和 Pi Schema 提供模型接入、任务执行、会话与工具参数校验 | MIT |
-| [PDF.js](https://github.com/mozilla/pdf.js) · [Playwright](https://github.com/microsoft/playwright) | PDF 解析、原型截图与浏览器测试 | Apache-2.0 |
+| [PDF.js](https://github.com/mozilla/pdf.js) · [Playwright](https://github.com/microsoft/playwright) | PDF 解析、原型截图与网页捕获 | Apache-2.0 |
 | [word-extractor](https://github.com/morungos/node-word-extractor) · [ws](https://github.com/websockets/ws) · [esbuild](https://github.com/evanw/esbuild) | Word 解析、实时音频传输和前端构建 | MIT |
 
 [构建脚本](build.mjs) 从打包涉及的依赖目录收集许可文件，随离线页面、在线工作台和分享页脚本分发。图标素材的署名与许可随使用该素材的构建产物分发。
