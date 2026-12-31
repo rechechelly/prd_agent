@@ -1,6 +1,7 @@
 import { launchChromium } from "./chromium.mjs";
 import { fault } from "./storage.mjs";
 import { origin } from "./address.mjs";
+import { openCapturedFrame } from "./capture/interactive.mjs";
 import { capturePath, captureResource } from "./capture/assets.mjs";
 import { isPrdShotName } from "../shared/workspace-files.mjs";
 const captures = new URL(origin + capturePath).href;
@@ -11,24 +12,53 @@ function isolate(html) {
     '<meta http-equiv="Content-Security-Policy" content="' + policy + '">';
   return "<!doctype html>" + meta + html.replace(/<!doctype[^>]*>/gi, "");
 }
+async function offlineContext(browser, scale) {
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 850 },
+    deviceScaleFactor: scale,
+    offline: true,
+    serviceWorkers: "block",
+    acceptDownloads: false,
+  });
+  // Use only the local capture store, including for dynamically loaded chunks.
+  await ctx.routeWebSocket("**/*", socket => socket.close());
+  await ctx.route("**/*", async route => {
+    const request = route.request(), url = request.url();
+    if (request.method() === "GET" && url.startsWith(captures) &&
+        ["image", "font", "script", "stylesheet"].includes(request.resourceType())) {
+      const asset = await captureResource(url.slice(captures.length)).catch(() => null);
+      if (asset) return route.fulfill(asset);
+    }
+    return route.abort();
+  });
+  return ctx;
+}
+
+// Load the saved file in the same opaque sandbox as the editor. Never reuse a
+// capture profile, contact the original site or interact with its controls.
+export async function inspectCapture(html, inspect, signal, options) {
+  signal?.throwIfAborted();
+  const browser = await launchChromium({ timeout: 5000 });
+  const stop = () => void browser.close().catch(() => {});
+  const deadline = AbortSignal.timeout(4500);
+  const cancel = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  cancel.addEventListener("abort", stop, { once: true });
+  try {
+    cancel.throwIfAborted();
+    const ctx = await offlineContext(browser, 1);
+    const page = await ctx.newPage();
+    const frame = await openCapturedFrame(page, isolate(html), captures);
+    return await frame.evaluate(inspect, options);
+  } finally {
+    cancel.removeEventListener("abort", stop);
+    await browser.close();
+  }
+}
+
 export async function renderDelivery(raw, trace) {
   const browser = await launchChromium();
   try {
-    const ctx = await browser.newContext({
-      viewport: { width: 1280, height: 850 },
-      deviceScaleFactor: 2,
-      offline: true,
-      serviceWorkers: "block",
-    });
-    // Resolve only captured resources from local storage. Keep Chromium offline.
-    await ctx.route("**/*", async route => {
-      const request = route.request(), url = request.url();
-      if (url.startsWith(captures) && ["image", "font", "script", "stylesheet"].includes(request.resourceType())) {
-        const asset = await captureResource(url.slice(captures.length)).catch(() => null);
-        if (asset) return route.fulfill(asset);
-      }
-      return route.abort();
-    });
+    const ctx = await offlineContext(browser, 2);
     const prd = await ctx.newPage(),
       proto = await ctx.newPage();
     ctx.on("page", (p) => {

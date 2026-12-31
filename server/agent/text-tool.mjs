@@ -14,7 +14,7 @@ export function defineTextTool({ execute, resultControl, resultOutput, ...defini
         const value = await execute(...args);
         const result = resultOutput ? { output: resultOutput(value) } :
           toolReply(typeof value === "string" ? value : JSON.stringify(value));
-        const control = resultControl?.(args[0]);
+        const control = resultControl?.(args[0], value);
         return control ? { ...result, control } : result;
       } catch (error) {
         return toolReply(error.message, true);

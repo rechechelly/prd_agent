@@ -15,8 +15,8 @@ import { discoverSkills } from "../skills.mjs";
 import { taskFileTools, taskPathHint } from "../runtime/file-tools.mjs";
 import { taskBash } from "../runtime/task-environment.mjs";
 
-export function screenshotNote(args) {
-  const item = Array.isArray(args?.list) ? args.list.at(-1) : args;
+export function deliveryNote(args) {
+  const item = !args?.final_answer && Array.isArray(args?.list) ? args.list.at(-1) : args;
   return typeof item?.final_answer === "string" ? item.final_answer.trim() : "";
 }
 
@@ -38,6 +38,7 @@ export function agentCatalog() {
 
 export function createAgentTools({
   workspace,
+  finishHtml,
   restoreImages,
   imageTool,
   scope,
@@ -50,7 +51,7 @@ export function createAgentTools({
   scopedImport = false,
 }) {
   const availableTools = [
-    ...onlineFileTools(workspace, scope),
+    ...onlineFileTools(workspace, scope, finishHtml),
     imageTool,
     ...taskFileTools(env.cwd, inputs),
     onlineBatchTool(workspace, {
@@ -62,7 +63,7 @@ export function createAgentTools({
         document_id: str(), html_id: str(),
         final_answer: opt(str({ minLength: 1, maxLength: 2400, description: "If this finishes the task, supply the delivery message on the last item only. The host sends it after all screenshots succeed. Otherwise omit it." })),
       }),
-      resultControl: args => screenshotNote(args) ? { terminate: true } : undefined,
+      resultControl: args => deliveryNote(args) ? { terminate: true } : undefined,
       async execute(draft, { document_id, html_id }) {
         const document = draft.target(document_id),
           page = draft.target(html_id);

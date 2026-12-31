@@ -37,7 +37,8 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
   if (role === "assistant" && last.userOnly) fault("该消息没有助手回复");
 
   for (const m of branch.messages) {
-    const t = turns.findLast(t => (m.requestId && t.requestId === m.requestId) || (m.answerEntry && t.lastAssistant === m.answerEntry));
+    const t = turns.findLast(t => (m.requestId && t.requestId === m.requestId) ||
+      (m.answerEntry && (t.lastAssistant === m.answerEntry || t.answerEntry === m.answerEntry)));
     m.userEntry ??= t?.entry;
     m.answerEntry ??= t?.answerEntry;
     if (t?.carriedUploads) m.carriedUploads = t.carriedUploads;
@@ -60,7 +61,7 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
   try {
     const entry = (await src.entry(cutoff, ctx))?.entry;
     const deliveryReceipt = role === "assistant" && (entry?.kind === draftActionKind ||
-      (entry?.kind === "pi.tool-result" && entry.model?.[0]?.toolName === "embed_view_screenshots" && !entry.model[0].isError));
+      (entry?.kind === "pi.tool-result" && ["embed_view_screenshots","edit_online_html","write_online_html"].includes(entry.model?.[0]?.toolName) && !entry.model[0].isError));
     if (entry?.kind !== "pi." + role && !deliveryReceipt) fault("分支节点不存在", 409);
     const dst = await Harness.open(await openNodeSqliteStorage(sessionStore(branch)), {
       registry: createRegistry(), models: createModels(),

@@ -172,9 +172,9 @@ export function skillRuntime(catalog, prior = []) {
     }
   }
   const advertised = [...catalog.skills.values()].filter((s) => !s.manual);
-  const instructions =
-    "Load a relevant skill with skill_load({name}) or several with skill_load({names:[...]}). Follow the returned rules and use read for package resources as needed. Explicit /skill:name is already expanded.\n<available_skills>\n" +
-    advertised
+  function instructionsFor(supplied = []) {
+    const included = Array.isArray(supplied) ? supplied : [supplied];
+    const available = advertised.filter(s => !included.includes(s.name))
       .map(
         (s) =>
           "<skill><name>" +
@@ -185,9 +185,12 @@ export function skillRuntime(catalog, prior = []) {
           s.file +
           "</location></skill>",
       )
-      .join("\n") +
-    "\n</available_skills>";
-  return { load, mountForShell, instructions, active };
+      .join("\n");
+    return (included.length ? "Already loaded " + included.join(", ") + ". Apply the supplied instructions directly. Do not reload these skills. " : "") +
+      "Only load additional skills from the list below when needed, via skill_load({name}) or skill_load({names:[...]}). Use read for package resources as needed.\n<available_skills>\n" +
+      available + "\n</available_skills>";
+  }
+  return { load, mountForShell, instructionsFor, active };
 }
 
 export function installSkill({ name, files }) {

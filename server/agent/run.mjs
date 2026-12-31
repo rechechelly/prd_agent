@@ -1,4 +1,5 @@
 import { sharedDrafts } from "./shared-drafts.mjs";
+import { createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
 import { childCwd } from "./subagent.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { selectionScope } from "./selection.mjs";
@@ -10,12 +11,13 @@ import { onlineSnapshots } from "../workspace/online-snapshots.mjs";
 import { forkDrafts } from "../workspace/fork-snapshots.mjs";
 import { effectiveCanvas } from "../workspace/canvas-tools.mjs";
 import { conversationFor } from "./conversation.mjs";
-import { createAgentTools, screenshotNote } from "./tools.mjs";
+import { createAgentTools, deliveryNote } from "./tools.mjs";
 import { runtimeModels } from "./model.mjs";
 import { loopPolicy, EndToolRound, compactionSettings, repeatedToolFailures } from "./policy.mjs";
 import {
   agentInstructions,
   agentInput,
+  pageSkills,
   prototypeDraftStatus,
   continuationInput,
   continueProse,
@@ -26,6 +28,10 @@ import { executionTools, liveToolState, ToolReview } from "./tool-supervision.mj
 import { diagnostic, toolProgress } from "./stream.mjs";
 import { requestTokenMeter } from "./token-usage.mjs";
 import { contentVersion, onlineWorkspace } from "../workspace/online-files.mjs";
+import { captureOutline } from "../capture/assets.mjs";
+import { isCapture, previewControl } from "../workspace/html-source.mjs";
+import { buildsPageAtRuntime } from "../../shared/html-preview.mjs";
+import { rememberView } from "../workspace/html-view.mjs";
 import { toolReply } from "./text-tool.mjs";
 import { discoverSkills, skillRuntime } from "../skills.mjs";
 import { boardType } from "../../shared/workspace-files.mjs";
@@ -250,7 +256,7 @@ export async function runAgent(
       ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
       : [];
     workspace.snapshots = onlineSnapshots(online, workspace, scope, selections);
-    const currentFile = await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles ?? inherited);
+    const currentFile = { ...await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles ?? inherited) };
     const hasFiles = () =>
       workspace.entries.length > 0 || workspace.changes.length > 0;
     const answerFragments = continuing ? saved.fragments : [];
@@ -298,12 +304,62 @@ export async function runAgent(
       req.question || "",
     )?.[1];
     if (named && !catalog.skills.has(named)) fault("未安装技能：" + named);
-    const analysisSkill = catalog.skills.get("workbook-analysis");
     const isWorkbookAnalysis = (doc.type === "表格" || workbookReferenced || doc.type === "文档" && /<table\b/i.test(currentHtml)) &&
       /统计|汇总|计算|绩效|报价|比价|年表|公式|聚合|核算|合计|占比|排名|集中度|折扣|实付|周报|月报|季报|年报|数据报[表告]|透视|calculate|summari[sz]e|formula|totals?|revenue|commission|performance|group\s+by|pivot|aggregate|subtotal|rollup|breakdown|report|discount|\btop\s*\d+/i.test(req.question || "");
     const usesTaskFiles = /导入|终端|脚本|技能|命令行|附件|import|csv|tsv|excel|xlsx?|attachment|script|skill|python|pandas|polars|duckdb|bash|shell|cli\b|node\b|npm|pip\d*\b/i.test(req.question);
     const scopedImport = !!scope?.cells && (usesTaskFiles || references.hasTableUpload);
+    const htmlEditor = !scope && doc.type === "交互 HTML";
+    // A newly created HTML file contains the editor's localized starter message.
+    const existingPage = htmlEditor && !!currentHtml.trim() &&
+      !/<body>\s*<p>(?:请编辑你的 HTML 文档|Edit your HTML document)<\/p>\s*<\/body>/i.test(currentHtml);
+    // Quoted UI labels (e.g. “查看文档”) aren't requests for other files.
+    const requestText = (req.question || "").replace(/^\s*\/skill:[a-z0-9-]+|“[^”\n]*”|「[^」\n]*」|"[^"\n]*"/g, "");
+    const selectedSkills = named ? [named] : [
+      ...(isWorkbookAnalysis ? ["workbook-analysis"] : []),
+      ...(!scope ? pageSkills(requestText, htmlEditor) : []),
+    ].filter(name => {
+      const skill = catalog.skills.get(name);
+      return skill && !skill.manual;
+    });
+    const focusedHtml = htmlEditor && (!named || named === "html-prototype") &&
+      !selectedSkills.includes("prd-writing") &&
+      !req.externalApi && !references.hasTableUpload &&
+      !references.list.some(ref => !ref.historyOnly && ref.type && ref.id !== ownerId) &&
+      !/文件夹|目录|文档|画布|工作簿|表格文件|电子表格|流程图|思维导图|\b(?:folders?|director(?:y|ies)|prd|documents?|canvas|workbooks?|spreadsheets?|excel|xlsx?)\b/i.test(requestText);
+    // A prototype built from a brief can use the same generation settings.
+    // Keep the full document tools and normal multi-file completion checks.
+    const prototypeFromBrief = !scope && doc.type === "文档" && !req.externalApi && !references.hasTableUpload &&
+      !isWorkbookAnalysis && selectedSkills.includes("html-prototype");
+    const moarkFlash = (focusedHtml || prototypeFromBrief) && new URL(p.base).hostname === "api.moark.com" &&
+      /^deepseek-v4(?:[.]\d+)?-flash(?:-|$)/i.test(p.model);
+    const available = new Map();
+    const promptHtml = images.projectHtml(currentHtml, (id, url) => available.set(id, url));
+    let preview, editStart;
+    if (existingPage && !recovering && (isCapture(currentHtml) || buildsPageAtRuntime(currentHtml))) {
+      const live = req.htmlPreview;
+      preview = typeof live?.content === "string" && live.content.length > 0 && live.content.length <= 10000 &&
+        live.version === contentVersion(currentHtml) ? live : isCapture(currentHtml) && await captureOutline(currentHtml);
+      if (preview) {
+        currentFile.preview = preview.content;
+        const control = focusedHtml && !usesTaskFiles && previewControl(preview.content, req.question);
+        if (control) editStart = "const target = document.getElementById('" + control + "');";
+        if (preview.truncated) currentFile.sampled = true;
+        rememberView(workspace, ownerId, contentVersion(promptHtml), preview);
+        if (focusedHtml && /按钮|\bbutton\b/i.test(req.question) &&
+            /旁边?|紧挨|并排|按钮的?[前后左右]|\b(?:beside|next to|before|after|alongside)\b/i.test(req.question))
+          workspace.adjacentButtons = ownerId;
+      }
+    }
+    let issuedCalls = [], toolStart = 0, repeatedFailure;
     const tools = createAgentTools({
+      finishHtml: focusedHtml ? (args, result) => {
+        if (shared.delegated || issuedCalls.length !== 1 || !args.final_answer?.trim() ||
+            !result?.content_version || result.syntax_warning) return;
+        const name = issuedCalls[0].name;
+        if ((name === "edit_online_html" && args.id === ownerId && result.length !== undefined) ||
+            (name === "write_online_html" && result.id && result.length > 0))
+          return { terminate:true };
+      } : undefined,
       scopedImport,
       workspace,
       imageTool: images.readTool(workspace, model),
@@ -316,25 +372,38 @@ export async function runAgent(
       compactTool,
       env,
     });
+    if (focusedHtml && existingPage) {
+      // Reading and searching the online file are always direct. Secondary
+      // local file helpers can load on demand for a complete preview.
+      const pageOnly = !usesTaskFiles && !references.list.length;
+      const rendered = pageOnly && preview && !preview.truncated &&
+        !/源码|源代码|代码|本地|读[取出]|文件|调试|\b(?:files?|local|sources?|code|debug|read)\b/i.test(req.question);
+      for (const tool of tools) {
+        if (/_online_(doc|canvas|table|folder)$/.test(tool.name) || tool.name === "embed_view_screenshots" ||
+            (pageOnly && tool.name === "read_online_image" && !/<img\b/i.test(currentHtml)) ||
+            (rendered && ["read", "write", "edit"].includes(tool.name)))
+          tool.deferred = true;
+      }
+      tools.push(createToolSearchTool());
+    }
     const harness = () => h;
     const taskTools = executionTools(shared.bind(tools, { environment, harness, work }), harness, req.question, reviewDelayMs);
     const registry = createRegistry();
     const rounds = new Set();
     const checkToolFailures = repeatedToolFailures();
-    let issuedCalls = [], toolStart = 0, repeatedFailure;
     let requestTokens = 0;
     let compactions = 0,
       correctionCount = 0;
     const explicitCreation =
       /(?:新建|创建|生成|做一?个|写一?份).{0,35}(?:html|prd|文档|交互原型|画布|文件夹)|\b(?:create|generate|build|make|write)\b.{0,35}\b(?:html|prd|document|workbook|prototype|canvas|folder)\b/i.test(
-        req.question || "",
+        requestText,
       ) &&
       !/(?:如何|怎么|能否|是否|不要|不用|不需要).{0,18}(?:新建|创建|生成|写|做)|\b(?:how|do not|don't|avoid|whether)\b.{0,24}\b(?:create|generate|build|make|write)\b/i.test(
-        req.question || "",
+        requestText,
       );
     const requestedDocumentUpdate =
       /(?:写(?:入|回|进)|追加|更新|插入|汇总|记录|添加|放)(?:.{0,16})(?:当前|这篇|这份|在线)?文档|文档(?:中|里|末尾).{0,8}(?:追加|添加|插入|更新)|\b(?:write|append|update|add|insert)\b.{0,30}\bdocument\b/i.test(
-        req.question || "",
+        requestText,
       );
     function missingWrite(message) {
       return (
@@ -378,10 +447,14 @@ export async function runAgent(
           },
         }),
         hook(GenerationTask, {
+          beforeProviderRequest({ model, payload }) {
+            if (((focusedHtml && deepseek) || moarkFlash) && model.api === "openai-completions")
+              return { payload: { ...payload, temperature: 0.1, ...(moarkFlash && {thinking:{type:"disabled"}}) } };
+          },
           beforeRequest({ messages }) {
-            const context = !draftStatusShown && rounds.size >= 4 && !scope &&
+            const context = !draftStatusShown && rounds.size >= (editStart ? 1 : 4) && !scope &&
               doc.type === "交互 HTML" && currentHtml === html && !hasFiles()
-              ? prototypeDraftStatus(messages) : messages;
+              ? prototypeDraftStatus(messages, editStart) : messages;
             requestTokens = estimateContextTokens(context).tokens;
             progress?.({ label: "正在等待模型响应", contextTokens: requestTokens });
             if (context !== messages) {
@@ -444,27 +517,26 @@ export async function runAgent(
       ...(deepseek && { thinkingLevel: "off" }),
       extensions: [sharedExt, ext],
       tools: taskTools,
+      ...(!continuing && { modelTools: null }),
       maxTurns: loopPolicy.maxTurns,
       instructions: agentInstructions({
         canvas,
         references,
-        skills: skillSet.instructions,
+        skills: skillSet.instructionsFor(selectedSkills),
         doc,
+        focusedHtml,
         scoped: !!scope, scopedImport,
         workbookReferenced,
         hasPictures: !!references.pictures.length,
         externalApi: req.externalApi,
       }),
     };
-    const selectedSkill = named || (isWorkbookAnalysis && !analysisSkill?.manual && analysisSkill?.name);
     let skillContext = "";
-    if (selectedSkill) {
-      skillContext = skillSet.load(selectedSkill, { explicit: !!named }) + "\n";
+    if (selectedSkills.length) {
+      skillContext = skillSet.load(selectedSkills, { explicit: !!named }) + "\n";
       await mountSkills();
     }
     await root.configure(config, ctx);
-    const available = new Map();
-    const promptHtml = images.projectHtml(currentHtml, (id, url) => available.set(id, url));
     const currentPictures = [];
     if (scope) {
       for (const id of new Set(scope.imageIds)) {
@@ -481,6 +553,9 @@ export async function runAgent(
     const content = agentInput({
       canvas,
       currentFile,
+      focusedHtml,
+      editStart,
+      blankHtml:htmlEditor && !existingPage,
       doc: canvas || doc.type === "表格" ? documents.find(node => node.id === ownerId) : doc,
       docs: documents,
       html: promptHtml,
@@ -668,9 +743,10 @@ export async function runAgent(
           )?.model?.[0]
         : undefined;
     const finishingCall = model => model?.stopReason === "toolUse" &&
-      model.content.findLast(v => v.type === "toolCall" && v.name === "embed_view_screenshots" && screenshotNote(v.arguments));
+      model.content.findLast(v => v.type === "toolCall" &&
+        ["embed_view_screenshots", "edit_online_html", "write_online_html"].includes(v.name) && deliveryNote(v.arguments));
     const answerText = (model) =>
-      screenshotNote(finishingCall(model)?.arguments) || model?.content
+      deliveryNote(finishingCall(model)?.arguments) || model?.content
         ?.filter((v) => v.type === "text")
         .map((v) => v.text)
         .join("")

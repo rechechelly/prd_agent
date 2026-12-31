@@ -81,9 +81,13 @@ function onlineSourceRange(source, oldText, append, index, atCaret) {
     if (!oldText) throw new RangeError(field + " 为空。请复制目标处的非空原文。");
     const from = source.indexOf(oldText);
     const scope = atCaret ? "在光标后的可编辑文本中" : "在当前原文中";
-    if (from < 0)
-      throw new RangeError(`${field} ${scope}匹配 0 处。` +
+    if (from < 0) {
+      const error = new RangeError(`${field} ${scope}匹配 0 处。` +
         (atCaret ? retryAtCaret : "请重新读取目标片段，按原文复制空白、换行和标点。"));
+      error.code = "missing_text";
+      error.item = index;
+      throw error;
+    }
     const second = source.indexOf(oldText, from + 1);
     if (second >= 0) {
       const { count, offsets } = repeatedMatches(source, oldText, from, second);

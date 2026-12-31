@@ -16,11 +16,11 @@
 
 Start a new document and give Agent a request like this.
 
-> Use prd-writing to build a campaign budget tool. Cap the total at ¥50,000. Let me adjust each channel, preview the remaining balance and block overspending. Deliver an illustrated PRD and an interactive HTML prototype.
+> Design a campaign budget tool. Cap the total at ¥50,000. Let me adjust each channel, preview the remaining balance and block overspending. Deliver an illustrated PRD and an interactive HTML prototype.
 
 ![Agent writes a PRD, captures two views of the HTML prototype and opens it to test an over-budget entry and a valid change](public/readme/agent.gif)
 
-The bundled [prd-writing skill](skills/prd-writing/SKILL.md) guides Agent through writing the product requirements document (PRD), building the HTML prototype and embedding screenshots from the running page. Review edits in place with **Keep** or **Undo**, or use **Keep all** in chat.
+The [html-prototype skill](skills/html-prototype/SKILL.md) builds a prototype from your brief or updates an existing page. The [prd-writing skill](skills/prd-writing/SKILL.md) writes the product requirements document (PRD) and embeds screenshots of the page and its dialogs. Review edits in place with **Keep** or **Undo**, or use **Keep all** in chat.
 
 Try the edge case from the demo. Search has a ¥12,000 budget and only ¥5,000 remains in the pool. Enter ¥18,000 and the prototype blocks the change. Enter ¥15,000 and the balance drops to ¥2,000.
 

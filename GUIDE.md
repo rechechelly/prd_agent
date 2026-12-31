@@ -46,7 +46,7 @@ Agent 使用 `POST /chat/completions`，需要流式响应和工具调用能力�
 - **文件地址**采用 `/{账号}/{文件 UUID}`。账号首页默认打开目录中的首份文档，目录切换、刷新、前进和后退都使用文件地址。启动时仅传目录与会话索引，正文、画布和对应会话在打开文件时读取。
 - **文档视频**可从行首「+」选择，也可粘贴或拖入。单个视频最多 128 MiB，支持 MP4、WebM 和 MOV。点击视频可播放，支持跳转、音量调节、0.5–2 倍速、复制链接和下载。播放能力取决于浏览器支持的编码。
 - **分享**使用相同的文件地址。所有者登录后编辑，访客在开启分享时可只读查看。关闭分享会撤销文档、工作簿、HTML 和画布的访客访问。图片和视频直链独立有效，拿到直链的人在关闭文件分享后仍可访问和下载资源。请谨慎分发包含敏感内容的链接。
-- **技能**在「工作区设置 → Agent 工具与技能」管理。仓库附带 `prd-writing` 和 `workbook-analysis`，分别用于图文 PRD 与原型交付、表格分析。用户可导入其他技能包。
+- **技能**在「工作区设置 → Agent 工具与技能」管理。内置的 `html-prototype` 负责新建和修改 HTML 原型，`prd-writing` 负责撰写需求文档和配图，`workbook-analysis` 用于表格分析。用户可导入其他技能包。
 
 ### 从现有网页制作 HTML 原型
 
@@ -84,7 +84,7 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 | 工具循环及重试、压缩策略 | [server/agent/policy.mjs](server/agent/policy.mjs) 的 `loopPolicy`，以及 [server/agent/run.mjs](server/agent/run.mjs) 的 `runAgent` |
 | 模型协议、上下文窗口、输出 token 和供应商适配 | [Agent](server/agent/model.mjs)、[FIM](server/models/fim.mjs)、[模型发现及对话连接测试](server/models/client.mjs) |
 | 工具清单、参数与执行 | [shared/agent-catalog.mjs](shared/agent-catalog.mjs) 的描述和 [server/agent/tools.mjs](server/agent/tools.mjs) 的注册。在线文件的工具参数见 `server/workspace/file-tools.mjs`，目录解析和读写逻辑见 `server/workspace/online-files.mjs`，表格及媒体操作见 `server/agent/table-tool.mjs`，画布操作见 `server/workspace/canvas-tools.mjs` |
-| 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[skills/prd-writing/SKILL.md](skills/prd-writing/SKILL.md) |
+| 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[HTML 原型](skills/html-prototype/SKILL.md)、[PRD 写作](skills/prd-writing/SKILL.md)、[表格分析](skills/workbook-analysis/SKILL.md) |
 | 图片、附件和临时任务目录 | `server/agent/context.mjs`、`server/attachments/attachment-parser.mjs`、`server/runtime/task-environment.mjs` |
 | 在线文件快照与表格导入 | [online-snapshots.mjs](server/workspace/online-snapshots.mjs) 生成文件内容，[session-online.mjs](server/runtime/session-online.mjs) 管理会话缓存和任务目录，[table-import.mjs](server/workspace/table-import.mjs) 处理导入范围与目标单元格 |
 | 会话续接、持久化记录和流式展示 | `server/agent/queue.mjs`、`src/chat/chat-queue.js`、`server/agent/conversation.mjs`、`server/agent/history.mjs`、`server/agent/stream.mjs`、`src/chat/chat-trace.js` |
@@ -150,9 +150,16 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 - 删除会话会清理该会话的任务目录、快照缓存和排队消息，保留在线文件、共享技能和依赖。运行中的任务需要先暂停。仅关闭会话标签会保留这些数据。
 - Bash 中的 `pip install` 和 `npm install` 默认将依赖装入工作区共享目录。同一工作区的后续任务也能使用这些包和命令。将独立命令装到 `~/.local/bin`，Linux 字体放到 `~/.local/share/fonts`。Playwright 下载的浏览器按版本复用。任务结束后，工作目录中的普通文件和浏览器个人资料会清理。升级依赖会影响其他会话，建议固定重要依赖的版本。
 
-### 从任务文件导入 HTML 原型
+### 新建和修改 HTML 原型
 
-修改按钮文案、颜色或间距时，直接用 [`edit_online_html` 局部替换](#编辑文档与-html)。成功后即可结束。用户明确要求验证或发现具体问题时，再检查相关部分。
+在空白 HTML 中说「做一个渠道预算分配页」，Agent 会用 [html-prototype](skills/html-prototype/SKILL.md) 在当前文件中生成原型。要保留原文件，可以明确说「另建一个 HTML 文件」。也可以在需求文档中输入 `/skill:html-prototype 根据这份需求做一个交互原型`。
+
+修改已有或捕获的页面也使用同一技能。改按钮文案、颜色或间距，可以根据当前页面直接提交一批[局部修改](#编辑文档与-html)。用户要求测试或出现具体异常时，再检查相关部分。需要同时交付图文 PRD 时，由 [prd-writing](skills/prd-writing/SKILL.md) 负责文档内容和截图编排。
+
+- 静态页面优先给出可直接替换的源码。长页面会保留文件开头、正文、结尾和提问中提到的标签附近的片段。
+- 捕获页和脚本生成的页面优先使用编辑器中已渲染的结构。只有文件版本一致才会采用。表格会给出列位置，长表只取样本行。预览尚未加载时，可使用匹配版本的捕获摘要或源码。
+- `read_online_html({id})` 仍返回完整源码。需要概览时传 `view:"summary"`，需要某一处渲染内容时用 `view:"rendered",selector:"#orders th:nth-child(2)"`。按选择器读取会在隔离浏览器中重新打开已保存的原型，交互状态可能与当前编辑器不同。
+- 只处理当前原型且已有足够页面信息时，部分工具由 Pi 的 `tool_search` 按需加载。Bash 始终可用。明确要求读源码、使用脚本或导入文件时，保留相应工具入口。
 
 如果 Agent 已经在任务目录生成或验证了完整原型，可以直接提交相对路径，无需再输出整页源码。原型应是单个 UTF-8 编码的 `.html` 或 `.htm` 文件。提交前将本地样式、脚本、图片等资源嵌入页面，导入时只会读取该文件。
 
@@ -310,7 +317,23 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 }
 ```
 
-单处替换用 `{id,old_text,new_text}`。仅文档支持追加，用 `edit_online_doc({id,base_version:content_version,append:true,content})`。重写整篇文档或 HTML 时，对应工具传 `{id,replace_all:true,base_version:content_version,content}`。`content_version` 是当前完整正文的 SHA-256 值。版本不匹配会中止修改，重读目标后可基于新版本再提交。
+单处替换用 `{id,old_text,new_text}`。文档与 HTML 均支持 `{id,base_version:content_version,append:true,content}`，HTML 片段会追加到页面正文末尾。重写整篇文档或 HTML 时，对应工具传 `{id,replace_all:true,base_version:content_version,content}`。`content_version` 是当前完整正文的 SHA-256 值。版本不匹配会中止修改，重读目标后可基于新版本再提交。
+
+同名按钮重复出现时，在 `edit_online_html` 的 `list` 项中同时传 `old_text`、`new_text` 和 `grep_online_html` 返回的 `offset`，外层带上同次检索的 `base_version`。位置以 UTF-16 代码单元计，必须与原文精确匹配。`preview_matches` 来自渲染页面，不能用作源码替换位置。
+
+脚本生成的文字可能不在源码中。此时可以用 `css` 改样式，用 `on_render` 修改生成的元素。下例保留原按钮和点击事件，并在切换 Tab 重新绘制后继续生效。
+
+```json
+{
+  "id": "目标文件ID",
+  "base_version": "当前版本",
+  "css": "#publish { font-weight: 600 }",
+  "on_render": "const label = document.querySelector('#publish span'); if (label) label.textContent = '确认发布';",
+  "final_answer": "已更新发布按钮的文案并加粗。"
+}
+```
+
+`on_render` 接收可重复执行的 JavaScript 语句，添加新元素时先判断是否已存在。保存后是普通 HTML、CSS 和 JavaScript。无需给每次修改另加监听器。写入回执会报告内联脚本语法检查情况，不代表页面交互已经过测试。单文件编辑在最后一次写入时用 `final_answer` 附带简短回复。还有后续工作时传空字符串。写入失败或出现语法警告时，任务会继续处理。
 
 划词编辑文档用 `edit_online_doc({id,content})`，选中的 HTML 片段用 `edit_online_html({id,content})`，只传文件 ID 和完整的替换片段。文档内表格选区调用 `edit_online_doc({id,base_version,operations})`，引用中已附表编号和版本。选区内容被截断时，向 `read_online_doc` 或 `read_online_html` 传入 `{id,selection:true,offset}` 补读。工作簿引用带有工作表 ID 和单元格地址，可用 `read_online_table({id,sheet,range})` 补读。
 

@@ -157,7 +157,8 @@ export function agentHistory(docId, sessionId, tool) {
       active = new Map(),
       missingUsage = new Set(),
       byEntry = new Map(),
-      calls = new Map();
+      calls = new Map(),
+      receipts = new Map();
     // Child model calls are already in the live meter. On history replay count
     // their usage once against the owning turn, never as chat turns or tools.
     const owners = new Map(db.prepare(
@@ -217,6 +218,10 @@ export function agentHistory(docId, sessionId, tool) {
         }
       } else if (r.kind === "pi.tool-result") {
         const call = calls.get(r.conv + ":" + r.callId);
+        // For a tool that finishes the submission, Pi points at the assistant
+        // call but the review snapshot belongs to its successful receipt.
+        if (!r.interrupted && !r.failed && ["edit_online_html", "write_online_html", "embed_view_screenshots"].includes(call?.name))
+          receipts.set(turn.lastAssistant, r.id);
         if (call)
           Object.assign(call, {
             status: r.interrupted
@@ -247,7 +252,7 @@ export function agentHistory(docId, sessionId, tool) {
       });
       turn.status = s.status;
       turn.reason = s.reason;
-      if (s.answer) turn.answerEntry = s.answer;
+      if (s.answer) turn.answerEntry = s.status === "done" ? receipts.get(s.answer) ?? s.answer : s.answer;
     }
     for (const t of turns) {
       if (t.status === "unanswered")

@@ -37,7 +37,7 @@ function searchCanvas({ elements, pending }, visit) {
   }
 }
 
-export function runSearch({type, data, args}) {
+export function runSearch({type, data, args, preview}) {
   const { patterns, literal, ignoreCase, context = 0, offset = 0 } = args;
   const limit = args.mode === "count" ? 0 : args.limit ?? 8;
   const queries = patterns.map((text, i) => {
@@ -48,9 +48,20 @@ export function runSearch({type, data, args}) {
       throw Error("第 " + (i + 1) + " 个正则表达式无效。要搜索原文请传 literal:true。");
     }
   });
-  if (typeof data === "string") return patterns.map((pattern, i) => ({
-    pattern, ...searchSource(data, queries[i], { offset, limit, context }),
-  }));
+  if (typeof data === "string") return patterns.map((pattern, i) => {
+    const result = searchSource(data, queries[i], { offset, limit, context });
+    // A rendered label may have no source offset. Keep counts and positions
+    // strictly source-based. Search the sample in the same isolated worker.
+    if (preview) {
+      const hit = searchSource(preview, queries[i], { offset:0, limit:Math.min(limit, 2), context:0 });
+      if (hit.count) {
+        result.preview_count = hit.count;
+        if (limit) result.preview_matches = hit.matches.map(m =>
+          preview.slice(Math.max(0, m.offset - 100), m.offset + Math.min(m.content.length, 80) + 80));
+      }
+    }
+    return {pattern, ...result};
+  });
 
   // Structured data counts matching fields, not repeated substrings in a
   // field. Each keyword has its own cursor measured in matching fields.

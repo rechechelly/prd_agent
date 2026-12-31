@@ -13,7 +13,7 @@ function grepDescription(patterns, details) {
 export const toolDescriptions = {
   list_online_files: "List descendant IDs, titles, types and parents. Use parent_id:null at root. Read by id for content or snapshot path.",
   read_online_doc: "Read a document by id, including its embedded tables. Optional UTF-16 offset/limit. Use view:'tables' for table and block IDs, table:'T1' and range for cells. Formula cells return content and computed value or error. Batch with list. Use selection:true for a selection. Use version and file:'prd' together for history.",
-  read_online_html: "Read HTML prototype source by id. Optional UTF-16 offset/limit. Batch with list. Use selection:true for a selection. Use version and file:'html' together for history.",
+  read_online_html: "Read HTML by id. Prefer view:'summary' for a compact preview or source excerpts with content_version. Use view:'rendered' for missing elements (offline DOM, optional CSS selector). Pass only id for complete source including scripts. Supports UTF-16 offset/limit, batch list, selection:true or historical version with file:'html'.",
   read_online_table: "Read a standalone workbook. Pass id for all sheets, sheet (ID or name) and range for cells. Batch across sheets with {id,list:[{sheet,range},...]}. Cells give address and content, formulas also give computed value or error. For tables inside a document use read_online_doc.",
   read_online_canvas: "Read a canvas by id for element IDs, text and geometry. Optional UTF-16 offset/limit. Batch with list.",
   grep_online_doc: grepDescription(
@@ -22,7 +22,7 @@ export const toolDescriptions = {
   ),
   grep_online_html: grepDescription(
     ["Model", "<select", "<input"],
-    "Search HTML and inline scripts with optional context lines. Returns line, offset and content_version. Reuse unique content or snippet as old_text in edit_online_html.",
+    "Search HTML and scripts. For exact source edits use content, offset and content_version. preview_matches are DOM context for on_render only.",
   ),
   grep_online_table: grepDescription(
     ["Revenue", "Cost", "Margin"],
@@ -35,8 +35,8 @@ export const toolDescriptions = {
   read_online_image: "Inspect an embedded image by file id and image_id. Supply version and file only for history.",
   write_online_folder: "Create a folder with title and parent_id (null at root).",
   edit_online_folder: "Rename or move a folder by id with title or parent_id (null for root).",
-  write_online_html: "Create a self-contained HTML prototype. Use parent_id:null at root. Supply content or import_file:'page.html' for a UTF-8 page in the task directory. Do not retype a local file.",
-  edit_online_html: "Edit HTML by id. Replace one exact old_text with new_text or batch unique edits in list. For a complete page use replace_all:true, base_version and content or import_file:'page.html'. Trust validation.javascript for checked inline scripts. Fix syntax_warning using the new content_version. Finish simple changes on success.",
+  write_online_html: "Create a self-contained HTML prototype draft with title, parent_id (null at root) and either complete content or import_file:'page.html' for an existing task-local UTF-8 file. Returns id, content_version and inline script checks. Use edit_online_html for follow-ups.",
+  edit_online_html: "Edit the current HTML by id and base_version. For <preview> elements use on_render for content and interactions, css for styles. For literal file source use list of exact old_text/new_text pairs, optionally with offset from grep_online_html for duplicates. Append body markup with append:true and content. Replace a whole page with replace_all:true and content or import_file:'page.html'.",
   write_online_doc: "Create a document or PRD. Supply rich HTML in content or use format:'markdown'. Optional operations use edit_online_doc table and media syntax against this content. Use parent_id:null at root.",
   edit_online_doc: "Edit a document by id. Replace unique old_text with new_text, batch replacements in list, or append content with append:true. For whole content use replace_all:true and base_version. Preserve existing tables. For tables/media send only id, base_version and operations. " + documentCellInstructions + " create_table takes headers:['Plan','Fee'],rows:[['Pro','10']]. import_file takes CSV/Excel path and table:'new' or table+cell. For media use {op:'insert_image',path:'chart.png',anchor:'B1',side:'after'} or {op:'insert_video',path:'clip.mp4'}. An existing image_id/video_id can replace path. Omit anchor and side to append. Formula errors roll back the batch.",
   write_online_table: "Create a standalone workbook with initial Sheet1. Add sheets and write formulas in operations. Formula errors roll back creation. Example: e.g. {op:'import_file',path:'sales.csv',sheet:'Sheet1'}. Use parent_id:null at root.",

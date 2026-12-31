@@ -74,5 +74,5 @@ export function sharedDrafts(shared = false) {
 function needsVersion(name, args) {
   if (name === "edit_online_canvas") return (args.list ?? [args]).some(item => (item.elements || item.remove) && !item.base_version);
   if (!["edit_online_doc", "edit_online_html"].includes(name)) return false;
-  return !args.base_version && ["content", "import_file", "old_text", "list", "operations"].some(k => k in args);
+  return !args.base_version && ["content", "import_file", "old_text", "list", "operations", "css", "on_render"].some(k => k in args);
 }

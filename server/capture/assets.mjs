@@ -16,7 +16,9 @@ const types = new Map(Object.entries({
   js: "application/javascript", css: "text/css",
 }));
 const maxBytes = 10 * 1024 * 1024;
+const maxOutlineBytes = 32 * 1024;
 const notFound = () => fault("资源不存在", 404);
+const outlineName = html => createHash("sha256").update(html).digest("hex") + ".outline";
 
 function extension(bytes) {
   const mime = imageMime(bytes);
@@ -61,7 +63,7 @@ export async function saveCapture(origin, snapshot) {
   async function store(data) {
     return put(data, Buffer.isBuffer(data) && data.length <= maxBytes && extension(data));
   }
-  const result = await snapshot(store, {
+  const { outline, ...result } = await snapshot(store, {
     base,
     script: text => put(Buffer.from(text), "js"),
     style: text => put(Buffer.from(text), "css"),
@@ -71,9 +73,17 @@ export async function saveCapture(origin, snapshot) {
       if (file) return { body: file.data, contentType: types.get(file.name.split(".").pop()) };
     },
     reset() { files.clear(); bytes = 0; },
-  });
+  }) ?? {};
   if (!result?.html?.trim()) fault("网页捕获失败，请重试", 422);
   if (Buffer.byteLength(result.html) > 12_000_000) fault("网页过大，无法保存", 413);
+  // Keep the compact offline DOM next to the replay resources, outside the
+  // editable HTML and outside the list of file types the HTTP route serves.
+  if (outline?.content && files.size) {
+    const data = Buffer.from(JSON.stringify(outline));
+    const name = outlineName(result.html);
+    if (data.length <= maxOutlineBytes && files.size < 500 && bytes + data.length <= 50 * 1024 * 1024)
+      files.set(name, { name, data });
+  }
   if (files.size) {
     await fs.mkdir(captureDirectory, { recursive: true, mode: 0o700 });
     await checkDirectory(captureDirectory);
@@ -90,27 +100,47 @@ export async function saveCapture(origin, snapshot) {
   return result;
 }
 
+async function storedBytes(batch, name, limit) {
+  const folder = path.join(captureDirectory, batch);
+  await checkDirectory(captureDirectory);
+  await checkDirectory(folder);
+  const file = await fs.open(path.join(folder, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > limit) notFound();
+    return await file.readFile();
+  } finally {
+    await file.close();
+  }
+}
+
+// Only an exact copy of the saved source can reuse this sample. A new draft
+// or a manually cleared capture directory simply has no stored sample.
+export async function captureOutline(html) {
+  const batch = /\/api\/web-captures\/([^/]+)\//.exec(html.slice(0, 2048))?.[1];
+  if (!batchPattern.test(batch)) return;
+  try {
+    const data = await storedBytes(batch, outlineName(html), maxOutlineBytes);
+    const sample = JSON.parse(data.toString("utf8"));
+    if (typeof sample?.content === "string" && sample.content.length <= 10000)
+      return { content:sample.content, truncated:!!sample.truncated };
+  } catch {
+    // A preview is optional. Source reads never depend on a cached snapshot.
+  }
+}
+
 export async function captureResource(key) {
   const [batch, name, ...extra] = key.split("/");
   const mime = types.get(filePattern.exec(name)?.[1]);
   if (extra.length || !batchPattern.test(batch) || !mime) notFound();
-  const folder = path.join(captureDirectory, batch);
   try {
-    await checkDirectory(captureDirectory);
-    await checkDirectory(folder);
-    const file = await fs.open(path.join(folder, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    try {
-      const info = await file.stat();
-      if (!info.isFile() || info.size > maxBytes) notFound();
-      return { body: await file.readFile(), headers: {
-        "Content-Type": mime, "Content-Length": String(info.size),
-        "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*",
-        "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
-        "Cache-Control": "private, no-cache",
-      } };
-    } finally {
-      await file.close();
-    }
+    const body = await storedBytes(batch, name, maxBytes);
+    return { body, headers: {
+      "Content-Type": mime, "Content-Length": String(body.length),
+      "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*",
+      "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
+      "Cache-Control": "private, no-cache",
+    } };
   } catch (error) {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) notFound();
     throw error;

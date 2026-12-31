@@ -4,6 +4,9 @@ import { cellContent, workbookCellDetails } from "../../shared/workbook-formulas
 import { describeDocumentHits } from "../agent/document-tables.mjs";
 import { effectiveCanvas } from "./canvas-tools.mjs";
 import { contentVersion } from "./online-files.mjs";
+import { captureHint, isCapture } from "./html-source.mjs";
+import { cachedView } from "./html-view.mjs";
+import { captureOutline } from "../capture/assets.mjs";
 import { runSearch } from "./search-runner.mjs";
 
 // Backtracking in a user-supplied expression must never block the server.
@@ -34,7 +37,7 @@ async function isolatedSearch(input, signal) {
 function bounded(answer, source, offset, describe) {
   const share = (42 * 1024) / answer.results.length;
   for (const result of answer.results) {
-    let bytes = Buffer.byteLength(JSON.stringify(result.pattern));
+    let bytes = Buffer.byteLength(JSON.stringify([result.pattern, result.preview_matches]));
     const matches = result.matches;
     for (let i = 0; i < matches.length; i++) {
       const hit = matches[i];
@@ -64,7 +67,7 @@ function bounded(answer, source, offset, describe) {
   return answer;
 }
 
-export function grepOnline(workspace, type, args, scope, signal, workbooks) {
+export async function grepOnline(workspace, type, args, scope, signal, workbooks) {
   const { id, pattern, patterns, selection, version, file, offset = 0 } = args;
   if ((pattern === undefined) === (patterns === undefined))
     throw Error("请用 pattern 搜索一项，或用 patterns 数组批量搜索。两者只能提供一个。");
@@ -93,9 +96,14 @@ export function grepOnline(workspace, type, args, scope, signal, workbooks) {
     }
     info = { id, title:node.title, type:node.type, content_version };
   }
-  const input = { type, data, args:{ ...args, patterns:terms } };
+  const captured = type === "html" && !scope && !selection && isCapture(data);
+  const preview = type === "html" && !scope && !selection && version === undefined
+    ? (cachedView(workspace, id, info.content_version) ?? (captured && await captureOutline(data)))?.content : undefined;
+  const input = { type, data, preview, args:{ ...args, patterns:terms } };
   const finish = results => {
     signal?.throwIfAborted();
+    if (captured && results.some(r => r.count === 0 || r.preview_count))
+      info.edit_hint = captureHint;
     if (type === "doc")
       describeDocumentHits(data, results.flatMap(r => r.matches), {selection, table:info.table, context:args.context});
     return bounded({ ...info, results }, source, offset, describe);

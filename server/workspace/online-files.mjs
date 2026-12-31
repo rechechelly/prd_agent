@@ -5,6 +5,7 @@ import { preserveDocumentTables, readDocumentTables } from "../agent/document-ta
 import { editSourceBody, textEditOperations } from "../../shared/online-file-edit.mjs";
 import { changedSourceRanges } from "./source-search.mjs";
 import { onlineReader } from "./tool-types.mjs";
+import { htmlAdditions, htmlReplacements, missingHtmlText } from "./html-source.mjs";
 import { htmlSyntaxReceipt } from "./html-syntax.mjs";
 import { resolveFile } from "../../shared/assistant-context.mjs";
 import { applyWorkbookOperations, createWorkbook, workbookSheet } from "../../shared/workbook.mjs";
@@ -316,7 +317,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       ...receipt,
       id: item.id, parent_id, title, type,
       ...(source !== undefined && { content_version: contentVersion(source), length: source.length }),
-      ...(type === "html" && htmlSyntaxReceipt(source)),
+      ...(type === "html" && htmlSyntaxReceipt(source, true)),
       ...(type === "spreadsheet" && {
         content_version: receipt?.content_version ?? contentVersion(JSON.stringify(item.workbook)),
         sheets: item.workbook.sheets.map(({ id, name }) => ({ id, name })),
@@ -325,7 +326,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     };
   }
 
-  async function applyEdit({ id, title, parent_id, content, format, append, old_text, new_text, list, replace_all, base_version, ...extra }, checkDocumentBody) {
+  async function applyEdit({ id, title, parent_id, content, format, append, old_text, new_text, list, replace_all, base_version, css, on_render, ...extra }, checkDocumentBody) {
     checkFields(extra);
     if (new_text !== undefined) {
       if (old_text === undefined || content !== undefined) throw Error("new_text 须与 old_text 搭配，并且只传一个新值。");
@@ -339,18 +340,23 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       throw Error("list 需要至少一项替换，且不能与 content、old_text 或 append 混用");
     const fileType = storedDocumentType(n.type);
     const richDocument = fileType === onlineFileTypes.document;
+    const presentation = css !== undefined || on_render !== undefined;
+    if (old_text !== undefined && content === undefined) throw Error("old_text 需要搭配 new_text。");
+    if (presentation && (fileType !== onlineFileTypes.html || !base_version || (!css?.trim() && !on_render?.trim()) ||
+      replace_all || (content !== undefined && old_text === undefined && !append)))
+      throw Error("Use css/on_render with id, base_version and optional literal replacements, outside a full replacement.");
     if (
       append &&
-      (!richDocument ||
+      ((!richDocument && fileType !== onlineFileTypes.html) ||
         content === undefined ||
         old_text !== undefined)
     )
-      throw Error("append 需要文档和正文，并与 old_text 互斥");
+      throw Error("append 需要文档或 HTML 片段 content，并与 old_text 互斥");
     if (format !== undefined && (old_text !== undefined || list !== undefined))
       throw Error("局部源码替换请使用原文 HTML。用 format:markdown、append:true 和 content 可另起文档块。");
     content = documentContent(content, format, richDocument);
     const wholeBody = content !== undefined && old_text === undefined && !append && list === undefined;
-    const partial = old_text !== undefined || list !== undefined;
+    const partial = old_text !== undefined || list !== undefined || presentation;
     if (!wholeBody && replace_all) throw Error("replace_all 仅用于整篇替换。");
     if (!wholeBody && !partial && !append && base_version !== undefined) throw Error("base_version 用于替换正文。");
     let receipt;
@@ -378,27 +384,29 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       if (all.some(f => f.id !== n.id && sameFileSlot(f, moved)))
         throw Error("目标位置有同名文件");
     }
-    if (
-      content !== undefined ||
-      old_text !== undefined ||
-      list !== undefined
-    ) {
+    if (content !== undefined || partial) {
       if (fileType === onlineFileTypes.spreadsheet) throw Error("修改工作簿请用 edit_online_table：零散单元格用 set_cells，连续区域用 fill_range。");
       if (fileType === onlineFileTypes.canvas)
         throw Error("编辑画布图元请使用 edit_online_canvas");
-      if ((!richDocument && fileType !== onlineFileTypes.html) || (content === undefined && list === undefined))
+      if ((!richDocument && fileType !== onlineFileTypes.html) || (content === undefined && list === undefined && !presentation))
         throw Error("该类型不支持此正文操作");
       const body = n.html || "";
       if (wholeBody && (replace_all !== true || !base_version))
         throw Error("局部替换请传 list 或 old_text。整篇替换需先用 " + onlineReader(n.type) + " 读取目标，再传 replace_all:true、base_version（读取结果的 content_version）和完整 content");
       if (base_version !== undefined && base_version !== contentVersion(body))
         throw Error("正文版本不匹配，请用 " + onlineReader(n.type) + " 重读目标片段，基于最新内容修订后使用新的 content_version 作为 base_version");
-      const edits = list
-        ? textEditOperations(list)
-        : [{ content, oldText: old_text, append }];
+      const edits = !list ? [] : richDocument ? textEditOperations(list) : htmlReplacements(n.id, body, list, base_version);
+      if (presentation || (append && !richDocument))
+        edits.push(...htmlAdditions(n.id, body, {css, on_render, fragment:append ? content : undefined}));
+      if (!list && content !== undefined && (richDocument || !append))
+        edits.unshift({content, oldText:old_text, append});
       let edited;
       try { edited = editSourceBody(n.id, body, edits); }
       catch (error) {
+        if (fileType === onlineFileTypes.html && error.code === "missing_text")
+          error.message = missingHtmlText(body, edits[error.item].oldText, error.item);
+        if (fileType === onlineFileTypes.html && error.code === "ambiguous_text")
+          error.message += "\nFor repeated source, pass the matching offset with old_text and new_text in list and supply base_version.";
         if (error.code === "ambiguous_text" && richDocument && /<table\b/i.test(body))
           error.message += "\n按表或列统一修改时，请用 read_online_doc({id,view:'tables'}) 取得表号，再用 edit_online_doc 按范围批量处理。";
         throw error;
@@ -411,12 +419,12 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
         update.html = original;
         const projected = images ? images.projectHtml(original) : after;
         receipt = { content_version: contentVersion(projected), length: projected.length,
-          ...(fileType === onlineFileTypes.html && htmlSyntaxReceipt(projected)),
-          ...(partial && changedSourceRanges(body, after, edited.matches, projected === after)) };
+          ...(fileType === onlineFileTypes.html && htmlSyntaxReceipt(projected, wholeBody)),
+          ...((partial || append && !richDocument) && changedSourceRanges(body, after, edited.matches, projected === after)) };
       }
     }
     if (!Object.keys(update).length) {
-      if ([title, parent_id, content, list].every(value => value === undefined))
+      if ([title, parent_id, content, list, css, on_render].every(value => value === undefined))
         throw Error("请提供要修改的内容");
       return "文件无变化 " + n.id + "。本次操作没有产生新修改。";
     }

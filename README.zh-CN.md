@@ -16,11 +16,11 @@
 
 新建一份文档，把下面这段话发给 Agent。
 
-> 用 prd-writing 做一个渠道预算分配后台。总预算 5 万元，可以调整各渠道预算，实时预览剩余额度，超出预算时禁止提交。交付图文 PRD 和可交互的 HTML 原型。
+> 设计一个渠道预算分配后台。总预算 5 万元，可以调整各渠道预算，实时预览剩余额度，超出预算时禁止提交。交付图文 PRD 和可交互的 HTML 原型。
 
 ![Agent 编写 PRD，生成 HTML 原型并嵌入两张实际页面截图。采纳后打开原型，分别测试超预算和正常调整。](public/readme/agent.zh-CN.gif)
 
-Agent 按照内置的 [prd-writing 技能](skills/prd-writing/SKILL.md)编写需求文档，生成 HTML 原型，再打开原型，把页面和弹窗的截图插回对应章节。你可以在修改处逐条选择 **Keep** 或 **Undo**，也可以在对话里点「全部 Keep」。
+Agent 用 [html-prototype](skills/html-prototype/SKILL.md) 创建 HTML 原型或修改已有页面，用 [prd-writing](skills/prd-writing/SKILL.md) 编写需求文档，把页面和弹窗的截图插回对应章节。你可以在修改处逐条选择 **Keep** 或 **Undo**，也可以在对话里点「全部 Keep」。
 
 动图里，搜索投放原有 12,000 元预算，预算池还剩 5,000 元。试着填入 18,000 元，原型会拦住这次提交。改成 15,000 元，提交后余额就变成了 2,000 元。
 

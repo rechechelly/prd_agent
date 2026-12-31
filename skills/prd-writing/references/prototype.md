@@ -1,6 +1,5 @@
-# HTML prototype
+# Using a prototype in a PRD
 
-- Use a single self-contained HTML file. Match the supplied design, wording and sample data. Preserve unrelated elements and existing interactions when editing.
-- Show the requested layout and controls. For a requested dialog, let its entry button open the form and its close action return to the page. Use the supplied field labels, choices, defaults and button text.
-- Keep the demonstration lightweight. Add complex validation or follow-up screens only on explicit request.
-- For embedded screenshots, mark each capture target with data-prd-view and use the matching name in the document's data-prd-shot. Use window.showPrdView(name) to show a hidden view before capture.
+- Describe the supplied page and dialogs in display order. Match visible labels, field choices and sample values. Keep the prototype unchanged when only the PRD was requested.
+- For a requested new or revised companion, use `html-prototype`. Agree on view names shared by the HTML and PRD before writing image slots.
+- Pair each PRD image's `data-prd-shot` with a prototype `data-prd-view`. Hidden dialogs can use `window.showPrdView(name)`. Report any missing view and preserve existing screenshots.

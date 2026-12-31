@@ -2,6 +2,7 @@ import { parse, parseFragment, serialize } from "parse5";
 import { init, parse as importsOf } from "es-module-lexer";
 import { replayScript, wrapScript } from "./replay.mjs";
 import { sprite } from "./snapshot.mjs";
+import { describeView } from "../../shared/html-preview.mjs";
 
 const attr = (el, name) => el.attrs.find(a => a.name === name)?.value;
 function set(el, name, value) {
@@ -167,10 +168,26 @@ export async function interactiveHTML(record, store, batch) {
   if (Buffer.byteLength(output) <= 12_000_000) return { html: output, missing, interactive: true };
 }
 
+export async function openCapturedFrame(check, html, base) {
+  const shell = new URL("preview", base).href;
+  // Commit the sandbox before loading any modules. Otherwise Chromium may
+  // request the first import before interception is active in the new frame.
+  await check.route(shell, route => route.fulfill({
+    contentType: "text/html",
+    body: `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
+      <iframe sandbox="allow-scripts allow-forms" srcdoc="<!doctype html>"
+        style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`,
+  }));
+  await check.goto(shell);
+  const frame = check.frames()[1];
+  await frame.setContent(html);
+  return frame;
+}
+
 // Try the actual saved shell with a fresh profile and no access to the source
 // site. A broken boot or a redirect back to login should not replace a useful
 // screen with a blank file. No business controls are exercised here.
-export async function canReopen(page, html, batch) {
+export async function checkReplay(page, html, batch) {
   const original = await page.locator("body").innerText({ timeout: 1500 });
   // The surrounding dashboard text can match even when a chart's data or
   // drawing code is missing. Count chart surfaces, not transient hover layers.
@@ -190,18 +207,7 @@ export async function canReopen(page, html, batch) {
     });
     const check = await context.newPage();
     check.setDefaultTimeout(3000);
-    const shell = new URL("preview", batch.base).href;
-    // Commit the sandbox before loading any modules. Otherwise Chromium may
-    // request the first import before interception is active in the new frame.
-    await check.route(shell, route => route.fulfill({
-      contentType: "text/html",
-      body: `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
-        <iframe sandbox="allow-scripts allow-forms" srcdoc="<!doctype html>"
-          style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`,
-    }));
-    await check.goto(shell);
-    const frame = check.frames()[1];
-    await frame.setContent(html);
+    const frame = await openCapturedFrame(check, html, batch.base);
     await frame.waitForFunction(({ words, charts }) => {
       if (location.href !== "about:srcdoc" || document.readyState !== "complete") return false;
       if (charts) {
@@ -213,7 +219,11 @@ export async function canReopen(page, html, batch) {
       if (!words.length) return text.trim() || document.querySelector("img,canvas,svg,button,input");
       return words.filter(w => text.includes(w)).length >= words.length * 0.6;
     }, { words: samples, charts }, { polling: 100, timeout: 3000 });
-    return true;
+    // Reuse the verified offline page. The outline must never rely on the
+    // logged-in browser or require another browser launch during editing.
+    const view = await frame.evaluate(describeView).catch(() => undefined);
+    if (typeof view?.content === "string" && view.content.length <= 10000)
+      return {content:view.content, truncated:!!view.truncated};
   } finally {
     await context.close();
   }

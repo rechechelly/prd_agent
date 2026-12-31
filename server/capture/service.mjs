@@ -3,7 +3,7 @@ import { fault } from "../storage.mjs";
 import { openCaptureBrowser, isCaptureURL } from "./browser.mjs";
 import { trackCapture } from "./snapshot.mjs";
 import { pageDocument, recordPage } from "./recording.mjs";
-import { canReopen, interactiveHTML } from "./interactive.mjs";
+import { checkReplay, interactiveHTML } from "./interactive.mjs";
 import { saveCapture } from "./assets.mjs";
 
 const invalid = () => fault("捕获操作无效");
@@ -167,7 +167,10 @@ export function createCaptureService(origin, openBrowser = openCaptureBrowser) {
             try {
               const html = await pageDocument(page, record);
               const candidate = html && await interactiveHTML({ ...record, html }, store, batch);
-              if (candidate && await canReopen(page, candidate.html, batch)) snapshot = candidate;
+              if (candidate) {
+                const outline = await checkReplay(page, candidate.html, batch);
+                snapshot = {...candidate, outline};
+              }
             } catch {
               // Unsupported page scripts and offline boot failures use the rendered snapshot below.
             }

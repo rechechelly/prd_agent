@@ -15,18 +15,26 @@ function diagnostic(error, code, firstLine) {
 
 // Advisory only. Bound parsing and compilation work on the synchronous write
 // path, and keep the first actionable error. Never execute any page code.
-export function htmlSyntaxReceipt(html) {
+export function htmlSyntaxReceipt(html, summarize = false) {
   let checked = 0, omitted;
+  const markup = {};
   const receipt = (javascript, reason) => ({
     validation: { javascript, scripts_checked: checked, ...(reason && { reason }) },
+    ...(summarize && Object.keys(markup).length && { markup }),
   });
   const incomplete = reason => receipt(checked ? "partial" : "skipped", reason);
   if (html.length > 1_000_000) return incomplete("size_limit");
-  if (!/<script\b/i.test(html)) return incomplete("no_inline_script");
+  if (!summarize && !/<script\b/i.test(html)) return incomplete("no_inline_script");
   try {
     const stack = [parse(html, { sourceCodeLocationInfo: true })];
     while (stack.length) {
       const node = stack.pop();
+      if (summarize) {
+        if (node.tagName === "title" && !markup.title)
+          markup.title = node.childNodes[0]?.value?.trim().slice(0, 96);
+        if (["table", "button", "input", "select", "form", "dialog"].includes(node.tagName))
+          markup[node.tagName] = (markup[node.tagName] || 0) + 1;
+      }
       if (node.tagName === "script") {
         const type = node.attrs.find(a => a.name === "type")?.value.trim().toLowerCase();
         if (type && type !== "module" && !classicType.test(type)) continue; // Data block.

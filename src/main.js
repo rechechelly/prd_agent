@@ -14,7 +14,7 @@ import { markdownInsertion } from "./editor/completion-range";
 import { editorSearch } from "./editor/text-search";
 import { searchShortcut } from "./editor/find-replace";
 import { installSourceEditor } from "./workspace/source-editor";
-import { capturePreview } from "./review/capture-preview";
+import { capturePreview, sampleCapture } from "./review/capture-preview";
 import { installWebCapture } from "./workspace/web-capture";
 import { emptyHtml, sourceEdits } from "./workspace/html-source";
 import { installSheetImport, spreadsheetPage } from "./workspace/spreadsheet/page";
@@ -307,12 +307,13 @@ function updateHtmlView(sourceDiff, renderSource = doc.html) {
   $("renderMode").setAttribute("aria-pressed", String(!rawMode));
   $("sourceMode").setAttribute("aria-pressed", String(rawMode));
   const frame = $("resultFrame");
-  const previewHTML = capturePreview(renderSource + '<script>addEventListener("keydown",e=>{if(e.isTrusted&&!e.isComposing&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&/^[fg]$/i.test(e.key)){e.preventDefault();parent.postMessage({fileSearch:e.key.toLowerCase()},"*")}},true)</script>');
+  const previewHTML = capturePreview(renderSource + '<script>addEventListener("keydown",e=>{if(e.isTrusted&&!e.isComposing&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&/^[fg]$/i.test(e.key)){e.preventDefault();parent.postMessage({fileSearch:e.key.toLowerCase()},"*")}},true)</script>', true);
   if (
     !rawMode &&
     (frame.hidden || frame.getAttribute("srcdoc") !== previewHTML)
   ) {
     const fresh = frame.cloneNode(false);
+    fresh.previewSource = renderSource;
     fresh.hidden = false;
     fresh.srcdoc = previewHTML;
     frame.replaceWith(fresh);
@@ -1641,6 +1642,8 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       if (bookmark && targetsFile(bookmark, session, owner)) editIndex = pending.editIndex = bookmark.editIndex;
       await flush();
       renderQuotes();
+      const htmlPreview = owner === doc && owner.type === "交互 HTML" && !refs.some(ref => ref.kind === "range")
+        ? await sampleCapture($("resultFrame"), owner.html) : undefined;
       const r = await streamChat(
         {
           doc: owner.id,
@@ -1648,6 +1651,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
           mode: "chat",
           modelId,
           question: q,
+          htmlPreview,
           refs,
           chatId: session.id,
           requestId: msg.requestId,
