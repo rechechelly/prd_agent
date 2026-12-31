@@ -1,6 +1,6 @@
 ---
 name: html-prototype
-description: Create or update a single-file HTML prototype in PaperSail. Use for new pages from a brief, PRD or screenshot, blank HTML editors, and changes to existing or captured pages, including layouts, labels, dialogs, filters and sample data.
+description: Build single-file HTML prototypes from briefs, PRDs or screenshots and edit existing or captured pages. Use edit_online_html for targeted changes and import_file to submit a finished local page by path without printing its source in Bash.
 ---
 
 Build the requested product demo directly. Use the supplied brief or page first. Read only missing details. Answer questions without editing. Only write a PRD when requested, using `prd-writing`.
@@ -11,7 +11,6 @@ Match the layout, language, labels and values in the brief or screenshots. Fill 
 
 - Fill a **blank HTML editor** (including starter text) with `edit_online_html({id,base_version:content_version,replace_all:true,content})`.
 - For a **separate file** or a new prototype from a PRD, use `write_online_html({parent_id,title,content})` with a descriptive .html title. Use the requested parent ID, null at the root, or the PRD ID for a companion page.
-- Import a ready UTF-8 page via `import_file` in place of content. Pass the actual task-relative .html or .htm path without retyping the file.
 - For an illustrated PRD, match `data-prd-view` to `data-prd-shot` and expose hidden views via `window.showPrdView(name)`.
 
 ## Edit an existing page
@@ -23,6 +22,14 @@ Batch local changes in one `edit_online_html` with the same id and latest conten
 - **Rendered preview**. These elements already exist in the running page. Edit them with `on_render` and optional `css`. Copying preview tags into old_text will fail when the app generates them. The host reapplies your JS statements after redraws. Guard inserted elements and event listeners against duplicates.
 - **Literal source**. Use a list of exact old_text/new_text pairs. Include a unique neighboring tag for repeated labels or use the exact offset from grep_online_html. Change a repeated template once and keep its dataset.
 - **Missing target**. Read the needed source directly or batch labels in `grep_online_html`. For a missing generated element, use `read_online_html` with `view:"rendered"` and a selector. If a source match fails for an element visible in the preview, switch to on_render. The replay bundle and its local copy lack generated markup.
+
+## Submit a finished local page
+
+Use Bash to generate or test a page when needed. If you already have a complete, self-contained UTF-8 `.html` or `.htm` file, pass its relative path in `import_file` and omit `content`. Never use Bash or `read` to print, split, JSON-encode or reread the page just to submit it.
+
+- Update the current page with `edit_online_html({id,base_version:content_version,replace_all:true,import_file:"page.html"})`. Use the version the copy was based on. Reconcile any newer changes before submitting.
+- Create a separate file with `write_online_html({parent_id,title,import_file:"page.html"})`.
+- If the file is in the private Linux `/tmp`, copy it once to an unused filename, e.g. `cp /tmp/work/new.html ./page.html`, then import `page.html`.
 
 ## Common requests
 

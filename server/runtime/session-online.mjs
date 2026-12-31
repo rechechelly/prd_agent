@@ -7,6 +7,57 @@ const sha256 = data => createHash("sha256").update(data).digest("hex");
 const cacheFor = key => path.join(directory, "agent-online", key);
 export const sessionCache = identity => cacheFor(sha256(identity));
 const removeTree = folder => fs.rm(folder, { recursive: true, force: true });
+const workParent = path.join(directory, "agent-work");
+const stageName = /^run-[a-zA-Z0-9]{6}$/;
+
+// The session owns one short directory name (Linux also puts a Unix socket
+// here). A pause from an older release can register its existing directory.
+// Both the pointer and the owner marker are outside the shell's writable roots.
+export async function sessionStage(identity, pausedStage) {
+  const key = sha256(identity), cache = cacheFor(key);
+  await fs.mkdir(cache, { recursive: true, mode: 0o700 });
+  await fs.mkdir(workParent, { recursive: true, mode: 0o700 });
+  const parent = await fs.realpath(workParent);
+  const pointer = path.join(cache, ".stage");
+  const name = await fs.readFile(pointer, "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  const existing = pausedStage || name;
+  if (existing) {
+    if (!stageName.test(existing) || (name && name !== existing))
+      throw Error("工作目录与当前会话不匹配");
+    const stage = path.join(parent, existing);
+    const info = await fs.lstat(stage).catch(error => {
+      if (pausedStage || error.code !== "ENOENT") throw error;
+    });
+    if (info) {
+      if (!info.isDirectory() || await fs.readFile(path.join(stage, ".session"), "utf8") !== key)
+        throw Error("工作目录与当前会话不匹配");
+      if (!name) await fs.writeFile(pointer, existing, { flag: "wx" });
+      return stage;
+    }
+  }
+  const stage = await fs.mkdtemp(path.join(parent, "run-"));
+  try {
+    await fs.writeFile(path.join(stage, ".session"), key, { flag: "wx" });
+    const tmp = path.join(cache, ".stage-" + randomUUID());
+    await fs.writeFile(tmp, path.basename(stage), { flag: "wx" });
+    await fs.rename(tmp, pointer);
+    return stage;
+  } catch (error) {
+    await removeTree(stage);
+    throw error;
+  }
+}
+
+// Host-owned checkpoints and mounts are disposable once a request settles.
+// Never delete the agent's working files or private /tmp between messages.
+export async function clearRunState(stage) {
+  for (const name of await fs.readdir(stage)) {
+    if (name === "inputs" || name === "online" || name.endsWith(".json"))
+      await removeTree(path.join(stage, name));
+  }
+}
 
 function checkName(name) {
   if (typeof name !== "string" || !name || name.startsWith(".") || /[\/\\\x00-\x1f]/.test(name))
@@ -90,14 +141,13 @@ export async function sessionOnline(stage, identity) {
 export async function removeSessionOnline(identity) {
   const key = sha256(identity);
   await removeTree(cacheFor(key));
-  const parent = path.join(directory, "agent-work");
-  const entries = await fs.readdir(parent, { withFileTypes: true }).catch(error => {
+  const entries = await fs.readdir(workParent, { withFileTypes: true }).catch(error => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
   for (const entry of entries) {
-    if (!entry.isDirectory() || !/^run-[a-zA-Z0-9]{6}$/.test(entry.name)) continue;
-    const stage = path.join(parent, entry.name);
+    if (!entry.isDirectory() || !stageName.test(entry.name)) continue;
+    const stage = path.join(workParent, entry.name);
     try {
       if (await fs.readFile(path.join(stage, ".session"), "utf8") === key)
         await removeTree(stage);

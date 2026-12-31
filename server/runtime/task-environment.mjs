@@ -50,7 +50,7 @@ export function taskBash(network) {
   return {
     ...bash,
     description: bash.description + taskPathHint() +
-      " The working directory is fixed for this task. Use read-only ../online/<name> snapshots directly. cd, pushd and popd are unavailable. Reuse installed tools. pip, npm, Playwright browsers and fonts persist across tasks. If a browser is needed, try Python Playwright with its default launch first. Its binaries use $PLAYWRIGHT_BROWSERS_PATH and may be absent from PATH. Put CLI executables in $TASK_PACKAGES/bin or ~/.local/bin (on PATH), Linux fonts in ~/.local/share/fonts. Keep task data and credentials out of shared directories.",
+      " The working directory and its files persist across requests in this chat. Use the current request's read-only ../online/<name> snapshots directly. cd, pushd and popd are unavailable. Reuse installed tools. pip, npm, Playwright browsers and fonts persist across tasks. If a browser is needed, try Python Playwright with its default launch first. Its binaries use $PLAYWRIGHT_BROWSERS_PATH and may be absent from PATH. Put CLI executables in $TASK_PACKAGES/bin or ~/.local/bin (on PATH), Linux fonts in ~/.local/share/fonts. Keep task data and credentials out of shared directories.",
   };
 }
 
@@ -67,15 +67,12 @@ class TaskEnvironment extends NodeExecutionEnv {
   }
 }
 
-export async function createStage() {
-  const parent = path.join(directory, "agent-work");
-  await fs.mkdir(parent, { recursive: true, mode: 0o700 });
-  return fs.mkdtemp(path.join(await fs.realpath(parent), "run-"));
-}
-
-export async function taskEnvironment(stage, files, skills, resumed = false, identity) {
+export async function taskEnvironment(stage, files, skills, identity) {
   const inputs = path.join(stage, "inputs");
   const online = await sessionOnline(stage, identity);
+  // Re-authorize inputs and mounted skills on every request. The local
+  // editable copies and derived files live separately in work and tmp.
+  await fs.rm(inputs, { recursive: true, force: true });
   await fs.mkdir(path.join(inputs, "skills"), { recursive: true });
   for (const [name, data] of Object.entries(files)) {
     await fs.writeFile(path.join(inputs, name), typeof data === "function" ? data() : data);
@@ -87,8 +84,8 @@ export async function taskEnvironment(stage, files, skills, resumed = false, ide
       path.join(inputs, "network.py"),
     );
   }
-  // Only these workspace directories survive task cleanup. The host never
-  // imports packages installed by an agent or follows links inside them.
+  // These two locations are shared across sessions. The host never imports
+  // packages installed by an agent or follows links inside them.
   for (const dir of [managedSkillDirectory, packageDirectory]) {
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     if (!(await fs.lstat(dir)).isDirectory()) throw Error("工作区技能和依赖需要存放在独立目录中");
@@ -135,7 +132,7 @@ export async function taskEnvironment(stage, files, skills, resumed = false, ide
     async function makeDirectory(folder) {
       try { await fs.mkdir(folder, { mode: 0o700 }); }
       catch (error) {
-        if (!resumed || error.code !== "EEXIST" || !(await fs.lstat(folder)).isDirectory()) throw error;
+        if (error.code !== "EEXIST" || !(await fs.lstat(folder)).isDirectory()) throw error;
       }
     }
     await makeDirectory(work);
@@ -146,7 +143,7 @@ export async function taskEnvironment(stage, files, skills, resumed = false, ide
         await fs.copyFile(path.join(inputs, file), path.join(work, file),
           fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
       } catch (error) {
-        if (!resumed || error.code !== "EEXIST") throw error;
+        if (error.code !== "EEXIST") throw error;
       }
     }
     await mountLink(agentDirectory, path.join(work, ".agents"));

@@ -1,5 +1,4 @@
 import { sharedDrafts } from "./shared-drafts.mjs";
-import { createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
 import { childCwd } from "./subagent.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { selectionScope } from "./selection.mjs";
@@ -17,7 +16,7 @@ import { loopPolicy, EndToolRound, compactionSettings, repeatedToolFailures } fr
 import {
   agentInstructions,
   agentInput,
-  pageSkills,
+  pageOutputs,
   prototypeDraftStatus,
   continuationInput,
   continueProse,
@@ -39,10 +38,8 @@ import { settleDraft, workspaceDelivery } from "./draft-action.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  createStage,
-  taskEnvironment,
-} from "../runtime/task-environment.mjs";
+import { taskEnvironment } from "../runtime/task-environment.mjs";
+import { clearRunState, sessionStage } from "../runtime/session-online.mjs";
 import { openTaskNetwork } from "../runtime/task-network.mjs";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { calculateContextTokens, estimateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -58,7 +55,7 @@ import {
   hookTask,
 } from "@earendil-works/pi-durable";
 import { openChatHarness, closeChatHarness, consumeQueued, messageQueue, WorkspaceRun, WorkspaceAnswer, workspaceSnapshot } from "./queue.mjs";
-import { checkpointStage, draftManifest, readDraft, readWorkspaceCheckpoint, workspaceCheckpoints } from "./workspace-checkpoint.mjs";
+import { draftManifest, readDraft, readWorkspaceCheckpoint, workspaceCheckpoints } from "./workspace-checkpoint.mjs";
 import { directory, fault, seal, unseal } from "../storage.mjs";
 const active = new Map();
 export const isSessionRunning = session => active.has(sessionStore(session));
@@ -116,7 +113,7 @@ export async function runAgent(
     network,
     savePause,
     admitted = false,
-    keepStage = false,
+    keepCheckpoint = false,
     didPause = false,
     meter;
   try {
@@ -140,16 +137,25 @@ export async function runAgent(
         !(record?.status === "completed" && req.resumeFrom === record.requestId))
       fault("暂停状态已变化，请刷新会话后继续", 409);
     const continuing = !!bookmark && req.requestId === bookmark.requestId;
-    let saved, previousStage;
+    let saved;
     const stagedOwner = bookmark?.fileId || session.sourceId;
     if (continuing && stagedOwner !== ownerId) fault("继续请求时需要使用原文件", 409);
-    if (bookmark) previousStage = await fs.realpath(checkpointStage(bookmark));
-    if (previousStage && stagedOwner === ownerId) {
-      saved = await readWorkspaceCheckpoint(previousStage, identity, bookmark);
+    // Request IDs govern Pi continuation, not the lifetime of local files.
+    // Keep a prior pause recoverable if admitting the next message fails.
+    keepCheckpoint = !!bookmark;
+    stage = await sessionStage(identity, bookmark?.stage);
+    if (bookmark && stagedOwner === ownerId) {
+      saved = await readWorkspaceCheckpoint(stage, identity, bookmark);
       if (req.draftAction) {
-        const result = await settleDraft(identity, bookmark, previousStage, req.draftAction, saved, doc, docs);
-        stage = previousStage;
+        const result = await settleDraft(identity, bookmark, stage, req.draftAction, saved, doc, docs);
+        keepCheckpoint = false;
         return result;
+      }
+      // A follow-up can reuse local files without pinning an untouched online
+      // body to the old request. A pending edit still needs its original base.
+      if (!continuing && saved.current === saved.baseHtml) {
+        saved.baseHtml = doc.html ?? "";
+        saved.current = saved.baseHtml;
       }
       doc = {
         ...doc,
@@ -165,9 +171,6 @@ export async function runAgent(
         req.externalApi = JSON.parse(unseal(saved.externalApi));
     }
     if (typeof p === "function") p = p(recovering ? bookmark.modelId : req.modelId);
-    // Only resuming the same request may reuse generated scripts and outputs.
-    keepStage = continuing;
-    stage = continuing ? previousStage : await createStage();
     // Explicit selections are bound to the saved revision the user selected.
     const scoped = req.refs?.some(ref => ref.kind === "range");
     const { drafts, refs: inherited, selections } = scoped ? { drafts: new Map(), refs: [] } : await forkDrafts(identity, docs);
@@ -249,7 +252,7 @@ export async function runAgent(
       ],
       files, scope, model, images, sheetReferences,
     );
-    const environment = await taskEnvironment(stage, files, skillSet, continuing, identity);
+    const environment = await taskEnvironment(stage, files, skillSet, identity);
     const { env, inputs, mountSkills, online, childEnvironment } = environment;
     network = await openTaskNetwork(stage, req.externalApi);
     const toolCalls = continuing
@@ -314,9 +317,10 @@ export async function runAgent(
       !/<body>\s*<p>(?:请编辑你的 HTML 文档|Edit your HTML document)<\/p>\s*<\/body>/i.test(currentHtml);
     // Quoted UI labels (e.g. “查看文档”) aren't requests for other files.
     const requestText = (req.question || "").replace(/^\s*\/skill:[a-z0-9-]+|“[^”\n]*”|「[^」\n]*」|"[^"\n]*"/g, "");
+    const outputs = !scope && !named ? pageOutputs(requestText) : {};
     const selectedSkills = named ? [named] : [
       ...(isWorkbookAnalysis ? ["workbook-analysis"] : []),
-      ...(!scope ? pageSkills(requestText, htmlEditor) : []),
+      ...(outputs.prd ? ["prd-writing"] : []),
     ].filter(name => {
       const skill = catalog.skills.get(name);
       return skill && !skill.manual;
@@ -329,7 +333,7 @@ export async function runAgent(
     // A prototype built from a brief can use the same generation settings.
     // Keep the full document tools and normal multi-file completion checks.
     const prototypeFromBrief = !scope && doc.type === "文档" && !req.externalApi && !references.hasTableUpload &&
-      !isWorkbookAnalysis && selectedSkills.includes("html-prototype");
+      !isWorkbookAnalysis && (named === "html-prototype" || outputs.html);
     const moarkFlash = (focusedHtml || prototypeFromBrief) && new URL(p.base).hostname === "api.moark.com" &&
       /^deepseek-v4(?:[.]\d+)?-flash(?:-|$)/i.test(p.model);
     const available = new Map();
@@ -372,20 +376,6 @@ export async function runAgent(
       compactTool,
       env,
     });
-    if (focusedHtml && existingPage) {
-      // Reading and searching the online file are always direct. Secondary
-      // local file helpers can load on demand for a complete preview.
-      const pageOnly = !usesTaskFiles && !references.list.length;
-      const rendered = pageOnly && preview && !preview.truncated &&
-        !/源码|源代码|代码|本地|读[取出]|文件|调试|\b(?:files?|local|sources?|code|debug|read)\b/i.test(req.question);
-      for (const tool of tools) {
-        if (/_online_(doc|canvas|table|folder)$/.test(tool.name) || tool.name === "embed_view_screenshots" ||
-            (pageOnly && tool.name === "read_online_image" && !/<img\b/i.test(currentHtml)) ||
-            (rendered && ["read", "write", "edit"].includes(tool.name)))
-          tool.deferred = true;
-      }
-      tools.push(createToolSearchTool());
-    }
     const harness = () => h;
     const taskTools = executionTools(shared.bind(tools, { environment, harness, work }), harness, req.question, reviewDelayMs);
     const registry = createRegistry();
@@ -517,7 +507,7 @@ export async function runAgent(
       ...(deepseek && { thinkingLevel: "off" }),
       extensions: [sharedExt, ext],
       tools: taskTools,
-      ...(!continuing && { modelTools: null }),
+      modelTools: null,
       maxTurns: loopPolicy.maxTurns,
       instructions: agentInstructions({
         canvas,
@@ -694,11 +684,9 @@ export async function runAgent(
         return id;
       }, ctx);
       associated = { ...next, submissionId: id };
-      keepStage = admitted = true;
+      keepCheckpoint = admitted = true;
       if (initial && !continuing)
         await workspace.snapshots.record(identity, submittedUserEntry(identity, requestId), false);
-      if (initial && previousStage && previousStage !== stage)
-        await fs.rm(previousStage, { recursive: true, force: true });
       return h.submission(id, ctx);
     }
     savePause = async () => {
@@ -719,7 +707,7 @@ export async function runAgent(
     let sub;
     if (recovering) {
       work.bind(bookmark.admission, root.id);
-      keepStage = admitted = true;
+      keepCheckpoint = admitted = true;
       sub = await h.submission(bookmark.submissionId, ctx);
       const receipt = await sub.status(ctx);
       if (receipt.status === "unanswered" && receipt.reason === "aborted")
@@ -897,7 +885,7 @@ export async function runAgent(
       (await tx.doc(WorkspaceRun)).current = { status: "completed", requestId, fileId: ownerId, refs: req.refs || [],
         ...(req.editIndex !== undefined && { editIndex: req.editIndex }) };
     }, ctx);
-    keepStage = false;
+    keepCheckpoint = false;
     return out;
   } catch (error) {
     if (error !== paused) {
@@ -908,23 +896,25 @@ export async function runAgent(
         const state = await sub?.status(ctx);
         if (state?.status === "done" || state?.status === "unanswered") {
           await h.commit(async tx => { (await tx.doc(WorkspaceRun)).current = null; }, ctx);
-          keepStage = false;
+          keepCheckpoint = false;
         }
       }
       throw error;
     }
     await savePause();
-    keepStage = didPause = true;
+    keepCheckpoint = didPause = true;
     return { status: "paused", requestId };
   } finally {
     try {
       if (h) await closeChatHarness(identity, h);
     } finally {
-      active.delete(identity);
-      finish({ status: didPause ? "paused" : "ended" });
-      network?.close();
-      if (stage && !keepStage)
-        await fs.rm(stage, { recursive: true, force: true });
+      try {
+        network?.close();
+        if (stage && !keepCheckpoint) await clearRunState(stage);
+      } finally {
+        active.delete(identity);
+        finish({ status: didPause ? "paused" : "ended" });
+      }
     }
   }
 }
