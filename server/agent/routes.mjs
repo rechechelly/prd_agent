@@ -50,7 +50,7 @@ function archiveResponse(file, out, input) {
   const delivery = recordWorkspaceFiles(file.id, workspaceFiles, workspaceChanges, input.question,
     input.chatId, out.conversationId, out.answerEntry ?? input.requestId);
   // An acknowledged delivery is already present in the saved workspace.
-  if (!delivery || finishedDelivery) return { ...chat, ...(delivery && { delivery }) };
+  if (!delivery || finishedDelivery || chat.stopReason === "length") return { ...chat, ...(delivery && { delivery }) };
   const summary = [];
   if (delivery.files.length) summary.push("已创建 " + delivery.files.map(f => f.title).join("、"));
   if (delivery.changes.length) summary.push("已处理 " + delivery.changes.length + " 个文件的修改，可打开对应文件预览");

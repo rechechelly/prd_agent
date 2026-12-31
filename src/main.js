@@ -1289,10 +1289,18 @@ function chat(focusIndex) {
         continue;
       }
       if (m.userOnly) { area.append(block); continue; }
-      const reply = document.createElement("div");
-      reply.className = "agentReply";
-      renderChatMarkdown(editor, reply, m.answer || "");
-      block.append(reply);
+      if (m.answer) {
+        const reply = document.createElement("div");
+        reply.className = "agentReply";
+        renderChatMarkdown(editor, reply, m.answer);
+        block.append(reply);
+      }
+      if (m.stopReason === "length") {
+        const notice = document.createElement("small");
+        notice.setAttribute("role", "status");
+        notice.textContent = ui("本轮已达到输出上限。在当前会话发送“继续”即可接着处理。");
+        block.append(notice);
+      }
       const actions = document.createElement("div");
       actions.className = "replyActions";
       const copy = document.createElement("button");
@@ -1307,7 +1315,7 @@ function chat(focusIndex) {
           toast(ui("请选中回复后复制"));
         }
       };
-      actions.append(copy);
+      if (m.answer) actions.append(copy);
       if (online) actions.append(branchButton(file, session, m, "assistant"));
       if (m.createdAt) {
         const time = document.createElement("time");
@@ -1706,6 +1714,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       if (!docs.includes(owner) && !folders.includes(owner)) return;
       Object.assign(msg, {
         answer: r.draftAction ? ui(r.answer) : r.answer,
+        ...(r.stopReason === "length" && { stopReason: "length" }),
         answerEntry: r.answerEntry,
         userEntry: r.userEntry,
         toolCalls: r.toolCalls,

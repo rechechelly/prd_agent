@@ -78,7 +78,7 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 
 | 需要修改的行为 | 入口 |
 | --- | --- |
-| Agent 系统指令、文件上下文、用户消息、错误纠正和截断续写提示 | [server/agent/prompts.mjs](server/agent/prompts.mjs) 中的 `agentInstructions`、`agentInput`、`continuationInput` |
+| Agent 系统指令、文件上下文、用户消息、错误纠正和空结果补救提示 | [server/agent/prompts.mjs](server/agent/prompts.mjs) 中的 `agentInstructions`、`agentInput`、`continuationInput` |
 | FIM 补全 | [前端请求](src/workspace/fim.js) 在光标处截取上下文。[正文和代码](shared/fim-text.mjs) 接收插入文本，[文档表格和工作表](shared/fim-cells.mjs) 接收同一格式的单元格映射。[服务端代理](server/models/fim.mjs) 从独立配置取得密钥，转发请求并返回补全文本。 |
 | 在线正文修改 | Tab 采纳、文档正文修改 `edit_online_doc` 和 HTML 修改 `edit_online_html` 共用 [shared/online-file-edit.mjs](shared/online-file-edit.mjs)。两个编辑器将候选绑定到文件 ID、正文快照和光标位置。预览由编辑器装饰层绘制。采纳时以一次可撤销的事务写入 Markdown 或源码，后续未标记的内容保留。 |
 | 工具循环及重试、压缩策略 | [server/agent/policy.mjs](server/agent/policy.mjs) 的 `loopPolicy`，以及 [server/agent/run.mjs](server/agent/run.mjs) 的 `runAgent` |
@@ -103,7 +103,7 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 | 行为 | 默认值和含义 | 调整位置 |
 | --- | --- | --- |
 | Agent 工具循环 | 支持[并行调用](#并行工具进度与停止)，含在线写入等顺序操作时整轮串行。普通轮数不限。连续 3 轮使用相同工具及参数且整轮均返回相同错误时停止，并显示失败原因。Pi 开启重试及自动上下文压缩，流超时为 120 秒 | `server/agent/policy.mjs` |
-| 错误纠正和截断续写 | `maxCorrections: 2`。纯文本达到输出上限时最多额外续写 3 次。连续 2 次续写都没有推进文件修改时停止自动续写，工具记录保存在会话中 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
+| 错误纠正和输出截断 | `maxCorrections: 2`。遇到 `length` 时，Pi Durable 结束本轮，保留已输出的文字，跳过该次响应里的所有工具调用。PaperSail 不自动重试。在原会话发送“继续”或补充要求后，Pi 会在模型上下文中为缺失的工具结果补上错误说明 | `server/agent/policy.mjs`、`server/agent/run.mjs` |
 | Agent 模型预算 | 会话上下文默认 200,000 token，最低 32,000。接近窗口上限时，Pi 会压缩可归纳的旧消息。`XUYE_MAX_OUTPUT_TOKENS` 是单次输出预算，默认 32,768，可设置为 1–127,999，实际请求还受剩余上下文约束 | `shared/chat-sessions.mjs`、`server/agent/model.mjs`、`server/agent/policy.mjs` |
 | 正文和源码 FIM | 输入停顿后，代码等待 180 ms，正文与文档表格等待 280 ms。双按 Tab 的识别间隔为 280 ms。正文前后窗口按 1,250 和 400 个估算单位截取，代码为 1,650 和 550。ASCII 字符计 0.34，其他字符按 UTF-16 长度估算，实际 token 数由模型决定。少量元数据和相关片段另计。正文自动和手动输出上限分别为 72 和 240 token，代码为 100 和 320 token。 | `src/editor/fim-context.js`、`shared/fim-text.mjs` |
 | 表格 FIM | 独立工作表在选区或内容稳定 600 ms 后自动触发。文档表格和工作表最多采样 512 个非空单元格，值或公式与坐标合计按约 7,600 个字符限量。另附光标、选区和必要的只读引用。自动和手动输出上限分别为 420 和 1,800 token。展开后单次文档表格预览至多 1,800 格，工作簿至多 20 万格。 | `shared/table-completion-context.mjs`、`shared/fim-cells.mjs` |

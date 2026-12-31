@@ -19,7 +19,6 @@ import {
   pageOutputs,
   prototypeDraftStatus,
   continuationInput,
-  continueProse,
   correctToolResult,
 } from "./prompts.mjs";
 import { agentHistory, pausedRequest, pauseKind, transcriptPath, sessionStore, submittedUserEntry } from "./history.mjs";
@@ -262,7 +261,6 @@ export async function runAgent(
     const currentFile = { ...await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles ?? inherited) };
     const hasFiles = () =>
       workspace.entries.length > 0 || workspace.changes.length > 0;
-    const answerFragments = continuing ? saved.fragments : [];
     const publishDrafts = drafts => {
       if (!drafts.length) return;
       const request = active.get(identity).request;
@@ -280,7 +278,7 @@ export async function runAgent(
       onlineFiles: workspace.snapshots.references(), inheritedIds: workspace.inheritedIds,
       tableSelection: scope?.checkpoint?.(), appendedLength: scope?.appendedLength?.(),
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch, drawingTouched: drawing.touched,
-      skills: [...skillSet.active], fragments: answerFragments,
+      skills: [...skillSet.active],
     }), publishDrafts);
     let compactRequest;
     let lastCompactRound = -3;
@@ -659,7 +657,7 @@ export async function runAgent(
       return result;
     }
     let associated = recovering ? bookmark : undefined;
-    async function admit(draft, { initial = false, omitAnswer } = {}) {
+    async function admit(draft, { initial = false } = {}) {
       const admission = randomUUID();
       const snapshot = await work.snapshot();
       work.bind(admission, root.id);
@@ -673,8 +671,6 @@ export async function runAgent(
       const id = await root.commit(async (tx) => {
         if (initial && req.queued) await consumeQueued(tx, requestId);
         const id = await root.admit(tx, draft);
-        if (omitAnswer !== undefined)
-          await tx.appendEntry(root.id, { kind: "xuye.retry", edits: [{ target: omitAnswer, action: "omit" }] });
         (await tx.doc(WorkspaceRun)).current = { ...next, submissionId: id };
         if (initial && bookmark) await tx.appendEntry(root.id, {
           kind: pauseKind, data: {
@@ -743,26 +739,17 @@ export async function runAgent(
     const drawingTool = ({ name }) => ["edit_online_canvas", "draw_online_canvas", "draw_canvas"].includes(name);
     const attemptedDrawing = () =>
       toolCalls.some(drawingTool) || modelReply?.content?.some(v => v.type === "toolCall" && drawingTool(v));
-    // A length-stopped tool batch was never executed. Omit only that answer
-    // from the next model request, keeping the original image and tool receipts.
     let lastState,
       stalls = 0;
-    for (;;) {
-      const cut = modelReply?.stopReason === "length";
-      if (settled.status !== "done") break;
+    // Pi ends a length-limited response without executing its calls. Leave the
+    // assistant entry intact so Pi can pair missing results on the next request.
+    while (settled.status === "done" && modelReply?.stopReason !== "length") {
       const emptyResult =
         !hasFiles() &&
         !drawing.patch &&
         currentHtml === html &&
         (!answerText(modelReply) || (canvas && attemptedDrawing()));
-      if (!cut && !emptyResult) break;
-      const prose =
-        !canvas &&
-        !hasFiles() &&
-        currentHtml === html &&
-        cut &&
-        answerText(modelReply) &&
-        !modelReply.content.some((v) => v.type === "toolCall");
+      if (!emptyResult) break;
       const state = createHash("sha256")
         .update(
           JSON.stringify([
@@ -774,35 +761,14 @@ export async function runAgent(
         )
         .digest("hex");
       stalls = state === lastState ? stalls + 1 : 0;
-      if (
-        prose
-          ? answerFragments.length >= loopPolicy.maxProseContinuations
-          : stalls >= loopPolicy.maxStalledContinuations
-      )
+      if (stalls >= loopPolicy.maxStalledContinuations)
         fault("自动续写后仍未完成，未收到完整结果。本次处理已停止。", 502);
       lastState = state;
-      progress?.({
-        label: cut ? "输出达到单次上限，正在续写" : "正在检查尚未完成的操作",
-      });
-      let resume;
-      if (prose) {
-        answerFragments.push(
-          modelReply.content
-            .filter((v) => v.type === "text")
-            .map((v) => v.text)
-            .join(""),
-        );
-        resume = [
-          {
-            type: "text",
-            text: continueProse,
-          },
-        ];
-      } else {
-        resume = continuationInput(cut, !!scope);
-      }
-      const retry = await admit({ type: "input", requestId: randomUUID(), content: resume }, {
-        omitAnswer: cut && !prose ? settled.answer : undefined,
+      progress?.({ label: "正在检查尚未完成的操作" });
+      const retry = await admit({
+        type: "input",
+        requestId: randomUUID(),
+        content: continuationInput(!!scope),
       });
       settled = await waitSubmission(retry);
       modelReply = await answerModel();
@@ -825,47 +791,27 @@ export async function runAgent(
         502,
       );
     }
-    if (!canvas && !hasFiles() && modelReply?.stopReason === "length")
-      fault("模型在自动续写后仍达到单次输出上限，本轮未能交付完整结果。", 502);
-    const text =
-      answerFragments.length && answerText(modelReply)
-        ? (answerFragments.join("") + answerText(modelReply)).trim()
-        : answerText(modelReply);
-    if (
-      canvas &&
-      !hasFiles() &&
-      !drawing.patch &&
-      (attemptedDrawing() || !text || modelReply?.stopReason === "length")
-    ) {
-      const reason =
-        modelReply?.stopReason === "length"
-          ? "模型输出达到上限"
-          : "未收到有效的绘图指令";
-      fault(
-        "未生成画布预览（" + reason + "），可以重新发送或缩小绘制范围。",
-        502,
-      );
+    const truncated = modelReply?.stopReason === "length";
+    const text = answerText(modelReply);
+    if (!truncated) {
+      if (canvas && !hasFiles() && !drawing.patch && (attemptedDrawing() || !text))
+        fault("未生成画布预览（未收到有效的绘图指令），可以重新发送或缩小绘制范围。", 502);
+      if (!canvas && !hasFiles() && currentHtml === html && !text)
+        fault("模型输出中断，本轮未写入文档，也没有完整答复。请重新发送。", 502);
+      if (missingWrite(modelReply))
+        fault("Agent 未提交请求的文件改动，请检查当前会话的要求后重试。", 502);
     }
-    if (
-      !canvas &&
-      !hasFiles() &&
-      currentHtml === html &&
-      (!text || modelReply?.stopReason === "length")
-    )
-      fault("模型输出中断，本轮未写入文档，也没有完整答复。请重新发送。", 502);
-    if (missingWrite(modelReply))
-      fault("Agent 未提交请求的文件改动，请检查当前会话的要求后重试。", 502);
     const finalContext = await root.context(ctx);
     const lastCall = finishingCall(modelReply);
     const receipt = lastCall && finalContext.entries.findLast(e => e.id > settled.answer && e.kind === "pi.tool-result" &&
         e.model?.[0]?.toolCallId === lastCall.id && !e.model[0].isError);
-    const answer =
-      text ||
+    const answer = truncated ? text : text ||
       (drawing.patch
         ? "画布修改已生成，可在左侧预览后采用。"
         : "已生成正文修改，可预览后采用。");
     const out = {
       answer,
+      ...(truncated && { stopReason: "length" }),
       ...inheritedUploads,
       userEntry: submittedUserEntry(identity, requestId),
       ...workspaceDelivery(workspace, doc, html, currentHtml, drawing.patch),

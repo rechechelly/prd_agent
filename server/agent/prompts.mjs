@@ -192,7 +192,7 @@ export function agentInput({canvas,doc,docs,html,req,references,skillContext,ima
 // Preserve the actual tool result in history and never force another round.
 export function prototypeDraftStatus(messages, editStart) {
   const last = messages.at(-1);
-  if (last?.role !== "toolResult") return messages;
+  if (last?.role !== "toolResult" || last.details?.reason === "missing_result") return messages;
   if (editStart && ["grep_online_html", "read_online_html", "bash", "read"].includes(last.toolName)) {
     const text = "The preview already located the requested control. The local file and source search see the same stored HTML. " +
       "For a UI edit, use edit_online_html directly. Start on_render with " + editStart +
@@ -204,11 +204,9 @@ export function prototypeDraftStatus(messages, editStart) {
   return [...messages.slice(0, -1), { ...last, content: [...last.content, { type: "text", text }] }];
 }
 
-export function continuationInput(cut, scoped) {
-  const reason = cut ? "Output limit reached. Truncated tool calls were not executed." : "Some deliverables are missing.";
+export function continuationInput(scoped) {
   const next = scoped ? "Keep existing edits. Finish only the selection using its latest coordinates."
     : "Reuse results. Append document sections via edit_online_doc({id,base_version:content_version,append:true,content}) using the latest content_version. Import a finished local HTML page via import_file. Extend existing HTML with unique old_text/new_text replacements. Keep existing content and add only missing canvas elements.";
-  return [{ type:"text", text:"Host continuation: " + reason + " " + next }];
+  return [{ type:"text", text:"Host continuation: Some deliverables are missing. " + next }];
 }
 export const correctToolResult = "Check results against the request. Use the target ID. If unclear, call list_online_files({parent_id:null}). For ambiguous matches add adjacent text to old_text and new_text. Reread on no match or stale version. Report unchanged files honestly. Create separate deliverables only with parent_id and title.";
-export const continueProse = "Output limit reached. Resume from the last words without repeating text.";

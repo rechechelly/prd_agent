@@ -4,7 +4,6 @@ import { DEFAULT_CONTEXT_WINDOW } from "../../shared/chat-sessions.mjs";
 export const loopPolicy = {
   maxTurns: null,
   maxCorrections: 2,
-  maxProseContinuations: 3,
   maxStalledContinuations: 2,
   maxIdenticalFailedRounds: 3,
   settings: {
