@@ -13,6 +13,11 @@ import { replayWorkbookEdit } from "../../shared/workbook-review.mjs";
 import { pendingWorkbookEdit } from "./generation-log.mjs";
 
 export const filesOf = w => [...(w?.docs || []), ...(w?.folders || [])];
+// New files have stable review IDs, but only enter the saved directory on Keep.
+// The directory UI can see every proposal. Agents only see their own new files.
+export function reviewFilesOf(w, chatId) {
+  return [...filesOf(w), ...(w?.pendingFiles || []).filter(f => chatId === undefined || f.pendingCreate === chatId)];
+}
 let cached;
 export function workspaceRow() {
   if (cached) return cached;
@@ -66,8 +71,8 @@ function snapshotRecord(record, fields, full) {
 export function workspaceIndex(data, fileIds = new Set(), chatIds = new Set()) {
   if (!data) return null;
   function file(record) {
-    const { id, key, title, type, parent, position, origin } = record;
-    const snapshot = snapshotRecord(record, { id, key, title, type, parent, position, origin }, fileIds.has(id));
+    const { id, key, title, type, parent, position, origin, pendingCreate, pendingDelete } = record;
+    const snapshot = snapshotRecord(record, { id, key, title, type, parent, position, origin, pendingCreate, pendingDelete }, fileIds.has(id));
     if (snapshot.deferred && record.externalReviews) snapshot.reviewChatIds = reviewChatIds(record);
     return snapshot;
   }
@@ -77,11 +82,13 @@ export function workspaceIndex(data, fileIds = new Set(), chatIds = new Set()) {
     return snapshotRecord(record, { id, fileIds: linked, updatedAt, lastAskedAt },
       chatIds.has(id) || linked.some(fileId => fileIds.has(fileId)));
   }
-  return { directoryExpansion: directoryExpansion(), completionEnabled: data.completionEnabled, docs: data.docs.map(file),
-    folders: data.folders.map(file), chats: data.chats.map(chat) };
+  const pending = data.pendingFiles || [];
+  return { directoryExpansion: directoryExpansion(), completionEnabled: data.completionEnabled,
+    docs: [...data.docs, ...pending.filter(f => f.type !== "文件夹")].map(file),
+    folders: [...data.folders, ...pending.filter(f => f.type === "文件夹")].map(file), chats: data.chats.map(chat) };
 }
 export function fileDetail(data, id) {
-  const file = filesOf(data).find(f => f.id === id);
+  const file = reviewFilesOf(data).find(f => f.id === id);
   if (!file) fault("文件不存在", 404);
   return { file, chats: data.chats.filter(s => relatedFiles(s).includes(id)) };
 }
@@ -90,7 +97,7 @@ export function fileDetail(data, id) {
 export function expandWorkspace(input, previous) {
   if (!Array.isArray(input?.docs) || !Array.isArray(input.folders) || !Array.isArray(input.chats))
     fault("工作台版本已更新，请刷新后继续", 409);
-  const oldFiles = new Map(filesOf(previous).map(f => [f.id, f]));
+  const oldFiles = new Map(reviewFilesOf(previous).map(f => [f.id, f]));
   const oldChats = new Map((previous?.chats || []).map(s => [s.id, s]));
   const seen = new Set(), keys = new Set();
   function expand(file) {
@@ -147,9 +154,19 @@ export function expandWorkspace(input, previous) {
     const { recordVersion, ...body } = s;
     return { ...body, contextWindow, storeDoc: prior?.storeDoc, storeChat: prior?.storeChat };
   });
-  const docs = input.docs.map(expand), folders = input.folders.map(expand);
-  validateParents([...docs, ...folders]);
-  return { completionEnabled: input.completionEnabled, docs, folders, chats };
+  const pendingFiles = [];
+  function include(file) {
+    if (file.pendingDelete && !chatIds.has(file.pendingDelete)) delete file.pendingDelete;
+    if (!file.pendingCreate) return true;
+    if (chatIds.has(file.pendingCreate)) pendingFiles.push(file);
+    return false;
+  }
+  const docs = input.docs.map(expand).filter(include), folders = input.folders.map(expand).filter(include);
+  const saved = [...docs, ...folders];
+  validateParents(saved);
+  if (pendingFiles.length) validateParents([...saved, ...pendingFiles]);
+  return { completionEnabled: input.completionEnabled, docs, folders, chats,
+    ...(pendingFiles.length && {pendingFiles}) };
 }
 
 function validateParents(files) {

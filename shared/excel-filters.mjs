@@ -1,9 +1,9 @@
 import JSZip from "jszip";
 import { SaxesParser } from "saxes";
 import SSF from "ssf";
-import { cellAddress, columnLabel } from "../../../shared/table-cells.mjs";
-import { workbookRange } from "../../../shared/workbook.mjs";
-import { formatValue } from "./cell-format";
+import { cellAddress, columnLabel } from "./table-cells.mjs";
+import { workbookRange } from "./workbook.mjs";
+import { formatCellValue } from "./workbook-format.mjs";
 
 // Worksheet XML can be hundreds of MB. Read one ZIP entry at a time, retaining
 // only AutoFilter metadata and outline summary markers.
@@ -73,8 +73,18 @@ async function filterMetadata(entry) {
   return info;
 }
 
-export async function excelFilterReader(bytes) {
+export async function excelFilterReader(bytes, { maxExpandedBytes } = {}) {
   const zip = await JSZip.loadAsync(bytes);
+  if (maxExpandedBytes) {
+    let total = 0;
+    if (!zip.file("xl/workbook.xml")) throw Error("Missing xl/workbook.xml");
+    for (const entry of Object.values(zip.files)) {
+      if (entry.dir) continue;
+      total += entry._data.uncompressedSize;
+      if (!Number.isSafeInteger(total) || total > maxExpandedBytes)
+        throw Error("Expanded workbook exceeds the workspace limit");
+    }
+  }
   const tableParts = new Map();
   for (const entry of zip.file(/^xl\/tables\/[^/]+\.xml$/)) {
     tableParts.set(entry.name, (await filterMetadata(entry)).groups);
@@ -194,7 +204,7 @@ function filterValue(sheet, source, row, col, date1904) {
     if (raw instanceof Date) raw = raw.getTime() / 86400000 + (date1904 ? 24107 : 25569);
     else if (raw?.error) raw = raw.error;
   }
-  return [raw, formatValue(raw, cell?.style, date1904)];
+  return [raw, formatCellValue(SSF.format, raw, cell?.style, date1904)];
 }
 
 export function restoreExcelFilters(sheet, source, info, date1904) {

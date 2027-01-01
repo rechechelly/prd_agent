@@ -129,7 +129,7 @@ export function mountBoard(doc, mount, onSceneChange, preview, focusIds, review)
   }
   let focusElements = focusIds?.size
     ? elements.filter((e) => focusIds.has(e.id) || focusIds.has(e.containerId))
-    : null;
+    : !doc.view && !preview ? elements.filter(e => !e.isDeleted) : null;
   root.render(
     React.createElement(preview ? Excalidraw : EditableBoard, {
       langCode: locale,

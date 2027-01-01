@@ -72,13 +72,13 @@ export function renderDirectory(options) {
       .forEach((el) => delete el.dataset.drop);
   };
   function destination(source, target, place) {
-    if (!source || source === target) return null;
+    if (!source || source === target || source.item.pendingCreate || source.item.pendingDelete) return null;
     const parent = !target
       ? ""
       : place === "inside"
         ? target.key
         : target.parent;
-    if (index.ancestors(parent).some((e) => e.key === source.key)) return null;
+    if (index.ancestors(parent).some((e) => e.key === source.key || e.item.pendingCreate || e.item.pendingDelete)) return null;
     return { parent, sibling: place === "inside" ? null : target };
   }
   function move(source, target, place) {
@@ -136,7 +136,17 @@ export function renderDirectory(options) {
     const label = document.createElement("span");
     label.textContent = entry.title;
     button.append(label);
+    const proposed = entry.item.pendingCreate || entry.item.pendingDelete;
+    if (proposed) {
+      item.dataset.change = entry.item.pendingCreate ? "create" : "delete";
+      const badge = document.createElement("small");
+      badge.className = "directoryChange";
+      badge.textContent = ui(entry.item.pendingCreate ? "待新建" : "待删除");
+      button.title += " · " + badge.textContent;
+      button.append(badge);
+    }
     const rename = () => {
+      if (proposed) return;
       previousClick = null;
       if (item.querySelector("input")) return;
       const input = document.createElement("input");
@@ -198,7 +208,7 @@ export function renderDirectory(options) {
       button.setAttribute("aria-expanded", String(expanded));
     button.dataset.node = entry.item.id;
     const ref = entry.type === "doc" ? { id: entry.item.id } : null;
-    button.draggable = true;
+    button.draggable = !proposed;
     button.ondragstart = (event) => {
       previousClick = null;
       dragged = entry;
@@ -244,9 +254,10 @@ export function renderDirectory(options) {
     plus.title = plus.ariaLabel = ui("在「") + entry.title + ui("」下新建");
     plus.innerHTML = icon("plus");
     plus.onclick = () => createChild(entry.key);
-    item.append(button, plus, del);
+    item.append(button);
+    if (!proposed) item.append(plus, del);
     let quote;
-    if (ref) {
+    if (ref && !proposed) {
       quote = document.createElement("button");
       quote.type = "button";
       quote.className = "node-quote";

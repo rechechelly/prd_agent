@@ -1,8 +1,9 @@
+import SSF from "ssf";
 import JSZip from "jszip";
-import { cellAddress, cellIndices } from "../../../shared/table-cells.mjs";
-import { filterHeaderRow, rowFilter } from "../../../shared/workbook-filters.mjs";
-import { workbookRange } from "../../../shared/workbook.mjs";
-import { formatValue } from "./cell-format";
+import { cellAddress, cellIndices } from "./table-cells.mjs";
+import { filterHeaderRow, rowFilter } from "./workbook-filters.mjs";
+import { workbookRange } from "./workbook.mjs";
+import { formatCellValue } from "./workbook-format.mjs";
 
 function valueList(values) {
   const blank = values.has("") ? ' blank="1"' : "";
@@ -31,7 +32,7 @@ export function setExcelFilter(target, sheet, date1904, describe) {
     const result = describe(sheet.id, key);
     return result.error ?? result.value;
   }
-  const display = key => formatValue(value(sheet.id, key), sheet.cells[key]?.style, date1904);
+  const display = key => formatCellValue(SSF.format, value(sheet.id, key), sheet.cells[key]?.style, date1904);
   const { left, bottom } = workbookRange(ref);
   const columns = rules.map(([name, rule]) => ({
     name, id: cellIndices(name + "1").column + 1 - left,

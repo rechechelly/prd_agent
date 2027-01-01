@@ -235,7 +235,7 @@ nav .on,
   font-size: 13px;
   min-height: 33px;
 }
-.node span:last-child {
+.node span:not(.chev) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1031,6 +1031,29 @@ dialog textarea {
 }
 .tree-row:is(:hover, :focus-within) .node { padding-right: 49px; }
 .tree-row:has(.node-quote):is(:hover, :focus-within) .node { padding-right: 72px; }
+.tree-row[data-change] .node { padding-right: 6px; }
+.tree-row[data-change="create"], #directoryResults [data-change="create"], #sessionReviews [data-change="create"] {
+  --proposal-text: #126138;
+  --proposal-fill: #e4f6eb;
+  --proposal-active: #cef0dc;
+}
+.tree-row[data-change="delete"], #directoryResults [data-change="delete"], #sessionReviews [data-change="delete"] {
+  --proposal-text: #a5312d;
+  --proposal-fill: #fcecea;
+  --proposal-active: #f9d7d4;
+}
+.tree-row[data-change] .node, #directoryResults .node[data-change], #sessionReviews button[data-change] {
+  color: var(--proposal-text);
+  background: var(--proposal-fill);
+}
+.tree-row[data-change] .node:is(:hover,.active), #directoryResults .node[data-change]:is(:hover,.active),
+#sessionReviews button[data-change]:is(:hover,[aria-current]) { background: var(--proposal-active); }
+.directoryChange {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+}
 
 .node-add,
 .node-quote,

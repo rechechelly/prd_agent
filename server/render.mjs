@@ -139,7 +139,9 @@ export async function renderDelivery(raw, trace) {
         screenshots: { captured: ++captured, total: views.size },
       });
     }
-    return { html, prd: await prd.content(), views: [...views] };
+    // A document checkout is a body fragment. Do not import the screenshot
+    // browser's page wrapper or its private CSP into the user's document.
+    return { html, prd: await prd.locator("body").innerHTML(), views: [...views] };
   } finally {
     await browser.close();
   }

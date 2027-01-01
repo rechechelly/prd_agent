@@ -61,7 +61,7 @@ export async function forkSession(source, index, role, userEntry, currentFile) {
   try {
     const entry = (await src.entry(cutoff, ctx))?.entry;
     const deliveryReceipt = role === "assistant" && (entry?.kind === draftActionKind ||
-      (entry?.kind === "pi.tool-result" && ["embed_view_screenshots","edit_online_html","write_online_html"].includes(entry.model?.[0]?.toolName) && !entry.model[0].isError));
+      (entry?.kind === "pi.tool-result" && ["embed_view_screenshots","edit_online_html","write_online_html","commit_online_file"].includes(entry.model?.[0]?.toolName) && !entry.model[0].isError));
     if (entry?.kind !== "pi." + role && !deliveryReceipt) fault("分支节点不存在", 409);
     const dst = await Harness.open(await openNodeSqliteStorage(sessionStore(branch)), {
       registry: createRegistry(), models: createModels(),

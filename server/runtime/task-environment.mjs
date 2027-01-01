@@ -50,7 +50,7 @@ export function taskBash(network) {
   return {
     ...bash,
     description: bash.description + taskPathHint() +
-      " The working directory and its files persist across requests in this chat. Use the current request's read-only ../online/<name> snapshots directly. cd, pushd and popd are unavailable. Reuse installed tools. pip, npm, Playwright browsers and fonts persist across tasks. If a browser is needed, try Python Playwright with its default launch first. Its binaries use $PLAYWRIGHT_BROWSERS_PATH and may be absent from PATH. Put CLI executables in $TASK_PACKAGES/bin or ~/.local/bin (on PATH), Linux fonts in ~/.local/share/fonts. Keep task data and credentials out of shared directories.",
+      " The working directory persists across requests in this chat. Pass files/<name> directly to commands. cd, pushd and popd fail. Reuse installed tools. pip, npm, Playwright browsers and fonts persist across tasks. Playwright uses $PLAYWRIGHT_BROWSERS_PATH. Put CLI executables in $TASK_PACKAGES/bin or ~/.local/bin (on PATH), Linux fonts in ~/.local/share/fonts. Keep task data and credentials out of shared directories.",
   };
 }
 

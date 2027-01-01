@@ -2,7 +2,7 @@ import { generatedFiles, generatedId } from "../../shared/workspace-files.mjs";
 import { modelConfig } from "../models/providers.mjs";
 import { fault, faultBody } from "../storage.mjs";
 import { recordWorkspaceFiles } from "../workspace/generation-log.mjs";
-import { workspaceRow } from "../workspace/state.mjs";
+import { reviewFilesOf, workspaceRow } from "../workspace/state.mjs";
 import { relatedFiles, targetsFile } from "../../shared/chat-sessions.mjs";
 import { agentHistory, pausedRequest, sessionStore, transcriptPath } from "./history.mjs";
 import { messageQueue, workspaceSnapshot } from "./queue.mjs";
@@ -52,7 +52,7 @@ function archiveResponse(file, out, input) {
   // An acknowledged delivery is already present in the saved workspace.
   if (!delivery || finishedDelivery || chat.stopReason === "length") return { ...chat, ...(delivery && { delivery }) };
   const summary = [];
-  if (delivery.files.length) summary.push("已创建 " + delivery.files.map(f => f.title).join("、"));
+  if (delivery.files.length) summary.push((delivery.files.some(f => f.reviewNew) ? "待审阅新文件 " : "已创建 ") + delivery.files.map(f => f.title).join("、"));
   if (delivery.changes.length) summary.push("已处理 " + delivery.changes.length + " 个文件的修改，可打开对应文件预览");
   return { ...chat, answer: summary.join("。") + "。", delivery };
 }
@@ -134,7 +134,7 @@ export async function agentRoute(url, req, res, files, chats, input) {
 
   const live = req.headers.accept === "application/x-ndjson" ? agentStream(res) : null;
   try {
-    const out = await runAgent({ doc: file, docs: files, session }, input, id => modelConfig("agent", id), live || undefined);
+    const out = await runAgent({ doc: file, docs: files, session, liveFiles: () => reviewFilesOf(workspaceRow().data) }, input, id => modelConfig("agent", id), live || undefined);
     const result = archiveResponse(file, out, input);
     if (live) live.end("result", result);
     return result;

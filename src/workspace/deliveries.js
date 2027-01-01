@@ -1,3 +1,4 @@
+import { isPendingReview } from "../../shared/chat-sessions.mjs";
 import { ui } from "../i18n.js";
 import { boardType, generatedFiles, receivedDeliveryRuns, sameFileSlot, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { sceneVersion } from "../../shared/canvas-model.mjs";
@@ -27,7 +28,27 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
   // Recheck targets and receipts after async hashing before applying the delivery atomically.
   const all = directory();
   const added = output.files.filter(f => !all.has(f.id))
-    .map(({ drawing, workbookEdit, ...f }) => {
+    .map(({ drawing, workbookEdit, reviewNew, ...f }) => {
+      if (reviewNew && output.chatId) {
+        f.pendingCreate = output.chatId;
+        const review = {chatId:output.chatId, runId:output.runId};
+        if (boardType(f.type)) {
+          f.scene = [];
+          Object.assign(review, {canvasPatch:drawing || {elements:[],remove:[]}, canvasBase:sceneVersion([])});
+        } else if (f.type === "表格") {
+          const workbook = workbookEdit ? generated.get(f.id) : f.workbook;
+          if (!workbook) throw Error(ui("无法恢复新工作簿的初始版本"));
+          f.workbook = createWorkbook();
+          Object.assign(review, {workbook, workbookBase:f.workbook});
+        } else if (f.type !== "文件夹") {
+          const rich = f.type === "文档";
+          const proposed = rich ? documentBody(f.html || "") : f.html;
+          f.html = rich ? "<p></p>" : "";
+          Object.assign(review, {proposed, base:f.html});
+        }
+        if (isPendingReview(review)) f.externalReviews = [review];
+        return f;
+      }
       if (boardType(f.type))
         f.scene = drawing ? proposedScene([], drawing) : [];
       else if (f.type === "交互 HTML") f.html ??= emptyHtml(f.title);
@@ -47,6 +68,9 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
   for (const f of added) projected.set(f.id, f);
   for (const c of changes) {
     const f = all.get(c.id);
+    if (c.delete && (!output.chatId || f?.pendingCreate || f?.pendingDelete || f?.type === "文件夹" ||
+        [...projected.values()].some(item => item.parent === c.id)))
+      throw Error(ui("无法删除已有子项或待审阅的文件"));
     const live = f?.html || "";
     const bodyChanged = c.html !== undefined && c.html !== c.base.html && c.html !== live;
     const currentBook = c.workbook && JSON.stringify(f?.workbook);
@@ -96,6 +120,7 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
   }
   for (const c of changes) {
     const f = all.get(c.id);
+    if (c.delete) f.pendingDelete = output.chatId;
     if (c.title !== undefined) f.title = c.title;
     if (c.parent !== undefined) f.parent = c.parent;
     if (reviews.has(c.id)) (f.externalReviews ||= []).push(reviews.get(c.id));

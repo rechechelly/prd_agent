@@ -23,10 +23,22 @@ function createRow(state, task) {
   const [name, status, time, stop] = el.firstChild.children;
   const row = { el, name, status, time, stop, output: el.lastChild, startedAt: task.startedAt };
   if (task.parentTaskId != null) el.dataset.parent = task.parentTaskId;
-  name.textContent = (task.parentTaskId != null ? "↳ " : "") + task.name + " #" + task.taskId;
-  name.title = name.textContent + (task.parentTaskId != null ? " · " + ui("父任务") + " #" + task.parentTaskId : "");
-  stop.textContent = ui("停止");
-  stop.title = stop.ariaLabel = ui("停止此任务") + " · " + task.name + " #" + task.taskId;
+  const delegated = task.childIndex != null;
+  const agent = delegated ? ui("子 Agent") + " " + (task.childIndex + 1) : "";
+  const tool = task.name + " #" + task.taskId;
+  if (task.name === "subagent") {
+    name.textContent = delegated ? agent : ui("子任务组") + " #" + task.taskId;
+    stop.textContent = delegated ? ui("停止") : ui("停止整组");
+  } else {
+    if (delegated) el.dataset.delegated = "";
+    name.textContent = (task.parentTaskId != null ? "↳ " : "") + tool;
+    stop.textContent = delegated ? ui("停止工具") : ui("停止");
+  }
+  name.title = name.textContent;
+  if (delegated && task.name !== "subagent") name.title += " · " + agent;
+  if (task.parentTaskId != null) name.title += " · " + ui("父任务") + " #" + task.parentTaskId;
+  stop.title = stop.ariaLabel = (task.name === "subagent" || delegated ? stop.textContent : ui("停止此任务")) +
+    " · " + name.title;
   stop.onclick = async () => {
     if (active !== state || state.pausing || !state.tools.some(t => t.taskId === task.taskId && t.canStop)) return;
     row.stopping = stop.disabled = true;

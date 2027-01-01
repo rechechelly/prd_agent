@@ -1,12 +1,11 @@
-import { ui } from "../../i18n.js";
 import ExcelJS from "exceljs";
 import SSF from "ssf";
-import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "../../../shared/workbook.mjs";
-import { workbookCellDetails } from "../../../shared/workbook-formulas.mjs";
-import { fromExcelFormula, toExcelFormula } from "../../../shared/excel-formula-syntax.mjs";
-import { numberFormat } from "./cell-format";
-import { excelFilterReader, restoreExcelFilters } from "./excel-filters";
-import { setExcelFilter, writeFilteredExcel } from "./excel-filter-export";
+import { WORKBOOK_LIMITS, workbookCellLimitMessage } from "./workbook.mjs";
+import { workbookCellDetails } from "./workbook-formulas.mjs";
+import { fromExcelFormula, toExcelFormula } from "./excel-formula-syntax.mjs";
+import { numberFormat } from "./workbook-format.mjs";
+import { excelFilterReader, restoreExcelFilters } from "./excel-filters.mjs";
+import { setExcelFilter, writeFilteredExcel } from "./excel-filter-export.mjs";
 
 const rgb = color => /^[\da-f]{8}$/i.test(color?.argb) ? "#" + color.argb.slice(2) : undefined;
 function asArgb(color) {
@@ -40,7 +39,7 @@ function sheetStyle(native) {
   }
   return style;
 }
-function nativeStyle(cell, book) {
+export function nativeStyle(cell, book) {
   const native = structuredClone(book.excelStyles?.[cell.excelStyle] || {});
   const before = sheetStyle(native), style = cell.style || {};
   for (const key of ["bold", "italic", "underline", "strike", "color"]) {
@@ -85,9 +84,9 @@ function importCell(source, item, date1904) {
   if (v.error) return { value: v.error, excelError: true };
   return { value: v };
 }
-export async function readExcel(bytes) {
+export async function readExcel(bytes, ui = text => text, options) {
   const excel = new ExcelJS.Workbook();
-  const filters = await excelFilterReader(bytes);
+  const filters = await excelFilterReader(bytes, options);
   await excel.xlsx.load(filters.bytes, { ignoreNodes: ["tableParts"] });
   const date1904 = !!excel.properties.date1904;
   if (excel.worksheets.length > WORKBOOK_LIMITS.sheets) throw RangeError(ui("工作表数量超过上限"));

@@ -22,14 +22,15 @@ import {
   correctToolResult,
 } from "./prompts.mjs";
 import { agentHistory, pausedRequest, pauseKind, transcriptPath, sessionStore, submittedUserEntry } from "./history.mjs";
-import { executionTools, liveToolState, ToolReview } from "./tool-supervision.mjs";
+import { executionTools, liveToolState } from "./tool-supervision.mjs";
 import { diagnostic, toolProgress } from "./stream.mjs";
 import { requestTokenMeter } from "./token-usage.mjs";
 import { contentVersion, onlineWorkspace } from "../workspace/online-files.mjs";
 import { captureOutline } from "../capture/assets.mjs";
 import { isCapture, previewControl } from "../workspace/html-source.mjs";
 import { buildsPageAtRuntime } from "../../shared/html-preview.mjs";
-import { rememberView } from "../workspace/html-view.mjs";
+import { workingFiles } from "../workspace/working-files.mjs";
+import { loadSessionReviews } from "./session-reviews.mjs";
 import { toolReply } from "./text-tool.mjs";
 import { discoverSkills, skillRuntime } from "../skills.mjs";
 import { boardType } from "../../shared/workspace-files.mjs";
@@ -63,7 +64,7 @@ const validId = (id) => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id);
 const paused = Symbol("paused");
 export async function stopAgentTool(docId, sessionId, attemptId, taskId) {
   const run = active.get(transcriptPath(docId, sessionId));
-  if (!validId(attemptId) || !Number.isSafeInteger(taskId) || run?.request.attemptId !== attemptId ||
+  if (!validId(attemptId) || run?.request.attemptId !== attemptId ||
       run.pause.signal.aborted || !await run.stopTool?.(taskId))
     fault("工具已结束或当前不可停止", 409);
   return { status: "stopping", taskId };
@@ -85,7 +86,7 @@ export async function recoverableRequest(identity) {
   return (await workspaceSnapshot(identity))?.current;
 }
 export async function runAgent(
-  { doc, docs, session },
+  { doc, docs, session, liveFiles },
   req,
   p,
   { progress, signal, reviewDelayMs } = {},
@@ -173,6 +174,7 @@ export async function runAgent(
     // Explicit selections are bound to the saved revision the user selected.
     const scoped = req.refs?.some(ref => ref.kind === "range");
     const { drafts, refs: inherited, selections } = scoped ? { drafts: new Map(), refs: [] } : await forkDrafts(identity, docs);
+    if (!scoped) loadSessionReviews(drafts, docs, session, req.editIndex);
     for (const ref of req.refs || []) if (ref.kind === "sheet_range") drafts.delete(ref.id);
     if (saved) for (const id of drafts.keys()) if (!saved.inheritedIds.includes(id)) drafts.delete(id);
     const inheritedFile = drafts.get(ownerId);
@@ -258,7 +260,16 @@ export async function runAgent(
       ? priorTurn?.toolCalls.filter(c => c.status !== "running") || saved.toolCalls || []
       : [];
     workspace.snapshots = onlineSnapshots(online, workspace, scope, selections);
-    const currentFile = { ...await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles ?? inherited) };
+    if (!scope) workspace.files = workingFiles(workspace, env.cwd, {
+      opened:saved?.opened, submitted:saved?.submitted, conflicts:saved?.conflicts, liveFiles, restoreHtml:images.restoreHtml,
+    });
+    const snapshot = await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles ?? inherited);
+    const currentFile = !scope && doc.type !== "文件夹" ? await workspace.files.get(ownerId) : {...snapshot};
+    if (workspace.files) for (const ref of saved?.onlineFiles ?? inherited) {
+      if (ref.id !== ownerId && ref.version === undefined &&
+          workspace.effective().some(n => n.id === ref.id && n.type !== "文件夹"))
+        await workspace.files.get(ref.id);
+    }
     const hasFiles = () =>
       workspace.entries.length > 0 || workspace.changes.length > 0;
     const publishDrafts = drafts => {
@@ -275,6 +286,7 @@ export async function runAgent(
       baseHtml: doc.html || "", baseScene: canvas ? doc.scene : undefined,
     }, () => ({
       current: currentHtml, delegated: shared.delegated,
+      opened:workspace.files?.opened(), submitted:workspace.files?.submitted(), conflicts:workspace.files?.conflicts(),
       onlineFiles: workspace.snapshots.references(), inheritedIds: workspace.inheritedIds,
       tableSelection: scope?.checkpoint?.(), appendedLength: scope?.appendedLength?.(),
       entries: workspace.entries, changes: workspace.changes, drawing: drawing.patch, drawingTouched: drawing.touched,
@@ -335,7 +347,8 @@ export async function runAgent(
     const moarkFlash = (focusedHtml || prototypeFromBrief) && new URL(p.base).hostname === "api.moark.com" &&
       /^deepseek-v4(?:[.]\d+)?-flash(?:-|$)/i.test(p.model);
     const available = new Map();
-    const promptHtml = images.projectHtml(currentHtml, (id, url) => available.set(id, url));
+    const projectedHtml = images.projectHtml(currentHtml, (id, url) => available.set(id, url));
+    const promptHtml = scope ? scope.read(projectedHtml) : projectedHtml;
     let preview, editStart;
     if (existingPage && !recovering && (isCapture(currentHtml) || buildsPageAtRuntime(currentHtml))) {
       const live = req.htmlPreview;
@@ -346,25 +359,18 @@ export async function runAgent(
         const control = focusedHtml && !usesTaskFiles && previewControl(preview.content, req.question);
         if (control) editStart = "const target = document.getElementById('" + control + "');";
         if (preview.truncated) currentFile.sampled = true;
-        rememberView(workspace, ownerId, contentVersion(promptHtml), preview);
-        if (focusedHtml && /按钮|\bbutton\b/i.test(req.question) &&
-            /旁边?|紧挨|并排|按钮的?[前后左右]|\b(?:beside|next to|before|after|alongside)\b/i.test(req.question))
-          workspace.adjacentButtons = ownerId;
       }
     }
     let issuedCalls = [], toolStart = 0, repeatedFailure;
     const tools = createAgentTools({
-      finishHtml: focusedHtml ? (args, result) => {
-        if (shared.delegated || issuedCalls.length !== 1 || !args.final_answer?.trim() ||
-            !result?.content_version || result.syntax_warning) return;
-        const name = issuedCalls[0].name;
-        if ((name === "edit_online_html" && args.id === ownerId && result.length !== undefined) ||
-            (name === "write_online_html" && result.id && result.length > 0))
-          return { terminate:true };
-      } : undefined,
+      finish: (args, result) => {
+        if (issuedCalls.length === 1 && !shared.delegated && args.final_answer?.trim() &&
+            result.status === "submitted_for_review" && !result.unsubmitted_ids?.length &&
+            !workspace.files?.conflicts().length) return { terminate:true };
+      },
       scopedImport,
       workspace,
-      imageTool: images.readTool(workspace, model),
+      image:(id, title) => images.forModel(id, title, model),
       restoreImages: images.restoreHtml,
       scope,
       skillSet,
@@ -375,7 +381,7 @@ export async function runAgent(
       env,
     });
     const harness = () => h;
-    const taskTools = executionTools(shared.bind(tools, { environment, harness, work }), harness, req.question, reviewDelayMs);
+    const { tools: taskTools, review } = executionTools(shared.bind(tools, { environment, harness, work }), harness, req.question, reviewDelayMs);
     const registry = createRegistry();
     const rounds = new Set();
     const checkToolFailures = repeatedToolFailures();
@@ -396,7 +402,7 @@ export async function runAgent(
     function missingWrite(message) {
       return (
         (explicitCreation ||
-          (requestedDocumentUpdate &&
+          ((requestedDocumentUpdate || toolCalls.some(c => c.name === "commit_online_file" && c.status === "failed")) &&
             message?.content?.some(
               (v) =>
                 v.type === "text" &&
@@ -419,7 +425,7 @@ export async function runAgent(
     const sharedExt = defineExtension({
       name: "papersail.workspace",
       tools: taskTools.filter(t => t.name !== "subagent"),
-      tasks: [ToolReview],
+      tasks: [review],
       hooks: [work.resultHook],
     });
     const ext = defineExtension({
@@ -464,8 +470,23 @@ export async function runAgent(
             if (repeatedFailure || compactRequest !== undefined)
               return { tasks: [hookTask(EndToolRound, null)] };
           },
-          onYield(message) {
+          async onYield(message) {
             if (message.stopReason !== "stop") return;
+            const conflicts = workspace.files?.conflicts();
+            if (conflicts?.length && correctionCount < loopPolicy.maxCorrections) {
+              correctionCount++;
+              return { kind:"continue", continue:"Unresolved edits: " + JSON.stringify(conflicts.map(([,data]) => data)) +
+                ". Fetch each latest draft with get_online_file, merge the local changes while preserving peer edits and resubmit. Resolve these conflicts yourself." };
+            }
+            if (workspace.files && correctionCount < loopPolicy.maxCorrections && toolCalls.some(c =>
+                ["write", "edit", "bash", "embed_view_screenshots", "commit_online_file"].includes(c.name))) {
+              const pending = await workspace.files.pending();
+              if (pending.length) {
+                correctionCount++;
+                return { kind:"continue", continue:"Unsubmitted local edits for ids " + JSON.stringify(pending) +
+                  ". Submit each requested edit with commit_online_file. Fix reported errors first. Do not submit experiments or claim unsubmitted changes." };
+              }
+            }
             if (
               correctionCount < loopPolicy.maxCorrections &&
               (missingWrite(message) || toolCalls.at(-1)?.status === "failed")
@@ -728,7 +749,7 @@ export async function runAgent(
         : undefined;
     const finishingCall = model => model?.stopReason === "toolUse" &&
       model.content.findLast(v => v.type === "toolCall" &&
-        ["embed_view_screenshots", "edit_online_html", "write_online_html"].includes(v.name) && deliveryNote(v.arguments));
+        v.name === "commit_online_file" && deliveryNote(v.arguments));
     const answerText = (model) =>
       deliveryNote(finishingCall(model)?.arguments) || model?.content
         ?.filter((v) => v.type === "text")
@@ -736,9 +757,6 @@ export async function runAgent(
         .join("")
         .trim() || "";
     let modelReply = await answerModel();
-    const drawingTool = ({ name }) => ["edit_online_canvas", "draw_online_canvas", "draw_canvas"].includes(name);
-    const attemptedDrawing = () =>
-      toolCalls.some(drawingTool) || modelReply?.content?.some(v => v.type === "toolCall" && drawingTool(v));
     let lastState,
       stalls = 0;
     // Pi ends a length-limited response without executing its calls. Leave the
@@ -748,7 +766,7 @@ export async function runAgent(
         !hasFiles() &&
         !drawing.patch &&
         currentHtml === html &&
-        (!answerText(modelReply) || (canvas && attemptedDrawing()));
+        !answerText(modelReply);
       if (!emptyResult) break;
       const state = createHash("sha256")
         .update(
@@ -773,7 +791,7 @@ export async function runAgent(
       settled = await waitSubmission(retry);
       modelReply = await answerModel();
     }
-    if (hasFiles() && toolCalls.at(-1)?.status === "failed")
+    if (hasFiles() && !workspace.files && toolCalls.at(-1)?.status === "failed")
       fault(
         "最后一次文件操作未成功，未提交这一批改动。请查看执行记录中的工具错误。",
         409,
@@ -794,7 +812,7 @@ export async function runAgent(
     const truncated = modelReply?.stopReason === "length";
     const text = answerText(modelReply);
     if (!truncated) {
-      if (canvas && !hasFiles() && !drawing.patch && (attemptedDrawing() || !text))
+      if (canvas && !hasFiles() && !drawing.patch && !text)
         fault("未生成画布预览（未收到有效的绘图指令），可以重新发送或缩小绘制范围。", 502);
       if (!canvas && !hasFiles() && currentHtml === html && !text)
         fault("模型输出中断，本轮未写入文档，也没有完整答复。请重新发送。", 502);
@@ -805,7 +823,11 @@ export async function runAgent(
     const lastCall = finishingCall(modelReply);
     const receipt = lastCall && finalContext.entries.findLast(e => e.id > settled.answer && e.kind === "pi.tool-result" &&
         e.model?.[0]?.toolCallId === lastCall.id && !e.model[0].isError);
-    const answer = truncated ? text : text ||
+    // The coordinator has had its normal bounded correction opportunities.
+    // Never present an unresolved child edit as a successful delivery.
+    const answer = workspace.files?.conflicts().length ?
+      "仍有子任务的修改未合并。已保留工作副本，审阅中只包含成功提交的版本。" :
+      truncated ? text : text ||
       (drawing.patch
         ? "画布修改已生成，可在左侧预览后采用。"
         : "已生成正文修改，可预览后采用。");
@@ -815,6 +837,7 @@ export async function runAgent(
       ...inheritedUploads,
       userEntry: submittedUserEntry(identity, requestId),
       ...workspaceDelivery(workspace, doc, html, currentHtml, drawing.patch),
+      ...(workspace.files && {opened:workspace.files.opened(), submitted:workspace.files.submitted()}),
       conversationId: root.id,
       answerEntry: receipt?.id ?? settled.answer,
       ...(receipt && { finishedDelivery: true }),

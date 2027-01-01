@@ -1,55 +1,27 @@
 ---
 name: workbook-analysis
-description: Analyze online workbooks and document tables. Import CSV or Excel data, match records across sheets or files, calculate quotes, ratios and totals, write and verify formulas, or deliver summary sheets.
+description: Edit XLSX workbooks and document tables, analyze CSV or Excel data, join records across sheets, calculate quotes, or build and verify formula-driven reports in PaperSail.
 ---
 
 # Workbook analysis
 
 Determine whether the user wants an answer, an update, a report document or a new sheet. Answer analysis questions without writing. Respect explicit destinations. A referenced range provides context. Infer the position of a requested new column from the layout. Preserve the source language and exact header names.
 
-## Read cells and analyze
+## Work with the source files
 
-- Use supplied sheet IDs, dimensions and first_row. Search stored values and formula source across sheets with grep_online_table({id,patterns,literal:true}). For cells in a document use grep_online_doc. Reuse the returned sheet or table, address, content and formula value directly. Get missing document table IDs via read_online_doc({id,view:"tables"}). Batch missing ranges in read_online_table({id,list:[{sheet,range},...]}) for workbooks or read_online_doc({id,list:[{table,range},...]}) for document tables.
-- Match cells by address. Use content for a literal. A formula includes its source in content and its result in value, e.g. {"address":"C3","content":"=A3+B3","value":5}. Preserve zero and false. Report errors such as #VALUE! at the affected address.
-- For large analyses, run scripts from the task's initial working directory without cd. Pass this task's read-only snapshot path (e.g. ../online/orders.workbook.json) or the upload's originalFile. Use read_online_table({id}) for a missing snapshot. Edits refresh the same path. Track revisions by content_version. Workbook JSON snapshots store formula source. Use any available workbook sample. Read specific cells only for missing results. Match keys, units, statuses and date boundaries across files. Distinguish no records from zero.
+Use the supplied working path, `get_online_file({id})` for another file or `originalFile` for uploads. Sample the headers and a few rows to identify units, dates, statuses and keys. For large joins, run a reusable relative script such as `python3 report.py` from the initial working directory. Print only totals and exceptions.
 
-## Create a summary sheet with live formulas
+- For XLSX, edit in place with a workbook library such as `openpyxl.load_workbook(path, data_only=False)`. Keep unrelated sheets, formulas, styles, filters and merges intact. Edit merged cells at their top left. For CSV, check encoding and delimiter, keep identifiers as strings and produce a real XLSX when requested.
+- For a document table, edit the HTML fragment, retain its original structure and use `data-formula="=A2+B2"` on formula cells. Use `edit_selection` for a restricted cell selection. Use a table parser to insert large processed ranges without copying every row into the conversation.
+- Join by stable IDs. Check for missing or repeated keys. Aggregate one-to-many matches before combining amounts so each source row counts once. Keep source sheets intact when adding a report. When crossing files, bring needed lookup data into the target workbook if appropriate.
+- Use formulas for derived columns and totals. For a live report, link all changing inputs to source cells. For a requested snapshot, clearly identify fixed figures. A per-plan total can use `=SUMIF(Sales!$A$2:$A$50001,A2,Sales!$B$2:$B$50001)`. Use actual data bounds, anchor the lookup ranges, shift row references on fill and quote sheet names with spaces. Set readable widths and date, currency and percentage formats.
 
-To add a sheet to a workbook, call edit_online_table with add_sheet and an unused name. Set headers and group labels, then fill formulas in the same batch. For example, Sales contains plans in A and amounts in B. Use the actual source range and labels.
+## Validate business rules
 
-```json
-{"id":"orders","base_version":"<content_version>","operations":[
-  {"op":"add_sheet","name":"Summary"},
-  {"op":"set_cells","sheet":"Summary","cells":[{"cell":"A1","value":"Plan"},{"cell":"B1","value":"Revenue"},{"cell":"A2","value":"Pro"},{"cell":"A3","value":"Team"}]},
-  {"op":"fill_range","sheet":"Summary","range":"B2:B3","formula":"=SUMIF(Sales!$A$2:$A$101,A2,Sales!$B$2:$B$101)"}
-]}
-```
+Reconcile totals independently against the filtered source. Distinguish missing values, zero and errors. Test boundary dates, thresholds, ties and zero denominators as relevant. Apply discounts only to eligible quantities, charge fixed costs once, exclude ineligible quotes and round scores before ranking. Sort whole records.
 
-## Import processed data
+Check the saved formulas at the first and last rows and at totals. openpyxl writes formulas without calculating them. A blank cached value does not imply a blank cell. Keep the formulas and use the PaperSail commit receipt for recalculation feedback.
 
-For complex static reports, use a script to join or group the source data. Check missing or duplicate keys and write CSV, TSV, XLS or XLSX output in the task directory. Count the header when positioning totals after an import. Compare the destination keys and calculated totals against the source. Use the upload's originalFile directly for an unchanged import.
+## Submit
 
-Use import_file in operations with the task-relative output path. For workbooks use edit_online_table or create one with write_online_table on Sheet1. For example, import an Excel range and then calculate a live column.
-
-```json
-{"id":"report","base_version":"<content_version>","operations":[{"op":"import_file","path":"metrics.xlsx","source_sheet":"Trials","source_range":"A2:C20","sheet":"Sales","cell":"A2"},{"op":"fill_range","sheet":"Sales","range":"D2:D20","formula":"=B2*C2"}]}
-```
-
-The default source is the used range of the first sheet. The default destination starts at A1. An import overwrites the rectangle including blanks, so check the destination first. Imports copy values only. Excel formulas need cached values. Write live formulas separately. For documents use edit_online_doc or create with write_online_doc. Replace sheet with table, e.g. {"op":"import_file","path":"summary.csv","table":"T1","cell":"A2"}. Keep selected edits inside the selection. To append a new table use table:"new" at A1 with headers in the first row. Make further edits in a later call.
-
-## Deliver
-
-- Report verified results keyed by period, group and metric. Compare only equivalent periods and definitions. Follow the user's requested scope and language.
-- For cross-file live formulas use copy_values with source:{id,sheet,range}, destination sheet and cell to copy reference data including headers into unused helper space. Look up by stable key.
-- Edit workbooks via edit_online_table and document tables via edit_online_doc. Pass only {id,base_version,operations} with the latest content_version as base_version. Submit structural edits and writes together. In set_cells pass value for literals or formula for live results. Use fill_range with the top-left formula for a repeated pattern. Lock references like $H$1. Use one horizontal fill per monthly source sheet since names do not shift. For workbooks set style.numberFormat with the formula.
-- For a new workbook use write_online_table({parent_id,title,operations}). Start with Sheet1 or rename it. To create a workbook from a script's output, include {"op":"import_file","sheet":"Sheet1","path":"result.csv"} in operations. Add live formulas in the same call.
-- For repeated text set value. For a sequence use series:{"start":100,"step":-5,"axis":"row"} or series:{"values":["AM","PM"],"axis":"column"}. Only series takes axis. Row advances down and column advances right.
-- Read merges before editing. Use merge_cells or unmerge_cells with sheet or table and range. A covered cell refers to its top-left anchor. Unmerge by any member cell. In workbooks use discard_covered:true only with permission. Document merges collect rich content into the anchor in order.
-
-## Check formulas and business rules
-
-- Workbook and document tools check new and changed formulas in the final batch state. On success skip repeat verification. A formula error rolls back the batch and reports the total and up to eight failures, each with a location (Sales!C2 or T1!C2), error code and formula excerpt. Fix the formulas and resubmit the full creation request or retry all edits with the same base_version. A version conflict requires the latest version.
-- Reconcile each metric against an independent source total. Use SUMIFS and COUNTIFS with the same status and key. For quotes exclude ineligible vendors before comparing discounts, freight and ties. Handle zero denominators locally. For performance scores join by employee ID and round before ranking. For tied ranks count strictly higher scores plus one, e.g. =1+COUNTIF($E$2:$E$20,">"&E2). A rank column alone does not sort the report. Apply sort_range with by:[{"column":"E","direction":"desc"}] to data rows only, keeping formula lookups keyed.
-- Translate every conditional price into an explicit IF on that supplier's eligible quantity. Test values below, exactly at and above each threshold. Apply a discount only where the condition is true. Charge fixed freight once per batch. Compare eligible totals after those rules, retaining the requested tie order. Do not assume every item qualifies.
-
-For a cross-file quote comparison, use a single edit_online_table batch. For example, {"op":"copy_values","source":{"id":"catalog","sheet":"Prices","range":"A1:G13"},"sheet":"Results","cell":"J1"} maps A:G to J:P. Keep J:P intact. Write amount helpers in separate columns such as E:G, then compute winner and total from E:G. The first price is K and the first lead time is L. Use local absolute ranges for exact lookups. Check the last lookup index is within the copied width. For each vendor use a separate helper column such as =IF(L2<=5,ROUND(B2*K2*IF(B2>=1000,0.98,1),2),"") when the copied rows already match. Replace all illustrative limits with the actual terms. Ineligible offers must be blank strings. In priority order use COUNT to detect no numeric bids, MIN for price and MATCH for the first minimum. Never guess expected winners or how many records qualify. Use the source terms for all checks.
+Save to the checked-out path and call `commit_online_file({id})`. For a new workbook use `commit_online_file({type:"spreadsheet",path:"report.xlsx",title,parent_id})`. Review formula samples or reported cell errors. Fix failing formulas in the working file and retry. On conflict compare the relevant cells of the base and local copies and apply only your changes to the latest workbook. Report verified results without claiming that every formula or business assumption was checked.

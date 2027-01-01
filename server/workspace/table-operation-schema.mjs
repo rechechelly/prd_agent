@@ -38,8 +38,3 @@ export function structureOperations(insertFields = {}) {
     obj({op:oneOf(["delete_table"]), table}),
   ];
 }
-
-export function createTableOperation(placement, text = str()) {
-  return obj({op:oneOf(["create_table"]), ...placement,
-    headers:arr(text, {minItems:1}), rows:opt(arr(arr(text)))});
-}

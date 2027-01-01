@@ -3,13 +3,13 @@ import JSZip from "jszip";
 import { maxAttachmentBytes } from "../../../shared/assistant-context.mjs";
 import { validateWorkbook, workbookValues } from "../../../shared/workbook.mjs";
 import { readCsv, csvText } from "./csv";
-import { readExcel, writeExcel } from "./excel";
+import { readExcel, writeExcel } from "../../../shared/excel.mjs";
 
 export async function readSpreadsheet(file) {
   if (file.size > maxAttachmentBytes) throw RangeError(ui("表格文件最多 50 MB"));
   const bytes = new Uint8Array(await file.arrayBuffer());
   let book;
-  if (/\.xlsx$/i.test(file.name)) book = await readExcel(bytes);
+  if (/\.xlsx$/i.test(file.name)) book = await readExcel(bytes, ui);
   else if (/\.(csv|tsv)$/i.test(file.name)) book = readCsv(bytes, file.name);
   else throw Error(ui("请选择 XLSX 或 CSV 文件"));
   validateWorkbook(book);

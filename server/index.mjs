@@ -32,7 +32,7 @@ import { gunzip } from "node:zlib";
 import { send } from "./http-response.mjs";
 import { speechRoute } from "./asr/routes.mjs";
 import { attachSpeechRealtime } from "./asr/realtime.mjs";
-import { workspaceRow, filesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
+import { workspaceRow, filesOf, reviewFilesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
 import { db, session, login, fault, faultBody, transaction, setting } from "./storage.mjs";
@@ -132,7 +132,7 @@ async function saveWorkspace(input) {
   const docs = filesOf(w), previousFiles = filesOf(state.data);
   const revision = transaction(() => {
     const previous = state.revision;
-    for (const file of w.docs) {
+    for (const file of [...w.docs, ...(w.pendingFiles || []).filter(f => f.type !== "文件夹")]) {
       const type = file && typeof file === "object" && !Array.isArray(file) && storedDocumentType(file.type);
       if (!type) fault("在线文件类型无效，文件夹请保存到文件夹列表");
       file.type = type;
@@ -146,7 +146,7 @@ async function saveWorkspace(input) {
     releaseSources(removed, w.chats);
     pruneDirectoryExpansion(previousFiles, docs);
     updateFileShares(previousFiles, docs, changed);
-    acknowledgeDeliveries(docs);
+    acknowledgeDeliveries(reviewFilesOf(w));
     return previous + 1;
   });
   invalidateWorkspace();
@@ -206,7 +206,7 @@ const server = http.createServer(async (req, res) => {
       if (!key) return renderPage(auth ? "edit" : "login");
       const docs = filesOf(workspace()), file = docs.find(f => f.key === key);
       if (auth) {
-        if (!file) fault("文件不存在", 404);
+        if (!file && !workspace().pendingFiles?.some(f => f.key === key)) fault("文件不存在", 404);
         return renderPage("edit");
       }
       if (file) {
@@ -324,7 +324,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/workspace/directory") {
       if (method === "GET") return send(res, directoryExpansion());
-      setDirectoryExpansion(await body(req), filesOf(workspace()));
+      setDirectoryExpansion(await body(req), reviewFilesOf(workspace()));
       return send(res, { ok: true });
     }
     if (p === "/api/skills/import" && method === "POST")
@@ -391,21 +391,22 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/pending-delivery" && method === "GET") {
       const id = url.searchParams.get("doc");
       const pair =
-        filesOf(workspace()).some((f) => f.id === id) &&
+        reviewFilesOf(workspace()).some((f) => f.id === id) &&
         pendingDelivery(url.searchParams.get("run"), id);
       if (!pair) fault("没有待恢复的生成文件", 404);
       return send(res, pair);
     }
     if (p === "/api/generation-runs" && method === "GET") {
       const id = url.searchParams.get("doc");
-      if (!filesOf(workspace()).some((d) => d.id === id))
+      if (!reviewFilesOf(workspace()).some((d) => d.id === id))
         fault("文档不存在", 404);
       return send(res, { runs: generationRuns(id) });
     }
     if (p === "/api/agent/fork" && method === "POST") return send(res, await branchWorkspace(await body(req)));
     if (p === "/api/agent" || p.startsWith("/api/agent/")) {
       const input = method === "POST" ? await body(req) : undefined;
-      const result = await agentRoute(url, req, res, filesOf(workspace()), workspace().chats || [], input);
+      const chatId = input?.chatId ?? url.searchParams.get("chatId");
+      const result = await agentRoute(url, req, res, reviewFilesOf(workspace(), chatId), workspace().chats || [], input);
       if (!res.writableEnded && !res.destroyed) send(res, result);
       return;
     }

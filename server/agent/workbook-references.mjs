@@ -64,6 +64,6 @@ export function workbookReferences(refs, doc) {
     }
     return { kind: "sheet_range", id: doc.id, title: doc.title, sheet: sheet.id, sheet_name: sheet.name,
       ranges: [...ranges.keys()], ...mergeSummary([...merges]), content_version: version, ...(book.date1904 && { date1904: true }), cells, truncated: !!nextRead,
-      ...(nextRead && { read_online_table: nextRead }) };
+      ...(nextRead && { next_range: nextRead.range }) };
   });
 }

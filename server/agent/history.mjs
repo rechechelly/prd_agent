@@ -220,7 +220,7 @@ export function agentHistory(docId, sessionId, tool) {
         const call = calls.get(r.conv + ":" + r.callId);
         // For a tool that finishes the submission, Pi points at the assistant
         // call but the review snapshot belongs to its successful receipt.
-        if (!r.interrupted && !r.failed && ["edit_online_html", "write_online_html", "embed_view_screenshots"].includes(call?.name))
+        if (!r.interrupted && !r.failed && ["edit_online_html", "write_online_html","commit_online_file", "embed_view_screenshots"].includes(call?.name))
           receipts.set(turn.lastAssistant, r.id);
         if (call)
           Object.assign(call, {

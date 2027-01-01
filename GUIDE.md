@@ -46,7 +46,7 @@ Agent 使用 `POST /chat/completions`，需要流式响应和工具调用能力�
 - **文件地址**采用 `/{账号}/{文件 UUID}`。账号首页默认打开目录中的首份文档，目录切换、刷新、前进和后退都使用文件地址。启动时仅传目录与会话索引，正文、画布和对应会话在打开文件时读取。
 - **文档视频**可从行首「+」选择，也可粘贴或拖入。单个视频最多 128 MiB，支持 MP4、WebM 和 MOV。点击视频可播放，支持跳转、音量调节、0.5–2 倍速、复制链接和下载。播放能力取决于浏览器支持的编码。
 - **分享**使用相同的文件地址。所有者登录后编辑，访客在开启分享时可只读查看。关闭分享会撤销文档、工作簿、HTML 和画布的访客访问。图片和视频直链独立有效，拿到直链的人在关闭文件分享后仍可访问和下载资源。请谨慎分发包含敏感内容的链接。
-- **技能**在「工作区设置 → Agent 工具与技能」管理。内置的 `html-prototype` 负责新建和修改 HTML 原型，`prd-writing` 负责撰写需求文档和配图，`workbook-analysis` 用于表格分析。用户可导入其他技能包。
+- **技能**在「工作区设置 → Agent 工具与技能」管理。内置的 `html-prototype` 负责 HTML 原型，`prd-writing` 负责需求文档和配图，`workbook-analysis` 负责多工作表分析和公式报表，`excalidraw` 负责新建和修改思维导图、流程图及业务框架图。用户可导入其他技能包。
 
 ### 从现有网页制作 HTML 原型
 
@@ -64,11 +64,15 @@ Agent 使用 `POST /chat/completions`，需要流式响应和工具调用能力�
 
 任务运行时，展开「进行中的任务」可以查看各项任务的状态、耗时和最近输出。可单独停止的任务旁会显示「停止」。「暂停」固定在对话输出区底部，用于暂停整个请求。展开工具记录、滚动对话时也能点击。暂停后，原位置会显示「继续」。切换会话时，按钮只控制当前会话的任务。
 
-Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent 草稿」会同时出现在目录和对话中。目录用浅色文件名、文件类型图标和状态标记区分草稿。点击可只读预览，每次成功编辑后预览都会更新。草稿暂时不能分享、引用或用来新开会话。
+Agent 提交文档、表格、原型画布或 HTML 后，任务运行期间可在「Agent 草稿」里只读预览。每次成功提交都会更新预览。草稿暂时不能分享、引用或用来新开会话。
 
 暂停后，选「保留并接手编辑」可结束任务并保存本次全部新文件。接手无需等待模型回复。文件转为正式文件后，可以新开会话、手动编辑和使用该类型支持的补全功能。原会话会根据最新保存的内容继续修改。选「放弃草稿」并确认会结束任务，放弃本次新建文件和未交付的修改。
 
-运行和暂停期间都不会触发 Keep / Undo。任务正常完成或接手时，新文件直接进入目录，已有文件的内容改动合并后再交给你审阅。例如，生成 PRD 时也修改了已有的 HTML，撤销 HTML 的修改不会删除 PRD。
+任务正常结束后，打开「待审阅文件」即可在同一会话中切换产物，每个文件只审阅最后一次成功提交的版本。
+
+- 绿色「待新建」标出 Agent 建议新增的文件。选择「采纳新建」后，文件才正式保存到指定位置，并保留与创建会话的关联。选择「放弃新建」会移除这份草稿，不会留下空文件。新建了多层目录时，请先采纳上级目录。
+- 红色「待删除」表示 Agent 提议删除已保存的文件。原文件在确认前保持有效。选择「保留文件」可撤销提议，选择「确认删除」后还需要在对话框中确认一次。
+- 已有文件继续按内容差异审阅。绿色表示新增，红色表示移除。
 
 ## 代码结构和二次开发
 
@@ -80,11 +84,11 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 | --- | --- |
 | Agent 系统指令、文件上下文、用户消息、错误纠正和空结果补救提示 | [server/agent/prompts.mjs](server/agent/prompts.mjs) 中的 `agentInstructions`、`agentInput`、`continuationInput` |
 | FIM 补全 | [前端请求](src/workspace/fim.js) 在光标处截取上下文。[正文和代码](shared/fim-text.mjs) 接收插入文本，[文档表格和工作表](shared/fim-cells.mjs) 接收同一格式的单元格映射。[服务端代理](server/models/fim.mjs) 从独立配置取得密钥，转发请求并返回补全文本。 |
-| 在线正文修改 | Tab 采纳、文档正文修改 `edit_online_doc` 和 HTML 修改 `edit_online_html` 共用 [shared/online-file-edit.mjs](shared/online-file-edit.mjs)。两个编辑器将候选绑定到文件 ID、正文快照和光标位置。预览由编辑器装饰层绘制。采纳时以一次可撤销的事务写入 Markdown 或源码，后续未标记的内容保留。 |
+| 在线文件修改 | [working-files.mjs](server/workspace/working-files.mjs) 管理本地副本和单文件提交。[session-reviews.mjs](server/agent/session-reviews.mjs) 恢复当前会话尚未采纳的版本。选区和 Tab 采纳仍由 [shared/online-file-edit.mjs](shared/online-file-edit.mjs) 限定修改范围。 |
 | 工具循环及重试、压缩策略 | [server/agent/policy.mjs](server/agent/policy.mjs) 的 `loopPolicy`，以及 [server/agent/run.mjs](server/agent/run.mjs) 的 `runAgent` |
 | 模型协议、上下文窗口、输出 token 和供应商适配 | [Agent](server/agent/model.mjs)、[FIM](server/models/fim.mjs)、[模型发现及对话连接测试](server/models/client.mjs) |
 | 工具清单、参数与执行 | [shared/agent-catalog.mjs](shared/agent-catalog.mjs) 的描述和 [server/agent/tools.mjs](server/agent/tools.mjs) 的注册。在线文件的工具参数见 `server/workspace/file-tools.mjs`，目录解析和读写逻辑见 `server/workspace/online-files.mjs`，表格及媒体操作见 `server/agent/table-tool.mjs`，画布操作见 `server/workspace/canvas-tools.mjs` |
-| 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[HTML 原型](skills/html-prototype/SKILL.md)、[PRD 写作](skills/prd-writing/SKILL.md)、[表格分析](skills/workbook-analysis/SKILL.md) |
+| 技能发现、导入、按需加载 | [server/skills.mjs](server/skills.mjs)、[HTML 原型](skills/html-prototype/SKILL.md)、[PRD 写作](skills/prd-writing/SKILL.md)、[表格分析](skills/workbook-analysis/SKILL.md)、[画布绘图](skills/excalidraw/SKILL.md) |
 | 图片、附件和临时任务目录 | `server/agent/context.mjs`、`server/attachments/attachment-parser.mjs`、`server/runtime/task-environment.mjs` |
 | 在线文件快照与表格导入 | [online-snapshots.mjs](server/workspace/online-snapshots.mjs) 生成文件内容，[session-online.mjs](server/runtime/session-online.mjs) 管理会话缓存和任务目录，[table-import.mjs](server/workspace/table-import.mjs) 处理导入范围与目标单元格 |
 | 会话续接、持久化记录和流式展示 | `server/agent/queue.mjs`、`src/chat/chat-queue.js`、`server/agent/conversation.mjs`、`server/agent/history.mjs`、`server/agent/stream.mjs`、`src/chat/chat-trace.js` |
@@ -96,7 +100,7 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 | 划词定位和写入范围 | [src/editor/selection-reference.js](src/editor/selection-reference.js) 生成原文范围，[server/agent/selection.mjs](server/agent/selection.mjs) 校验并限定写入 |
 | 编辑器、HTML、画布和工作区布局 | `src/editor/document-editor.js`、`src/workspace/html-source.js`、`src/workspace/board.js`、`src/shell.html`、`src/style.css` |
 
-表格工具由 [table-tool.mjs](server/agent/table-tool.mjs) 接入。[workbook-calculation.mjs](server/workspace/workbook-calculation.mjs) 负责自动检查新建和编辑时写入的公式，[workbook-data.mjs](server/workspace/workbook-data.mjs) 负责复制与排序，[table-import.mjs](server/workspace/table-import.mjs) 负责从任务文件导入数据。
+[working-workbook.mjs](server/workspace/working-workbook.mjs) 与前端复用 [Excel 导入导出](shared/excel.mjs)。[工作簿计算](server/workspace/workbook-calculation.mjs) 检查新写入的公式。文档表格使用 [cell-content.mjs](server/agent/cell-content.mjs) 计算公式，两者均使用 [xlcalc](https://github.com/drakosha/xlcalc)。
 
 ### 关键参数
 
@@ -112,230 +116,58 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 
 ### 工具如何选择
 
-| 操作对象 | 工具 | 标识和用途 |
-| --- | --- | --- |
-| 列出目录 | `list_online_files` | 列目录和新建文件要传 `parent_id`，根节点用 `null`。新建还需 `title`。读取和修改时传目标 `id`，可用当前文件、引用或目录中的 ID。 |
-| 文档和 PRD | `read_online_doc`、`write_online_doc`、`edit_online_doc`、`grep_online_doc` | 新建时可同时提交正文 `content` 与表格、媒体 `operations`。修改已有文档时，正文和操作分开提交。 |
-| HTML 原型 | `read_online_html`、`write_online_html`、`edit_online_html`、`grep_online_html` | 新建时传 `parent_id`、`title`，再提供源码 `content` 或任务文件路径 `import_file`。无需传 `type`。编辑支持局部替换和整页导入。 |
-| 文件夹与目录整理 | `write_online_folder`、`edit_online_folder` | 创建文件夹传 `parent_id` 和 `title`。改名、移动时使用该文件类型的编辑工具，单独传 `id`、新 `title` 或 `parent_id`，移到根目录用 `null`。 |
-| 读取单元格 | `read_online_doc`、`read_online_table` | 文档传表号 `table:"T2"`，工作簿传工作表名或 ID `sheet`。用 `range` 指定单格或区域。每格返回地址 `address` 和原始内容 `content`，公式格另有计算结果或错误码 `value`。 |
-| 编辑表格 | 文档内用 `edit_online_doc`，独立工作簿用 `edit_online_table` | 传 `{id,base_version,operations}`。不同格的值或公式用 `set_cells`，同规律区域用 `fill_range`。可与增删行列等结构变更按顺序一并提交，同一文件的多张表使用同一个版本。 |
-| 工作簿 | `read_online_table`、`write_online_table`、`edit_online_table`、`grep_online_table` | 新工作簿默认有 `Sheet1`。用 `add_sheet` 创建工作表，再用 `set_cells` 写表头和分组，`fill_range` 填充公式。也可用 `import_file` 导入脚本生成的静态结果。 |
-| 原型画布 | `read_online_canvas`、`write_online_canvas`、`edit_online_canvas`、`grep_online_canvas` | 用 `elements` 数组提交图元。更新时沿用图元 ID，删除时通过 `remove` 指定 ID。 |
-| PRD 插图 | `embed_view_screenshots` | 传 PRD 的 `document_id` 和配套原型的 `html_id`，一次嵌入多个视图。 |
-| 本次任务的文件系统 | Pi 的 `read`、`write`、`edit`、`bash` | 使用任务目录路径。用 `read` 读取附件解析文本、图片及激活技能的资料，用 `write` 和 `edit` 编写技能与脚本，用 Bash 运行脚本或解析二进制原件。 |
-| 并行委派 | `subagent` | 一次可委派 1 至 4 项任务。子 Agent 可使用主任务的工具，但不能再次委派。主、子 Agent 共享在线草稿，各自使用独立的临时工作目录。 |
-| 工作台技能与会话 | `skill_load`、`compact_context` | 前者按名称加载技能入口。后者是工作台为模型提供的操作，调用 Pi 的 `Conversation.compact`。Pi 自带的阈值压缩和上下文溢出恢复也会自动运行。 |
+发起任务时，系统已将当前文件放进会话工作目录。用返回的相对路径操作即可。其他文件先按 ID 获取，获取后会关联到当前会话。每个文件保留自己的版本和审阅结果。
 
-两类表格共用 [xlcalc](https://github.com/drakosha/xlcalc) 公式引擎。工作簿中的公式可以引用其他工作表。文档中的公式按当前表的坐标计算。例如，调用 `read_online_table({"id":"工作簿ID","sheet":"Sheet1","range":"A3:C3"})`，返回的 `cells` 数组可能如下。
+| 操作 | 工具 | 使用示例 |
+| --- | --- | --- |
+| 浏览目录 | `list_online_files` | `{"parent_id":null}` 从根目录开始，支持 `offset`、`limit` |
+| 获取文件 | `get_online_file` | `{"id":"B"}` 返回可编辑的 `path`。附带 `image_id` 可以查看嵌入图片 |
+| 搜索和定位 | `find`、`grep`、`read` | 用 `{"pattern":"新增课程","literal":true,"path":"files/B.html"}` 搜索文本，在匹配行附近读取源码 |
+| 修改工作文件 | `edit`、`write`、`bash` | 文本局部替换用 `edits`，批量处理可以用 Python 或 Node |
+| 需求文档配图 | `embed_view_screenshots` | 传入 `document_path` 和 `html_path`，补好本地文档里的截图后再提交 |
+| 提交一个文件 | `commit_online_file` | 已有文件传 `{"id":"B"}`。也可带 `title`、`parent_id` 重命名、移动 |
+| 辅助工作 | `skill_load`、`subagent`、`compact_context` | 按需加载技能、委派任务、请求压缩上下文 |
+
+划词或选择文档表格单元格时，只提供选区工具 `edit_selection` 和必要的辅助工具。表格选区可用 `import_file` 导入 CSV 和 Excel 数据，写入范围必须在所选单元格内。自动补全独立运行。
+
+### 文件与提交
+
+- 文档使用 `.doc.html`，保存编辑器支持的 HTML 正文片段。字段说明用无序列表。表格公式写在单元格的 `data-formula` 属性中。图片和视频可使用工作目录内的相对路径，提交时导入。
+- 产品原型使用 `.html`。保留捕获页面的回放脚本和资源引用。提交检查标记结构和修改过的内联 JavaScript 语法，交互行为需要单独验证。
+- 表格是可用 openpyxl 等库处理的 `.xlsx` 工作簿。保存时保留公式和工作表。提交时校验工作簿并返回新写入公式的结果样例或具体出错单元格。
+- 原型画布使用 `.excalidraw` JSON。保留图元 ID 和资源。提交支持矩形、椭圆、菱形、文本、连线、箭头以及原有的绑定关系。显式宽高须为正数。
+
+修改现有页面时，在工作目录中直接编辑已获取的文件。
 
 ```json
-[
-  {"address":"A3","content":2},
-  {"address":"B3","content":3},
-  {"address":"C3","content":"=A3+B3","value":5}
-]
+{"path":"files/B.html","edits":[{"oldText":"<button>添加</button>","newText":"<button>新增课程</button>"}]}
 ```
 
-读取文档表格时用 `read_online_doc({id,table:"T1",range:"A3:C3"})`。公式计算失败时，`content` 保留原公式，`value` 返回具体错误码，如 `#VALUE!` 或 `#DIV/0!`。文本、数字等普通单元格只需读取 `content`。业务上是否选对期间、范围或分母，需要对照源数据核算。
+向 `commit_online_file` 提交文件 ID。服务端会对照工作副本的基线版本，无需模型传版本号。
+
+```json
+{"id":"B","final_answer":"已将按钮改为「新增课程」。"}
+```
+
+新建时先将内容写入本地文件，再指定类型、标题和父目录。根目录的 `parent_id` 为 `null`。文件类型为 `document`、`html`、`spreadsheet` 或 `canvas`。文件夹使用 `folder` 并省略路径。后续修改使用返回的 ID 和工作路径。
+
+```json
+{"path":"report.xlsx","type":"spreadsheet","title":"费用汇总","parent_id":null}
+```
+
+如果用户明确要求删除，先获取要删除的文件，再通过 `commit_online_file` 提交 `{"id":"B","delete":true}`。只允许提议删除已保存、没有子项且没有待审修改的单个文件。删除工作目录中的副本不会删除在线文件。
+
+每次只提交一个文件。校验失败会保留工作副本和上一次成功提交，Agent 修复后可以重提。最后一个文件才可以带 `final_answer`。同一会话继续修改待审稿时，页面保留原始基线，只显示最后一版差异。开始逐项审阅后，先处理完已做出的选择。
 
 ### 会话快照和工作文件
 
-- `list_online_files({parent_id:null})` 分页列出目录元数据，包含文件 ID、父节点、名称、类型和深度。列目录不生成文件，也不返回 `path`。创建文件时，同一父节点下的同类型文件名须唯一。
-- 当前文件、在线引用和在线工具读写结果中的 `path` 指向只读快照，例如 `../online/page.html`。每个会话独立缓存快照。在线编辑后，快照在原路径刷新，版本以本轮最新的 `content_version` 为准。历史消息中的同名路径可能指向不同版本。若本轮尚未挂载该文件，请将 `id` 传给该类型的读取工具。文档划词或单元格限定编辑时，`path_scope:"selection"` 表示路径只含选区。只读操作不会生成待审修改，自动补全也不创建 Agent 任务目录。
-- 任务的 Bash 固定在初始工作目录，禁用 `cd`、`pushd` 和 `popd`。直接使用本轮返回的相对路径读取快照。附件的 `originalFile`、表格导入操作的 `path` 和 HTML 导入的 `import_file` 都以该目录为基准。文档和 HTML 快照保留内嵌图片，工作簿是 JSON，画布是含 `elements` 的 JSON。在线写入使用在线工具和最新的 `content_version`，不要从磁盘文件自行推算版本。收到 `path_warning` 时停用旧路径，通过对应类型的读取工具核对结果，避免重复提交。
+两个 Agent 从同一版本修改同一文件时，先提交的版本进入会话草稿。后提交者收到 `version_conflict`，其中 `path` 是最新稿，`base_path` 是修改前的内容，`local_path` 是自己的修改。Agent 对照后两份文件，把自己的改动合入最新稿，再按 ID 提交。若子任务未完成合并，主 Agent 可从返回的文件回执中接手。不会让用户手工处理子任务间的版本冲突。
+
 - Bash、`read`、`write` 和 `edit` 都以当前 Agent 的工作目录为基准。`$TMPDIR`、`$HOME`、`$PWD` 和 `~` 都指向这里。Linux 上四个工具还共享该 Agent 的私有 `/tmp`。例如，Bash 在 `/tmp/shot_modal.png` 保存截图后，可直接用 `read({"path":"/tmp/shot_modal.png"})` 查看。相对路径 `shot_modal.png` 指向工作目录中的另一份文件。主任务与各子任务的 `/tmp` 相互隔离。要通过在线工具导入文件，请将文件保存到工作目录并传相对路径。
 - 同一会话的工作文件和 Linux 私有 `/tmp` 会保留到删除会话。暂停后点「继续」、发送新要求或在任务结束后追问，都能沿用之前的脚本和输出。每轮会重新挂载可用的附件、技能资源和只读快照。工作文件不会自动同步到在线文件，提交前请核对当前版本。
 - 从提问或回复创建分支时，分支继承截至该条消息的对话、工具记录和对应节点的在线文件快照。分支拥有独立的快照目录和任务工作目录，沿用工作区共享依赖。原会话的临时脚本、输出文件、暂停状态和排队消息不会复制到分支。
 - 删除会话会清理该会话的任务目录、快照缓存和排队消息，保留在线文件、共享技能和依赖。运行中的任务需要先暂停。仅关闭会话标签会保留这些数据。
 - Bash 中的 `pip install` 和 `npm install` 默认将依赖装入工作区共享目录。同一工作区的后续任务也能使用这些包和命令。将独立命令装到 `~/.local/bin`，Linux 字体放到 `~/.local/share/fonts`。Playwright 下载的浏览器按版本复用。升级依赖会影响其他会话，建议固定重要依赖的版本。
-
-### 新建和修改 HTML 原型
-
-在空白 HTML 中说「做一个渠道预算分配页」，Agent 会在当前文件中生成原型。要保留原文件，可以明确说「另建一个 HTML 文件」。默认只提供 [html-prototype](skills/html-prototype/SKILL.md) 的简介，Agent 按需调用 `skill_load`。输入 `/skill:html-prototype 根据这份需求做一个交互原型` 可直接指定并加载该技能。
-
-修改已有或捕获的页面也可以使用同一技能。改按钮文案、颜色或间距，可以根据当前页面直接提交一批[局部修改](#编辑文档与-html)。用户要求测试或出现具体异常时，再检查相关部分。需要同时交付图文 PRD 时，由 [prd-writing](skills/prd-writing/SKILL.md) 负责文档内容和截图编排。
-
-- 静态页面优先给出可直接替换的源码。长页面会保留文件开头、正文、结尾和提问中提到的标签附近的片段。
-- 捕获页和脚本生成的页面优先使用编辑器中已渲染的结构。只有文件版本一致才会采用。表格会给出列位置，长表只取样本行。预览尚未加载时，可使用匹配版本的捕获摘要或源码。
-- `read_online_html({id})` 仍返回完整源码。需要概览时传 `view:"summary"`，需要某一处渲染内容时用 `view:"rendered",selector:"#orders th:nth-child(2)"`。按选择器读取会在隔离浏览器中重新打开已保存的原型，交互状态可能与当前编辑器不同。
-- 常规 HTML 会话直接提供完整工具集，包括四类在线文件工具、Bash 和 `skill_load`。选区编辑仍只开放适用于选区的工具。
-
-如果 Agent 已经在任务目录生成或验证了完整原型，可以直接提交相对路径，无需再输出整页源码。原型应是单个 UTF-8 编码的 `.html` 或 `.htm` 文件。提交前将本地样式、脚本、图片等资源嵌入页面，导入时只会读取该文件。
-
-用 `write_online_html` 导入一个新原型。
-
-```json
-{
-  "parent_id": null,
-  "title": "模型广场.html",
-  "import_file": "output/prototype.html"
-}
-```
-
-也可以在同一次 `write_online_html` 调用中用 `list` 新建多个原型。每项独立指定目录、名称和源码来源，按输入顺序返回结果。
-
-```json
-{
-  "list": [
-    {"parent_id":null,"title":"套餐列表.html","import_file":"output/plans.html"},
-    {"parent_id":null,"title":"订阅确认.html","content":"<main><button>确认订阅</button></main>"}
-  ]
-}
-```
-
-更新已有原型时，根据最新的只读快照制作副本，完成修改后将原快照的 `content_version` 作为 `base_version` 传给 `edit_online_html`。
-
-```json
-{
-  "id": "目标文件ID",
-  "base_version": "原快照的content_version",
-  "replace_all": true,
-  "import_file": "output/prototype.html"
-}
-```
-
-每个 HTML 原型的 `import_file` 直接填路径，不能与 `content` 或局部替换混用。若版本变化，请将改动合并到最新页面后再提交。成功后在线快照会刷新，继续修改时使用返回的新版本。若回执含 `syntax_warning`，本次写入已成功，按提示修正对应脚本即可。
-
-### 从任务文件批量导入表格
-
-上传 CSV、TSV、XLS 或 XLSX 后，直接导入时把附件的 `originalFile` 传给 `path`。若需要清洗、去重或汇总，可用 Python 处理原件，再传本次任务中生成的文件路径。每个文件最多 50 MB。导入使用文件字节，聊天中的截短预览不影响数据行数。
-
-用 `write_online_table` 创建工作簿时，可以直接将 Python 输出的 `result.csv` 导入默认工作表，再用同一次调用写入公式。以下示例假设 CSV 有一行表头和 12 行数据，B、C 列分别是用量和单价。
-
-```json
-{
-  "parent_id": null,
-  "title": "模型费用明细",
-  "operations": [
-    {"op":"import_file","path":"result.csv","sheet":"Sheet1"},
-    {"op":"set_cells","sheet":"Sheet1","cells":[{"cell":"D1","value":"费用"}]},
-    {"op":"fill_range","sheet":"Sheet1","range":"D2:D13","formula":"=B2*C2"}
-  ]
-}
-```
-
-假设 `usage.xlsx` 的「调用量」表第一行是表头，A 至 C 列依次为模型、用量、单价。用 `edit_online_table` 将 12 行明细导入已有工作表「费用」，保留目标表头，同批填充费用公式。将示例中的 ID 和版本替换为目标文件的实际值。
-
-```json
-{
-  "id": "工作簿ID",
-  "base_version": "最新的content_version",
-  "operations": [
-    {"op":"import_file","path":"usage.xlsx","source_sheet":"调用量","source_range":"A2:C13","sheet":"费用","cell":"A2"},
-    {"op":"fill_range","sheet":"费用","range":"D2:D13","formula":"=B2*C2"}
-  ]
-}
-```
-
-文档表格用 `table` 定位。以下 `edit_online_doc` 请求将 `summary.csv` 连同首行表头追加到文档末尾。继续编辑新表时，在下一次调用中使用最新版本和表号。
-
-```json
-{
-  "id": "文档ID",
-  "base_version": "最新的content_version",
-  "operations": [{"op":"import_file","path":"summary.csv","table":"new"}]
-}
-```
-
-- `source_sheet` 仅用于 Excel，默认第一张工作表。`source_range` 指定源文件的矩形，省略时导入整个 CSV、TSV 或 Excel 工作表的已用区域。导入只复制值。Excel 日期转为日期时间文本，公式需有已保存的计算结果，缺失时先重算并保存。CSV 和 TSV 中以 `=` 开头的文本保留原样。
-- 目标左上角 `cell` 默认是 `A1`。导入会覆盖目标矩形内的旧值，源文件中的空白单元格也会清空对应的目标单元格。遇到合并格先拆分。工作簿单批最多修改 20 万格，大表可分段指定 `source_range` 和对应的目标 `cell`。新工作簿可在 `write_online_table` 的 `operations` 中直接导入到 `Sheet1`。
-- 更新已有文档表格可用 `{"op":"import_file","path":"summary.csv","table":"T1","source_range":"A2:C5","cell":"A2"}`，表格可向右或向下扩展。限定为文档单元格选区的任务只能写入选区内，无法追加新表。新表导入从 `A1` 开始。
-
-### 写入公式与错误处理
-
-编辑工作簿用 `edit_online_table`，修改文档内表格用 `edit_online_doc`。两者写入公式时只传 `id`、`base_version` 和 `operations`。用当前文件或引用中的 `content_version` 作为基础版本。假设「经营」的 B 列为收入、C 列为成本、D 列为空。以下调用一次填入逐月毛利和全年合计。
-
-```json
-{
-  "id": "工作簿ID",
-  "base_version": "读取返回的版本",
-  "operations": [
-    {"op":"set_cells","sheet":"经营","cells":[{"cell":"D1","value":"毛利"},{"cell":"D14","formula":"=SUM(D2:D13)"}]},
-    {"op":"fill_range","sheet":"经营","range":"D2:D13","formula":"=B2-C2"}
-  ]
-}
-```
-
-- 工具按整批操作的最终状态自动检查本次新增或改写的公式。成功后无需再读表验证。工作簿回执中的 `sample` 可提供部分结果，需要其他结果时再用 `read_online_table` 读取对应区域。
-- 公式出错时，工具返回 `isError: true`，整批回滚。错误信息包含总数和最多 8 处明细，每处给出位置（如 `经营!D2` 或 `T1!D2`）、错误码和公式片段。修正后，新建工作簿时重新提交完整创建请求，编辑已有文件时沿用原 `base_version` 重试完整批次。若是版本冲突，则须先读取最新版本。
-- `copy_values` 可以复制另一个工作簿的计算结果，写入的是当时的值，后续不会跟随来源更新。`sort_range` 支持按计算值和多列条件排序，范围需包含随行移动的列。
-
-更多例子见[表格分析技能](skills/workbook-analysis/SKILL.md)。
-
-### 在文档中插入图片和视频
-
-新建文档时，`write_online_doc` 先处理 `content`，再执行 `operations`。正文可传富文本 HTML，也可用 `format:"markdown"` 指定 Markdown。下面的示例在标题后插入图片，再将演示视频追加到文末。
-
-```json
-{
-  "parent_id": null,
-  "title": "订阅页改版",
-  "format": "markdown",
-  "content": "# 订阅页改版\n\n展示各套餐的价格与用量。",
-  "operations": [
-    {"op":"insert_image","path":"assets/plans.png","anchor":"B1","side":"after"},
-    {"op":"insert_video","path":"assets/demo.mp4"}
-  ]
-}
-```
-
-- 插入图片可用 `image_id`，插入视频可用已上传的 `video_id`。也可直接提供任务目录内的相对 `path`，每项只传 ID 或路径之一。图片支持 PNG、JPEG、GIF、WebP。内嵌时，图片经 Base64 编码后与正文合计不能超过 12 MB。视频支持 MP4、WebM、MOV，最大 128 MiB。
-- `insert_image`、`insert_video` 和 `create_table` 默认追加到文末。指定位置时，传块编号或表编号，例如 `anchor:"B1"` 或 `anchor:"T1"`，再用 `side:"before"` 或 `side:"after"` 选择前后。向文档表格插入图片时，改用 `table` 和 `cell` 定位。
-- 修改已有文档时，表格和媒体操作用 `edit_online_doc({id,base_version,operations})`。正文修改另行调用 `edit_online_doc`，沿用上一步返回的新版本。
-
-### 编辑文档中的表格
-
-以下 `edit_online_doc` 请求在同一文档的两张表中编辑数据。每项操作的 `table` 取自选区或 `read_online_doc({id,view:"tables"})`。编辑工作簿时，每项操作用 `sheet` 指定工作表 ID 或名称，格地址同样写在 `cell` 字段。工具按顺序执行整批操作，全部成功后才登记修改。任意一项失败，文件内容和 `content_version` 均维持提交前的状态。
-
-```json
-{
-  "id": "文件ID",
-  "base_version": "读取时的content_version",
-  "operations": [
-    {"op":"set_cells","table":"T1","cells":[{"cell":"A2","value":"001"},{"cell":"D2","formula":"=B2*C2"}]},
-    {"op":"fill_range","table":"T2","range":"D2:D9","formula":"=B2*$H$1"}
-  ]
-}
-```
-
-### 编辑文档与 HTML
-
-工作区使用数据库保存文件树。用 `list_online_files({parent_id:null})` 查树，根据文件名及 `parent_id` 区分同名文件，再按类型读取，例如 `read_online_doc({id})`。在「需求」下另建文档时，用该目录的 ID 调用 `write_online_doc({parent_id:folderId,title:"验收",content:"<p>正文</p>"})`。要先新建父目录时，创建后取其返回 ID 作为下一次调用的 `parent_id`。Pi 的 `read({path:"upload-….txt"})` 则按任务目录路径读取附件。
-
-编辑文档正文用 `edit_online_doc`，更新 HTML 用 `edit_online_html`。两者都支持批量替换。以下示例修改同一 HTML 页面的样式和文案。每个 `old_text` 都在调用开始时的同一份原文中定位。任一项找不到、匹配多次或与另一项重叠，整批都不会写入。
-
-匹配 0 处时，按原文核对空格、换行和标点。匹配多处时，工具返回命中总数和最多三个位置的上下文，可据此把相邻文字同时加入 `old_text` 和 `new_text`。文档与源码补全在纠错时只匹配光标后的可编辑文本，同样会区分「匹配 0 处」和「匹配多处」。改动前后正文相同时，工具返回「无变化」。
-
-```json
-{
-  "id": "目标文件ID",
-  "list": [
-    { "old_text": ".drawer { width: 400px; }", "new_text": ".drawer { width: 520px; }" },
-    { "old_text": "<h2>还款信息</h2>", "new_text": "<h2>订单确认</h2>" }
-  ]
-}
-```
-
-单处替换用 `{id,old_text,new_text}`。文档与 HTML 均支持 `{id,base_version:content_version,append:true,content}`，HTML 片段会追加到页面正文末尾。重写整篇文档或 HTML 时，对应工具传 `{id,replace_all:true,base_version:content_version,content}`。`content_version` 是当前完整正文的 SHA-256 值。版本不匹配会中止修改，重读目标后可基于新版本再提交。
-
-同名按钮重复出现时，在 `edit_online_html` 的 `list` 项中同时传 `old_text`、`new_text` 和 `grep_online_html` 返回的 `offset`，外层带上同次检索的 `base_version`。位置以 UTF-16 代码单元计，必须与原文精确匹配。`preview_matches` 来自渲染页面，不能用作源码替换位置。
-
-脚本生成的文字可能不在源码中。此时可以用 `css` 改样式，用 `on_render` 修改生成的元素。下例保留原按钮和点击事件，并在切换 Tab 重新绘制后继续生效。
-
-```json
-{
-  "id": "目标文件ID",
-  "base_version": "当前版本",
-  "css": "#publish { font-weight: 600 }",
-  "on_render": "const label = document.querySelector('#publish span'); if (label) label.textContent = '确认发布';",
-  "final_answer": "已更新发布按钮的文案并加粗。"
-}
-```
-
-`on_render` 接收可重复执行的 JavaScript 语句，添加新元素时先判断是否已存在。保存后是普通 HTML、CSS 和 JavaScript。无需给每次修改另加监听器。写入回执会报告内联脚本语法检查情况，不代表页面交互已经过测试。单文件编辑在最后一次写入时用 `final_answer` 附带简短回复。还有后续工作时传空字符串。写入失败或出现语法警告时，任务会继续处理。
-
-划词编辑文档用 `edit_online_doc({id,content})`，选中的 HTML 片段用 `edit_online_html({id,content})`，只传文件 ID 和完整的替换片段。文档内表格选区调用 `edit_online_doc({id,base_version,operations})`，引用中已附表编号和版本。选区内容被截断时，向 `read_online_doc` 或 `read_online_html` 传入 `{id,selection:true,offset}` 补读。工作簿引用带有工作表 ID 和单元格地址，可用 `read_online_table({id,sheet,range})` 补读。
 
 ### FIM 补全与采纳
 
@@ -351,108 +183,28 @@ Agent 新建文档、表格、原型画布或 HTML 后，当前会话的「Agent
 
 只有按 Tab 采纳才会修改编辑器并走原有保存流程。Esc、切换文件或改变选区会取消当前建议。继续键入与当前纯文本建议相同的开头时，前端可以直接显示剩余部分。接口失败、表格结果截断或格式异常时不会自动写入内容。
 
-### 批量工具与画布
-
-画布的箭头也是图元。传入的 `width` 和 `height` 都必须大于 0。普通绑定箭头只需 `{"id":"submit","type":"arrow","from":"start","to":"review"}`，两端节点可在同批中创建。每个图元的 ID 在批次中应唯一，避免同时删除和更新同一个 ID。
-
-Pi Durable 1.11.0 的原生文件工具也有同文件批量编辑接口 `edit({path, edits:[{oldText,newText}]})`，其原生 `read`、`write` 每次接收一个路径。
-
-| 工具 | 一次调用可以完成的操作 |
-| --- | --- |
-| `read_online_doc`、`read_online_html`、`read_online_canvas` | 用 `id` 读取正文、源码或图元描述。用 `offset` 和 `limit` 按 UTF-16 代码单元分页。文档可用 `view:"tables"` 获取表号，或传 `table` 和 `range` 读取单元格。 |
-| `read_online_table` | 只传工作簿 `id` 列出全部工作表。多表读取用 `{id,list:[{sheet:"明细",range:"A2:B4"},{sheet:"汇总",range:"B2"}]}`。 |
-| `grep_online_doc`、`grep_online_html`、`grep_online_table`、`grep_online_canvas` | 用 `patterns` 在一个文件里批量查找。多文件或多范围搜索用 `list`，每批限同一种文件类型。 |
-| `read_online_image` | 用所属文件的 `id` 和正文里的 `image_id` 读取内嵌原图 |
-| `write_online_doc`、`write_online_table`、`write_online_canvas`、`write_online_html` | 各自支持 `list` 批量新建同类文件，按输入顺序返回。每项传 `parent_id`、`title`，按目标添加正文、操作、图元或原型源码，无需传 `type` |
-| `write_online_folder` | 用 `list` 批量新建文件夹，每项传 `parent_id` 和 `title` |
-| `edit_online_canvas` | 用 `elements` 和 `remove` 一次提交同一画布的节点、连线和删除。涉及多个画布时使用 `list`，每项带画布 `id` |
-| `embed_view_screenshots` | 每对文档与原型一次处理全部截图标记。多组文件使用 `list:[{document_id,html_id},…]` |
-
-### 批量搜索
-
-按文件类型选择搜索工具。例如，`grep_online_html` 一次定位多个原型字段。
-
-```json
-{"id":"原型ID","patterns":["新增算力券","服务范围","算力型号"],"literal":true,"context":1}
-```
-
-- 单个表达式用 `pattern`，批量用 `patterns`，二者只传一个。一次可查 1 至 16 个表达式，每项最多 256 个 UTF-16 单元。默认使用区分大小写的 JavaScript 正则表达式。按原文查找时传 `literal:true`，忽略大小写时传 `ignoreCase:true`。正则过于复杂时可缩小范围或改用原文查找。
-- `mode:"count"` 只返回计数。默认每项返回 8 处命中，`limit` 最大 100。结果过长会分页，可对相应关键词单独用 `offset` 续查 `next_offset`。上下文 `context` 默认 0，最多前后各 10 行，每边最多 240 个 UTF-16 单元。超长命中会标记 `truncated`。
-- 文档和 HTML 按源码命中次数计数。选区检索用 `selection:true`。工作簿和画布按匹配的字段数计数，`offset` 为跳过的字段数。每个关键词单独分页。
-- 每个文件的结果都带 `content_version`，可作为编辑时的 `base_version`。同类文件批量查找可传 `{"patterns":["费用","税率"],"literal":true,"list":[{"id":"文件A"},{"id":"文件B"}]}`。
-
-### 直接使用搜索结果
-
-每个关键词对应一组 `matches`。命中内容和位置足够时，可据此回答或直接编辑。需要更大范围或结果标记了 `truncated:true` 时，再用对应的读取工具补充。
-
-| 命中位置 | 可直接使用的字段 |
-| --- | --- |
-| HTML 和文档正文 | `content` 是匹配的原文，`line`、`offset` 标明源码位置。替换时用唯一的原文或带上下文的 `snippet` 作 `old_text`。文档可定位的正文块还会返回 `anchor`。 |
-| 文档表格 | `table`、`address`、`content` 与 `read_online_doc` 一致。公式格的 `value` 是重新计算的结果或错误码。修改时用 `edit_online_doc`，把地址传给操作里的 `cell`。 |
-| 独立工作簿 | 默认查所有 Sheet 的名称、ID、单元格原值和公式原文，可限 `sheet` 或 `sheet` 加 `range`。单元格命中带 `sheet`、`name`、`address` 和 `content`。公式格还带 `value`，如 `375` 或 `"#DIV/0!"`。查找时不会把计算结果作为关键词匹配对象。 |
-| 画布 | 查图元 ID、类型和文字。命中带可编辑图元的 `id` 和 `type`，以及已有的 `text`、坐标、尺寸和连线端点 `from`、`to`。绑定文字归到所属形状或箭头。 |
-
-例如，文档正文和表格里各有一次“算力券”。`grep_online_doc` 对这个关键词返回 `count:2`，下面是两条命中的主要字段。
-
-```json
-[
-  {"anchor":"B1","content":"算力券","snippet":"<p>购买算力券可抵扣</p>"},
-  {"table":"T1","address":"A2","header":"商品","content":"算力券","snippet":"<td><p>算力券</p></td>"}
-]
-```
-
-只改正文时可用上面第一条的唯一片段做局部替换。只改表格时按第二条的表号和地址执行 `set_cells`。正文替换和表格操作分别提交，每次都使用最新的文件版本。
-
-### 跨表分析与汇总
-
-分析问题可直接使用搜索命中的单元格和公式结果。需要其他区域时，用 `read_online_table` 或 `read_online_doc` 批量读取。工作簿的只读 JSON 快照只保留公式原文。
-
-用户要求新增汇总工作表时，可以在一次 `edit_online_table` 调用中建表、填写分组并向下填充公式。假设「订阅」的 A 列为套餐，B 列为收入，下面的请求按套餐汇总第 2 至 101 行。公式锁定来源范围，分组条件会从 `A2` 递增到 `A3`。
-
-```json
-{
-  "id": "工作簿ID",
-  "base_version": "读取返回的版本",
-  "operations": [
-    {"op":"add_sheet","name":"套餐汇总"},
-    {"op":"set_cells","sheet":"套餐汇总","cells":[
-      {"cell":"A1","value":"套餐"},{"cell":"B1","value":"收入"},
-      {"cell":"A2","value":"专业版"},{"cell":"A3","value":"团队版"}
-    ]},
-    {"op":"fill_range","sheet":"套餐汇总","range":"B2:B3","formula":"=SUMIF('订阅'!$A$2:$A$101,A2,'订阅'!$B$2:$B$101)"}
-  ]
-}
-```
-
-复杂的跨文件统计可用脚本处理本轮只读快照或上传的原件。先按业务主键核对重复项和缺失项，再将汇总结果写入任务目录中的 CSV 或 Excel 文件。用户需要保存报表时，用 `import_file` 导入工作表或文档表格。
-
-文档内的表格和独立工作表都支持 `merge_cells` 与 `unmerge_cells`。操作用 `table` 或 `sheet` 指定目标，`range` 指定矩形。取消合并也可以传区域内任一单元格。读取表格时，`merges` 给出合并范围，读取被覆盖的单元格会返回左上格的地址和值。工作簿合并时，如其他格已有内容，工具会返回坐标；传 `discard_covered:true` 可明确选择仅保留左上格。文档表格合并时会将格内文字和图片移入左上格。
-
-工作簿区域填充用同一个 `fill_range`。传 `value:"待核"` 可整段重复文本，传 `series:{"start":100,"step":-2}` 可按步长递减，传 `series:{"values":["初审","复核","归档"]}` 可循环分配。公式只需传一次，例如将 `formula:"=D2*$M$1"` 填入 `L2:L55`，最后一格为 `=D55*$M$1`。序列默认沿单行向右或多行向下，矩形也可在 `series` 内用 `axis` 指定方向。`only_empty:true` 跳过已有内容并保留各格在序列中的位置。
-
-在线文件统一使用 ID。文件名、类型和父节点 ID 可用于展示层级，重命名或移动文件后仍使用同一 ID。
-
-新增工作台工具时，在 `shared/agent-catalog.mjs` 声明分组，在 `server/agent/tools.mjs` 注册。在线文件工具由 `server/workspace/` 实现。四个系统工具的名称、参数和描述由锁定版本的 `@earendil-works/pi-durable/tools` 提供。
-
 ### Pi Durable 如何管理会话
 
 工作台为每个会话分配独立的 Pi SQLite 存储。同一会话在不同文件中使用同一份执行记录。分支通过 Pi 的祖先可见条目查询读取选定节点及以前的记录，在独立会话库中提交这段记录，并映射上下文压缩边界。消息通过 `Conversation.submit` 提交，服务等待 `Submission.wait` 返回结果。工具的输入和返回值来自已提交的 Pi 记录。工作台另外负责把用户点击 Keep 的修改应用到相应在线文件。暂停使用 `Conversation.abort`，继续使用 `type: "continue"`。
 
 输入框上方可调整顺序的待发送消息保存在应用定义的 Pi 会话文档中。排队的消息正式提交时，出队和创建 submission 使用同一笔 Pi 事务。服务还用 Pi 事务把工具结果与相应的文件修改快照关联。若进程在工具完成后退出，重新连接原请求会取回已提交的修改与执行记录。交付归档使用单独的工作区事务，同一个已完成答复可以安全重取。
 
-进程在工具执行中退出时，Pi 根据工具声明的 `replay` 策略恢复。`list_online_files`、各类型的读取和搜索工具以及 `read_online_image` 只查询在线工作区，显式声明为 `safe`，SDK 可以重新执行。在线写入和画布修改沿用默认的 `unsafe`。锁定的 Pi 1.11.0 中，四个原生系统工具同样使用 `unsafe`。这类调用中断时，模型会收到中断结果，可以先读取实际状态，再决定下一步。已提交的工具结果保存在会话中。[Pi Durable 官方文档](https://github.com/earendil-works/pi/blob/main/packages/durable/README.md)
+进程在工具执行中退出时，Pi 根据工具声明的 `replay` 策略恢复。纯查询工具如 `list_online_files`、`grep` 和 `find` 可以重新执行。涉及工作副本、提交或写入的操作不会盲目重放。
 
 ### 并行工具、进度与停止
 
-同一轮模型回复中，若只调用 `bash`、`subagent`、`read`、`list_online_files`、`read_online_image`，Pi 可并行执行这些调用。混入在线写入、修改任务文件等其他工具时，整轮按原顺序执行。需要先生成再读取的文件应分轮处理。
+同一轮模型回复中，若只调用 `bash`、`subagent`、`read`、`list_online_files`、`grep` 和 `find`，Pi 可并行执行这些调用。混入在线写入、修改任务文件等其他工具时，整轮按原顺序执行。需要先生成再读取的文件应分轮处理。
 
 - 主 Agent 通过 **`subagent`** 一次委派 1 至 4 项任务。每项在独立的 Pi 子会话中使用同一模型，按 `task` 和可选的 `context` 自主执行多轮，不继承主对话记录。子 Agent 可以执行 Bash、使用技能和在线工具，不能再委派。Pi 收到完成信号后唤醒等待中的工具，按委派顺序返回结果。
-- 主任务和各子任务分别使用自己的临时目录，可以同时生成同名文件。通过在线文件 ID 交换成果，`../online` 下的只读快照随草稿更新。每个 Agent 的 `import_file` 从自己的工作目录读取。
-- 委派后修改文档正文、HTML、表格和画布都要传入最新的 `content_version` 作为 `base_version`。同一任务内的版本检查、写入、快照和结果提交按顺序完成。两个 Agent 基于同一旧版本写入时，先提交的修改生效，后提交者需要重读并合并后再试。暂停时保留子 Agent 已成功写入的草稿。
+- 主任务和各子任务使用独立目录，可通过同一个文件 ID 修改同一份会话草稿。每个子 Agent 先用 `get_online_file` 取得当前版本，再修改自己的副本。
+- 工作区将版本检查、写入、快照和工具回执串行化。主 Agent 会收到子任务最终的提交和未解决冲突记录。暂停保留已成功提交的草稿。
 - 工作台通过 Pi 的 `ToolTask` 钩子和 `LiveDoc` 跟踪**实时进度**，进度事件中的 `liveTools` 提供任务编号、状态、起始时间、近期输出摘要和可停止标记。嵌套任务可带 `parentTaskId`。界面显示运行时长和最近输出，执行记录保留最终工具结果。
-- 每个 `bash` 调用通过 Pi 启动一个**定时检查**子任务，归属于该次工具调用。子任务用 `sleepUntil` 等待，命令照常运行。默认在启动 30 秒后首次检查。若命令仍在运行，下一次检查间隔为 60 秒，此后每次间隔 120 秒。命令结束会一并取消检查。
-- 每轮检查使用独立、无工具的同模型会话，只看脱敏后的任务目标、命令摘要、经过时间和最近两次输出摘要。只有当前输出非空且模型明确返回 `STOP` 时才会**自动停止**该命令。仅耗时较长或没有输出时，命令继续运行。检查结果不作为新的用户消息插入主对话。
-- 需要**手动停止**时，点击某个 `bash` 或 `subagent` 旁的「停止」即可中止该次调用。其他并行工具可以继续执行。点击底部「暂停」会暂停整个请求。
+- 主 Agent 和子 Agent 的每次工具调用都由 Pi 创建一个归属于该调用的检查任务。工具执行期间，检查任务通过 `sleepUntil` 等待。工具挂起后再唤醒时复用同一个检查任务，工具结束便取消检查。首次检查前结束的调用不会额外请求模型。
+- PaperSail 的 `reviewDelayMs` 默认是 30,000 毫秒。首次等待 30 秒，检查后再等 60 秒，随后每次间隔 120 秒。每轮由同一模型在独立的单轮会话中判断进度，无工具权限。它可以看到经过脱敏和截断的目标、工具摘要以及当前和上次进度。委派任务还会提供各子 Agent 的轮次和最近工具成败记录。主对话不会插入检查消息。
+- **自动停止**要求模型返回明确的 `STOP` 和本次检查中的目标编号。执行前还会复核工具输出或子任务进度。无效编号、过期判断、单纯耗时长或没有进展证据时继续执行。写入、编辑和嵌入工具执行期间受到保护。
+- **手动停止**分三个范围。「停止工具」结束该次调用，子 Agent 可以继续处理结果。「子 Agent」旁的「停止」只结束该子会话，保留已写入的草稿。「停止整组」结束本次委派。底部「暂停」针对整个请求。
+
+Pi 把执行阶段和恢复数据保存在 `checkpoint`。等待子会话时，`notify` 会在其结束时发送 `SubmissionSettled` 信号。委派工具醒来后检查回执，仍有未完成的子任务就继续等待，全部结束后按原顺序交付。这样单个子任务失败或停止时，其他子任务仍能完成。调度由 [Pi Durable 1.11.0](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/README.md) 驱动。
 
 实现见 [工具进度和检查](server/agent/tool-supervision.mjs) 与 [子任务](server/agent/subagent.mjs)。
 

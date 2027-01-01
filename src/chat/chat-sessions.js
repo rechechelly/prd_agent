@@ -12,7 +12,10 @@ export function newSession(file) {
   return session;
 }
 export function sessions(file) {
-  return file ? chats.filter(s => relatedFiles(s).includes(file.id)).sort((a,b) => (b.lastAskedAt ?? b.updatedAt) - (a.lastAskedAt ?? a.updatedAt)) : [];
+  if (!file) return [];
+  const owner = file.pendingCreate || file.pendingDelete;
+  return chats.filter(s => owner === s.id || (!file.pendingCreate && relatedFiles(s).includes(file.id)))
+    .sort((a,b) => Number(b.id === owner) - Number(a.id === owner) || (b.lastAskedAt ?? b.updatedAt) - (a.lastAskedAt ?? a.updatedAt));
 }
 export function chooseSession(file, session) {
   selected.set(file, session);
@@ -44,7 +47,7 @@ export function currentReview(file, session = selectedSession(file)) {
   const reviews = file.externalReviews?.filter(isPendingReview);
   if (!reviews?.length) return;
   // A deleted chat must not leave an inaccessible review on the file.
-  return reviews.find(r => r.chatId === session.id) || reviews.find(r =>
+  return reviews.findLast(r => r.chatId === session.id) || reviews.find(r =>
     r.chatId ? !chats.some(s => s.id === r.chatId) : (legacyWriter(file) || session) === session);
 }
 
@@ -52,6 +55,7 @@ export function pendingFiles(session, files) {
   const pending = new Set(session.messages.filter(isPendingReview).map(m => m.fileId || session.sourceId));
   const linked = new Set(relatedFiles(session));
   return files.filter(file => {
+    if (file.pendingCreate || file.pendingDelete) return (file.pendingCreate || file.pendingDelete) === session.id;
     if (pending.has(file.id)) return true;
     if (!linked.has(file.id)) return false;
     const ids = reviewChatIds(file);

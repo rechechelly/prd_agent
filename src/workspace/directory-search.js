@@ -68,8 +68,10 @@ export function installDirectorySearch(openFile) {
         if (entry.item === current) button.setAttribute("aria-current", "page");
         button.title = path ? path + " / " + entry.title : entry.title;
         button.innerHTML = icon(fileGlyph(entry.item.type));
+        if (entry.item.pendingCreate || entry.item.pendingDelete)
+          button.dataset.change = entry.item.pendingCreate ? "create" : "delete";
         const label = document.createElement("span");
-        label.textContent = entry.title;
+        label.textContent = (entry.item.pendingCreate ? "+ " : entry.item.pendingDelete ? "− " : "") + entry.title;
         if (path) {
           const parent = document.createElement("small");
           parent.textContent = path;

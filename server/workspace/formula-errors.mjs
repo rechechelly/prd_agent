@@ -17,11 +17,10 @@ export class FormulaErrors {
     this.examples.push(...other.examples.slice(0, limit - this.examples.length));
   }
 
-  verify({ hint = "", creating = false } = {}) {
+  verify({ hint = "" } = {}) {
     if (!this.count) return;
     const truncated = this.count > limit ? "，仅展示前 " + limit + " 个" : "";
-    const retry = creating ? "请修正公式后重新提交完整的创建请求。" : "请修正公式后沿用原版本重试整批操作。";
-    throw Error("本批已回滚。共 " + this.count + " 个公式错误" + truncated + "：" +
-      this.examples.join("、") + "。" + hint + retry);
+    throw Error("共 " + this.count + " 个公式错误" + truncated + "：" +
+      this.examples.join("、") + "。" + hint + "请修正公式后重新提交。");
   }
 }

@@ -28,6 +28,35 @@ async function transfer(action, root, name, temp, signal, byteLimit, digest) {
   }
 }
 
+// The checkout index lives outside the shell. Never trust a path (or a symlink)
+// inside a persistent work directory, even for a file we originally put there.
+export async function workingFile(work, name, { data, expected, signal, digestOnly } = {}) {
+  const tmp = await fs.mkdtemp(path.join(path.dirname(work), "checkout-"));
+  try {
+    const file = path.join(tmp, "file");
+    if (data !== undefined) {
+      if (data.length > maxAttachmentBytes) throw Error("工作文件超过 50 MB");
+      await fs.writeFile(file, data, {flag:"wx"});
+      return await transfer("commit", work, name, file, signal, maxAttachmentBytes, expected);
+    }
+    const digest = await transfer(digestOnly ? "digest" : "snapshot", work, name, file, signal, maxAttachmentBytes);
+    return { digest, ...(digest !== "missing" && !digestOnly && { data: await fs.readFile(file) }) };
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+}
+
+export async function searchTaskFiles(work, action, options, signal) {
+  try {
+    const { stdout } = await exec("python3", ["-I", helper, action, work, JSON.stringify(options)],
+      { signal, timeout: 5000, maxBuffer: 256 * 1024 });
+    return stdout.trim();
+  } catch (error) {
+    throw Error(error.killed ? "Search took too long. Narrow the path or pattern." :
+      error.stderr?.trim() || error.message);
+  }
+}
+
 export async function readTaskImport(work, inputs, files, name, {video = false} = {}) {
   if (typeof name !== "string" || !name || name.includes("\0"))
     throw Error("请指定本次任务中的文件路径");
@@ -67,7 +96,7 @@ export function taskFileTools(work, inputs, platform = process.platform) {
   const taskTree = path.dirname(stage);
   function location(name, writing) {
     if (path.dirname(name) === online) {
-      if (writing) throw Error("在线文件为只读，请通过在线编辑工具修改");
+      if (writing) throw Error("这是只读参考文件。用 get_online_file 取得当前可编辑文件。");
       return [online, path.basename(name)];
     }
     const relative = path.relative(work, name);

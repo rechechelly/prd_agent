@@ -15,6 +15,10 @@ export function storedDocumentType(type) {
   if (type == null || type === "文档" || type === "需求文档" || type === "备忘录")
     return onlineFileTypes.document;
 }
+export function onlineFileTypeKey(type) {
+  const stored = storedDocumentType(type) ?? type;
+  return Object.keys(onlineFileTypes).find(key => onlineFileTypes[key] === stored) ?? type;
+}
 export function sameFileSlot(a, b) {
   return (a.parent || "") === (b.parent || "") && a.title === b.title &&
     (storedDocumentType(a.type) ?? a.type) === (storedDocumentType(b.type) ?? b.type);

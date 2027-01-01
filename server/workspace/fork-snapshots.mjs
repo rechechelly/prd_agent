@@ -65,7 +65,12 @@ export async function recordSnapshots(identity, entry, mounted, workspace, compl
       files.push({ ...ref, digest });
       continue;
     }
-    const node = workspace.source(ref), base = workspace.original(ref.id);
+    const node = workspace.source(ref);
+    // New submissions enter review on an empty file. Pin that same base so
+    // forking before Keep still carries the submitted body into the branch.
+    const base = workspace.original(ref.id) ?? (workspace.files && {
+      type:node.type, html:node.type === "文档" ? "<p></p>" : "",
+    });
     const item = { id: ref.id, type: node.type, digest };
     if (info.path_scope) {
       // Only the fragment is exposed during a scoped task. Keep its full

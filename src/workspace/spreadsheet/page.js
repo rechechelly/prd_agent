@@ -42,7 +42,7 @@ export function installSheetImport() {
   return () => imported || createWorkbook();
 }
 
-export function spreadsheetPage({ changed, refresh, quote, completion, currentReview }) {
+export function spreadsheetPage({ changed, refresh, quote, completion, currentReview, reviewCreation, reviewDirectoryChange }) {
   let entry, grid, displayed, editable, shownProposal, original = false, rendering = 0;
   let cached, localDecision;
   const trigger = $("exportWorkbook"), menu = $("sheetDownloadMenu");
@@ -124,7 +124,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion, currentRe
       shownProposal = proposal;
       grid = mountSpreadsheet($("sheetMount"), preview, {
         reviewDelta: delta(),
-        decidePart: proposal ? (part, keep) => localDecision?.(part,keep) : undefined,
+        decidePart: proposal && !file.pendingCreate ? (part, keep) => localDecision?.(part,keep) : undefined,
         readOnly: !editable,
         completion: completion && {
           ...completion,
@@ -139,7 +139,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion, currentRe
     } else if (displayed !== preview || cached?.choices !== proposal?.reviewParts) grid.update(preview, delta());
     cached = {base, book, plan, choices: proposal?.reviewParts};
     displayed = preview;
-    if (!proposal) return reviewCard();
+    if (!proposal) return reviewDirectoryChange(file);
     localDecision = (part, keep) => {
       if (!plan || shownProposal !== proposal || file.workbook !== base || choices[part]) return;
       const updated = {...choices,[part]: keep ? "keep" : "undo"};
@@ -152,6 +152,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion, currentRe
       const index = file.externalReviews.indexOf(proposal);
       if (file !== entry || index < 0) return;
       if (keep && file.workbook !== base) return render(file);
+      if (file.pendingCreate && !reviewCreation(file, keep)) return;
       if (plan && file.workbook === base) {
         const result = plan.materialize(selected, keep);
         if (proposal.workbookEdit && result !== base && result !== book)
@@ -165,7 +166,7 @@ export function spreadsheetPage({ changed, refresh, quote, completion, currentRe
     reviewCard({
       label: failure || (stale ? ui("工作簿已变更，请放弃旧建议后重新提问") : file.title + ui(" · 待审阅")),
       compareLabel: showBase ? ui("查看修改后") : ui("查看修改前"),
-      compare: !stale && (() => { original = !original; render(file); }),
+      compare: !file.pendingCreate && !stale && (() => { original = !original; render(file); }),
       keep: !stale && (() => decide(true)), undo: () => decide(false),
     });
   }

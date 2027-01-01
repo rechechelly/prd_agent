@@ -9,7 +9,7 @@ import { queueState, syncQueue, renderQueue } from "./chat/chat-queue";
 import { renderAgentDrafts } from "./chat/agent-drafts";
 import { renderLiveTools } from "./chat/live-tools";
 import { readTurns, findTurn, tracePanel } from "./chat/chat-trace";
-import { boardType, onlineFileTypes } from "../shared/workspace-files.mjs";
+import { boardType, onlineFileTypes, sameFileSlot } from "../shared/workspace-files.mjs";
 import { markdownInsertion } from "./editor/completion-range";
 import { editorSearch } from "./editor/text-search";
 import { searchShortcut } from "./editor/find-replace";
@@ -20,7 +20,7 @@ import { emptyHtml, sourceEdits } from "./workspace/html-source";
 import { installSheetImport, spreadsheetPage } from "./workspace/spreadsheet/page";
 import { createDocumentEditor } from "./editor/document-editor";
 import { sceneVersion } from "../shared/canvas-model.mjs";
-import { isPendingReview, questionLabel, relatedFiles, targetsFile } from "../shared/chat-sessions.mjs";
+import { isPendingReview, questionLabel, relatedFiles, targetsFile, reviewStarted, supersedeReviews } from "../shared/chat-sessions.mjs";
 import { editableTab, historyPopover, installContextWindow } from "./chat/session-controls";
 import { configureNavigation, addressKey, visitFile, loadFile } from "./workspace/navigation";
 import { chats, sessions, newSession, latestSession, chooseSession, selectedSession, sessionName, currentReview, pendingFiles } from "./chat/chat-sessions";
@@ -291,6 +291,7 @@ let docSearch, htmlSearch, canvasSearch;
 let rawMode = false;
 function canCapture(file) {
   return online && page === "result" && !rawMode && file === doc && file?.type === "交互 HTML" &&
+    !file.pendingCreate && !file.pendingDelete &&
     docs.includes(file) && !file.deferred && !file.externalReviews?.some(r => !r.resolved) &&
     !chats.some(session => session.messages?.some(m =>
       typeof m.proposed === "string" && !m.resolved && targetsFile(m, session, file)));
@@ -322,7 +323,7 @@ function updateHtmlView(sourceDiff, renderSource = doc.html) {
   $("htmlDiff").hidden = !rawMode || !sourceDiff;
 
   if (rawMode && !sourceDiff && sourceEditor.set(doc.html)) htmlSearch?.refresh();
-  showCompletionControls(rawMode && !sourceDiff, online);
+  showCompletionControls(rawMode && !sourceDiff && !doc.pendingCreate, online);
 }
 function proposalPlan(pending, live, isHtml) {
   const make = (base, proposed, local) => local === undefined
@@ -350,7 +351,7 @@ function reviewDraft(focusIndex) {
   const isHtml = page === "result" && target?.type === "交互 HTML";
   webCapture.sync(canCapture(target) ? target : null);
   const preview = $(isHtml ? "htmlDiff" : "draftPreview");
-  if (!pending) reviewCard();
+  if (!pending) reviewDirectoryChange(target);
   const stale =
     pending && isHtml &&
     (pending.reviewCurrent ?? pending.base) !== target.html;
@@ -410,6 +411,7 @@ function reviewDraft(focusIndex) {
         () => decide(null, true, true), ui("全部采纳"));
       return;
     }
+    if (target.pendingCreate && !reviewCreation(target, keep)) return;
     const next = { ...choices };
     for (let i = 0; i < plan.count; i++)
       if (!next[i] && (id === null || i === id))
@@ -468,7 +470,7 @@ function reviewDraft(focusIndex) {
       (conflicts ? "（" + conflicts + ui(" 处冲突）") : ""),
     keep: !stale && (() => decide(null, true)), undo: () => decide(null, false),
     compareLabel: inline && (!isHtml || rawMode) ? ui("查看原文") : ui("查看修改"),
-    compare: !stale && (() => {
+    compare: !target.pendingCreate && !stale && (() => {
       previewOriginal = inline && (!isHtml || rawMode);
       if (isHtml) rawMode = true;
       reviewDraft(0);
@@ -477,7 +479,7 @@ function reviewDraft(focusIndex) {
   if (!inline || (isHtml && !rawMode)) return;
   const content = plan.preview(choices);
   preview.replaceChildren(...content.body.childNodes);
-  wireEdits(preview, decide, focusIndex, plan.conflicts);
+  if (!target.pendingCreate) wireEdits(preview, decide, focusIndex, plan.conflicts);
 }
 function directory() {
   return directoryIndex(folders, docs);
@@ -556,7 +558,92 @@ function openFirstFile() {
   if (next) return openDoc(next);
   openDoc(folders[0] || null);
 }
-function confirmDeletion(entry) {
+// Keep accepted files linked even when re-sending a question replaces its turn.
+function retainFiles(session, files) {
+  const linked = new Set(session.recoveredFiles);
+  for (const file of files) linked.add(file.id);
+  if (linked.size) session.recoveredFiles = [...linked];
+}
+// A new file is accepted as one unit. Other edits still allow individual decisions.
+function reviewCreation(file, keep) {
+  const owner = file.pendingCreate;
+  if (!owner) return true;
+  const session = selectedSession(file);
+  if (file !== doc || session.id !== owner) return false;
+  const index = directory();
+  if (keep) {
+    if (index.entries.get(file.parent)?.item.pendingCreate) {
+      toast(ui("请先采纳上级文件"));
+      return false;
+    }
+    if ([...docs, ...folders].some(other => other !== file && !other.pendingCreate && sameFileSlot(file, other))) {
+      toast(ui("目标位置有同名文件：") + file.title);
+      return false;
+    }
+    retainFiles(session, [file]);
+    delete file.pendingCreate;
+    tree();
+    header();
+    return true;
+  }
+  const discard = () => {
+    if (file.pendingCreate !== owner) return;
+    const ids = new Set([file.id]);
+    for (const id of ids) {
+      for (const {item} of directory().groups.get(id) || []) {
+        if (item.pendingCreate !== owner) return toast(ui("请先处理子文件"));
+        ids.add(item.id);
+      }
+    }
+    for (const turn of session.messages) {
+      if (!ids.has(turn.fileId) || !isPendingReview(turn)) continue;
+      turn.resolved = "已放弃";
+      for (const key of ["proposed", "base", "canvasPatch", "canvasBase"]) delete turn[key];
+    }
+    for (const list of [docs, folders]) {
+      for (let i = list.length - 1; i >= 0; i--) if (ids.has(list[i].id)) list.splice(i, 1);
+    }
+    const rest = directory();
+    const next = rest.entries.get(session.sourceId)?.item || rest.entries.get(file.parent)?.item ||
+      pendingFiles(session, [...docs, ...folders])[0] || firstDocument() || folders[0];
+    changed();
+    openDoc(next, true, next && relatedFiles(session).includes(next.id) ? session : undefined);
+    flush().catch(e => toast(e.message));
+  };
+  if (index.groups.has(file.id))
+    dialog(ui("放弃新建"), ui("<p>也会放弃其下尚未采纳的子文件。</p>"), discard, ui("放弃新建"));
+  else discard();
+  return false;
+}
+function reviewDirectoryChange(file) {
+  const owner = file?.pendingDelete || file?.pendingCreate;
+  if (!owner || owner !== selectedSession(file)?.id) return reviewCard();
+  if (file.pendingCreate) {
+    reviewCard({
+      label: file.title + " · " + ui("待新建"),
+      keep: () => { if (reviewCreation(file, true)) { changed(); chat(); } },
+      undo: () => reviewCreation(file, false),
+    });
+    return;
+  }
+  reviewCard({
+    label: file.title + " · " + ui("待删除"),
+    keep: () => {
+      const index = directory();
+      if (index.groups.has(file.id)) return toast(ui("请先处理子文件"));
+      if (file === doc && file.pendingDelete === owner) confirmDeletion(index.entries.get(file.id), owner);
+    },
+    undo: () => {
+      if (file !== doc || file.pendingDelete !== owner) return;
+      delete file.pendingDelete;
+      changed();
+      tree();
+      chat();
+      header();
+    },
+  });
+}
+function confirmDeletion(entry, proposalOwner) {
   const { title } = entry;
   const index = directory(),
     removed = new Set([entry.key]);
@@ -585,9 +672,12 @@ function confirmDeletion(entry) {
       detail +
       ui("<p>对应的工作区分享链接会失效。</p>"),
     () => {
+      if (proposalOwner && (entry.item.pendingDelete !== proposalOwner || directory().groups.has(entry.key)))
+        return toast(ui("文件已变化，请重新检查"));
       for (const { item, type } of removing) {
         const list = type === "folder" ? folders : docs;
-        list.splice(list.indexOf(item), 1);
+        const i = list.indexOf(item);
+        if (i >= 0) list.splice(i, 1);
       }
       changed();
       if (!docs.includes(doc) && !folders.includes(doc)) openFirstFile();
@@ -613,7 +703,9 @@ function header() {
   );
   const editableSheet = page === "sheetPage" && online && !doc?.externalReviews?.some(r => (r.workbook || r.workbookEdit) && !r.resolved);
   const editableSource = page === "result" && doc?.type === "交互 HTML" && rawMode && !$("htmlSourceEditor").hidden;
-  renderFileToolbar(page, doc, { online, completion: isDoc || editableSheet || editableSource });
+  const creating = !!doc?.pendingCreate;
+  renderFileToolbar(page, doc, { online, completion: !creating && (isDoc || editableSheet || editableSource) });
+  $("share").disabled = $("newChat").disabled = $("title").readOnly = creating;
   $("assistantToggle").hidden =
     !isDoc &&
     page !== "sheetPage" &&
@@ -662,15 +754,16 @@ function updateBoard() {
     mountedPatch = patch;
     mountedOriginal = previewOriginal;
     const preview = patch && boardReviewScene(file.scene || [], patch, previewOriginal);
-    mountBoard(file, $("boardMount"), changed, preview?.elements, preview?.focus, patch && {
+    mountBoard(file, $("boardMount"), changed, preview?.elements, preview?.focus, patch && !file.pendingCreate && {
       ids: new Set([...patch.remove, ...patch.elements.map(e => e.id)]),
       decide: (id, keep) => decide(keep, id),
     });
   }
-  if (!msg) return reviewCard();
+  if (!msg) return reviewDirectoryChange(file);
   function decide(keep, id) {
     if (file !== doc || msg !== currentReview(file) || msg.resolved || (id && msg.canvasPatch !== patch)) return;
     if ((keep || id) && sceneVersion(file.scene) !== msg.canvasBase) return updateBoard();
+    if (file.pendingCreate && !reviewCreation(file, keep)) return;
     const [chosen, remaining] = id ? splitBoardPatch(patch,file.scene,id) : [patch];
     if (keep) {
       file.scene = proposedScene(file.scene, chosen);
@@ -696,7 +789,7 @@ function updateBoard() {
   reviewCard({
     label: stale ? ui("画布已更新，请放弃旧建议") : file.title + ui(" · 待审阅"),
     compareLabel: previewOriginal ? ui("查看修改后") : ui("查看修改前"),
-    compare: !stale && (() => { previewOriginal = !previewOriginal; updateBoard(); }),
+    compare: !file.pendingCreate && !stale && (() => { previewOriginal = !previewOriginal; updateBoard(); }),
     keep: !stale && (() => decide(true)), undo: () => decide(false),
   });
 }
@@ -977,6 +1070,20 @@ function openChatHistory() {
     const index = chats.indexOf(s);
     if (index < 0 || sending.has(s)) return;
     chats.splice(index, 1);
+    for (const list of [docs, folders]) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].pendingCreate === s.id) list.splice(i, 1);
+        else if (list[i].pendingDelete === s.id) delete list[i].pendingDelete;
+      }
+    }
+    if (file.pendingCreate === s.id) {
+      composer.forget(s);
+      changed();
+      openDoc(directory().entries.get(s.sourceId)?.item || firstDocument() || folders[0], true);
+      flush().catch(e => toast(e.message));
+      return;
+    }
+    tree();
     latestSession(file);
     switchComposer(selectedSession(file));
     composer.forget(s);
@@ -986,6 +1093,7 @@ function openChatHistory() {
   }, s => sending.has(s));
 }
 async function branchAt(file, session, message, role) {
+  if (file.pendingCreate) return toast(ui("请先采纳新文件"));
   try {
     const branch = await forkChat({ doc: file.id, chatId: session.id,
       index: session.messages.indexOf(message), entry: message.userEntry || findTurn(transcripts.get(session)?.turns || [], message)?.entry, role }, s => chats.push(s));
@@ -1111,7 +1219,7 @@ function loadTranscript(file, session) {
   return state.promise;
 }
 function showReviewFiles(session) {
-  renderReviewFiles(pendingFiles(session, docs), doc, file => openDoc(file, false, session));
+  renderReviewFiles(pendingFiles(session, [...docs, ...folders]), doc, file => openDoc(file, false, session));
 }
 function chat(focusIndex) {
   const area = $("conversation");
@@ -1378,9 +1486,11 @@ function chat(focusIndex) {
 function refreshChat(session) {
   if (doc && selectedSession(doc) === session) chat();
 }
-function hasProposal(file, session, messages = session.messages) {
-  return messages.some(m => targetsFile(m, session, file) && isPendingReview(m)) ||
-    !!file.externalReviews?.some(isPendingReview);
+function hasProposal(file, session, messages = session.messages, refs = []) {
+  const blocks = item => isPendingReview(item) && (!online || reviewStarted(item) ||
+    refs.some(ref => ref.kind === "range" || (ref.kind === "sheet_range" && ref.id === file.id)));
+  return messages.some(m => targetsFile(m, session, file) && blocks(m)) ||
+    !!file.externalReviews?.some(item => isPendingReview(item) && (item.chatId !== session.id || blocks(item)));
 }
 async function sendPause(session, turn) {
   try {
@@ -1535,7 +1645,7 @@ function drainQueue(file, session) {
   const target = directory().entries.get((ready ? ready.fileId : item.doc) || session.sourceId)?.item;
   if (!target) { state.stopped = true; return; }
   if (target.deferred) { loadFile(target).then(() => drainQueue(target, session)).catch(e => toast(e.message)); return; }
-  if (hasProposal(target, session)) return;
+  if (hasProposal(target, session, session.messages, ready?.refsUsed || item.refs)) return;
   if (ready) return runQuestion(target, session, ready.q, ready.editIndex, ready.refsUsed || [], ready);
   runQuestion(target, session, item.question, undefined, item.refs, undefined, item);
 }
@@ -1596,7 +1706,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
     0,
     editIndex ?? session.messages.length,
   );
-  if (hasProposal(owner, session, prefix)) {
+  if (hasProposal(owner, session, prefix, editRefs ?? quoted)) {
     toast(ui("请先处理当前文件中的待采纳修改"));
     return;
   }
@@ -1719,6 +1829,7 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
         userEntry: r.userEntry,
         toolCalls: r.toolCalls,
         written: r.written,
+        ...(r.opened?.length && { opened: r.opened }),
         compactions: r.compactions,
         tokenUsage: r.tokenUsage,
         contextTokens: r.contextTokens,
@@ -1742,6 +1853,12 @@ async function runQuestion(owner, session, q, editIndex, editRefs, resume, queue
       if (r.delivery) {
         await loadChangeTargets(r.delivery);
         msg.written = msg.refs = (await archiveDelivery(owner, { ...r.delivery, chatId: session.id })).map(c => c.id);
+        if (r.draftAction === "takeover") retainFiles(session, r.delivery.files);
+      }
+      if (r.submitted?.length) {
+        const files = r.submitted.map(id => directory().entries.get(id)?.item).filter(Boolean);
+        await Promise.all(files.filter(f => f.deferred).map(loadFile));
+        supersedeReviews(session, files, r.submitted, r.delivery?.runId);
       }
       finish();
       if (r.delivery) {
@@ -1926,7 +2043,7 @@ async function setup() {
   $("sourceMode").onclick = () => setHtmlMode(true);
   closeDirectoryDrawer = installLayout();
   workbookPage = spreadsheetPage({
-    changed, refresh: chat, currentReview,
+    changed, refresh: chat, currentReview, reviewCreation, reviewDirectoryChange,
     completion: online && {
       autoEnabled: () => completionEnabled && !!selectedModel("completion"),
       status: completionStatus,

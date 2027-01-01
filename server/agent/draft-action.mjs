@@ -11,12 +11,15 @@ import { withExistingSession, WorkspaceAnswer, WorkspaceRun } from "./queue.mjs"
 import { carriedUploads } from "./upload-lifecycle.mjs";
 
 // The same delivery contract applies to a model finish and a manual handoff.
-// New files become editable. Edits to existing files still require review.
+// New files enter review on normal completion. An explicit paused handoff
+// already has the user's acceptance, so it can open directly for editing.
 export function workspaceDelivery(workspace, doc, initial, current, drawing) {
   const proposed = current !== initial && current !== (doc.html || "") ? current : null;
   return {
     ...(workspace.entries.length + workspace.changes.length > 0 && {
-      workspaceFiles: workspace.deliveryFiles,
+      workspaceFiles: workspace.files
+        ? workspace.deliveryFiles.map(file => ({...file, reviewNew:true}))
+        : workspace.deliveryFiles,
       workspaceChanges: workspace.deliveryChanges,
     }),
     ...(drawing && { canvasPatch: drawing, canvasBase: sceneVersion(doc.scene) }),
@@ -31,7 +34,7 @@ export async function settleDraft(identity, bookmark, stage, draftAction, saved,
   const take = draftAction === "takeover";
   const out = {
     ...carriedUploads(saved.earlierRefs),
-    draftAction, conversationId, userEntry: submittedUserEntry(identity, requestId),
+    draftAction, conversationId, opened:saved.opened, ...(take && {submitted:saved.submitted}), userEntry: submittedUserEntry(identity, requestId),
     answer: take ? "已保留当前草稿，可直接编辑。" : "已放弃本次草稿。",
     tokenUsage: bookmark.tokenUsage, skillsUsed: saved.skills,
   };

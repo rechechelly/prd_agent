@@ -121,22 +121,9 @@ export function skillRuntime(catalog, prior = []) {
       : fs.readFileSync(path.join(skill.dir, "SKILL.md"), "utf8").replace(/^\uFEFF/, "");
     const body = text.replace(frontmatter, "").trim();
     if (!body) throw Error("技能正文为空：" + name);
-    const previousTools = {
-      read_file: "read_online_doc, read_online_table, read_online_canvas or read_online_html",
-      read_online_file: "use the matching read tool or grep tool with patterns for search",
-      list_file: "list_online_files",
-      write_file: "write_online_doc, write_online_table, write_online_canvas or write_online_html",
-      edit_file: "edit_online_doc, edit_online_table, edit_online_canvas or edit_online_html",
-      write_online_file: "write_online_folder for folders or the matching write tool", edit_online_file: "the matching edit tool",
-      draw_canvas: "edit_online_canvas", draw_online_canvas: "edit_online_canvas",
-    };
-    const renames = Object.entries(previousTools)
-      .filter(([old]) => new RegExp("\\b" + old + "\\b").test(body))
-      .map(([old, current]) => old + " → " + current);
-    const toolNote = renames.length
-      ? "Use these tool mappings. " + renames.join(", ") +
-        ". Read and edit by id. List by parent_id. Create with parent_id (null at root) and title. " +
-        "Use the suffix doc for documents including their tables, table for workbooks, canvas for diagrams and html for HTML. Omit type for these tools. Use write_online_folder for folders. Move or rename via the matching edit tool with id and title or parent_id.\n"
+    // Imported skills may still describe the older per-format tools.
+    const toolNote = /\b(?:(?:read|write|edit|grep|draw)_online_\w+|(?:read|write|edit|list)_file|draw_canvas)\b/.test(body)
+      ? "Legacy online tool names in this skill are obsolete. Use list_online_files, get_online_file({id}), local file tools and commit_online_file({id}). Create with path,type,title,parent_id. For a restricted selection use edit_selection.\n"
       : "";
     // This short rule is required for every new PRD. Serve it with the bundled
     // entry so one model round can load both. Imported skills own their references.

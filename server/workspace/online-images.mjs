@@ -1,8 +1,5 @@
-import { embeddedImageId, imageIdPattern } from "../attachments/image-source.mjs";
-import { int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import { toolDescriptions } from "../../shared/agent-catalog.mjs";
+import { embeddedImageId } from "../attachments/image-source.mjs";
 import { attachmentForModel } from "../attachments/model-images.mjs";
-import { defineOnlineTool } from "./batch-tool.mjs";
 
 const embeddedImage = /data:image\/[\w.+-]+;base64,[a-z\d+/=]+/gi;
 const imageId = /xuye-image:[\w.-]+/g;
@@ -45,7 +42,7 @@ export function onlineImages() {
   const restoreHtml = html => html.replace(imageId, (id, at) => {
     if (!imageValue(html, at)) return id;
     const url = original(id);
-    if (!url) throw Error("图片 ID 尚未载入。请使用会话附件的 image_id，或用 read_online_doc 或 read_online_html 读取来源文件后重试。");
+    if (!url) throw Error("图片 ID 尚未载入。请使用会话附件的 image_id，或用 get_online_file 读取来源文件后重试。");
     return url;
   });
   function forModel(id, title, model) {
@@ -55,26 +52,7 @@ export function onlineImages() {
     return attachmentForModel({ title, bytes: Buffer.from(url.slice(comma + 1), "base64"),
       mime: url.slice(5, url.indexOf(";")) }, model);
   }
-  function readTool(workspace, model) {
-    return defineOnlineTool({
-      name: "read_online_image",
-      description: toolDescriptions.read_online_image,
-      replay: "safe",
-      parameters: obj({
-        id: str({ pattern: "\\S" }), image_id: str({ pattern: imageIdPattern.source }),
-        version: opt(int()), file: opt(oneOf(["prd", "html"])),
-      }),
-      resultOutput: image => [image],
-      async execute({image_id, ...target}) {
-        // Some models repeat a file type for a current screenshot. Its content
-        // ID must still belong to the requested file at the requested revision.
-        const node = workspace.readTarget(target.version === undefined ? { id: target.id } : target);
-        if (!node.imageIds?.has(image_id)) throw Error("此文件或版本中没有指定图片，请按文件 ID 核对正文中的图片 ID。");
-        return forModel(image_id, node.title, model);
-      },
-    });
-  }
-  return { projectHtml, restoreHtml, readTool, forModel,
+  return { projectHtml, restoreHtml, forModel,
     registerAttachment(id, load) {
       if (originals.has(id)) return;
       originals.set(id, load);

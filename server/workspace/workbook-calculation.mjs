@@ -11,7 +11,7 @@ function formulaHint(book, formula, error) {
     hints.push("动态地址无法解析。请按实际表名写直接引用，例如 '01月'!$B$2:$B$100，每张表分别填充。");
   else if (missing || error === "#REF!") {
     if (missing) hints.push("工作簿内找不到工作表 " + JSON.stringify(missing.slice(0, 80)) + "。");
-    hints.push("检查引用范围。跨文件先用 copy_values 复制到当前工作簿空白区，再引用复制后的坐标。");
+    hints.push("检查引用范围。跨文件请先把源数据复制到当前工作簿，再引用复制后的坐标。");
   }
   if (/\b(?:MIN|MAX)\s*\(/i.test(formula) && /\bIF\s*\(/i.test(formula))
     hints.push('条件极值可用辅助列逐项计算，不符合条件返回空字符串，再用 IF(COUNT(E2:G2),MIN(E2:G2),0) 这类区域公式。');
@@ -19,7 +19,7 @@ function formulaHint(book, formula, error) {
   return hints.join("");
 }
 
-export function validateWorkbookWrites(previous, book, written, { creating }) {
+export function validateWorkbookWrites(previous, book, written) {
   const describe = workbookCellDetails(book);
   let hint = "";
   const errors = new FormulaErrors();
@@ -36,6 +36,6 @@ export function validateWorkbookWrites(previous, book, written, { creating }) {
       }
     }
   }
-  errors.verify({ hint, creating });
+  errors.verify({ hint });
   return describe;
 }
