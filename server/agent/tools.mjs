@@ -3,11 +3,10 @@ import { subagentTool } from "./subagent.mjs";
 import { selectionEditTool } from "./selection-tool.mjs";
 import { selectionTableTool } from "./table-tool.mjs";
 import { onlineFileTools, searchTools } from "../workspace/file-tools.mjs";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
 import { discoverSkills } from "../skills.mjs";
-import { taskFileTools, taskPathHint } from "../runtime/file-tools.mjs";
+import { taskFileDefinitions, taskFileTools } from "../runtime/file-tools.mjs";
 import { taskBash } from "../runtime/task-environment.mjs";
 
 export function deliveryNote(args) {
@@ -16,9 +15,10 @@ export function deliveryNote(args) {
 
 export function agentCatalog() {
   const { skills, warnings } = discoverSkills();
+  const codingTools = [...taskFileDefinitions(), taskBash({})];
   return {
     tools: [
-      ...CodingTools.tools.map(({ name, description, parameters }) => ({ name, description: description + taskPathHint(), parameters })),
+      ...codingTools.map(({ name, description, parameters }) => ({ name, description, parameters })),
       ...Object.entries(toolDescriptions).map(([name, description]) => ({ name, description })),
     ],
     skills: [...skills.values()].map(({ name, description, file }) => ({

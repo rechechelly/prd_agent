@@ -86,8 +86,17 @@ export function taskTempDirectory(work, platform = process.platform) {
 }
 
 export function taskPathHint(platform = process.platform) {
-  return " Use task-relative paths such as shot.png. $TMPDIR is the working directory." +
-    (platform === "linux" ? " Bash, read, write and edit also share this agent's private /tmp/." : " /tmp/ is unavailable.");
+  return " Keep deliverables in the session working directory ($TMPDIR). Edit online files in place at their supplied relative paths under files/." +
+    (platform === "linux"
+      ? " Use this agent's private /tmp only for temporary files. Files there cannot be submitted."
+      : " /tmp is unavailable. Use relative paths for temporary files.");
+}
+
+export function taskFileDefinitions(platform = process.platform) {
+  return [createReadTool({ images: modelImages }), createWriteTool(), createEditTool()].map(tool => ({
+    ...tool,
+    description: tool.description + taskPathHint(platform),
+  }));
 }
 
 export function taskFileTools(work, inputs, platform = process.platform) {
@@ -163,9 +172,8 @@ export function taskFileTools(work, inputs, platform = process.platform) {
       },
     };
   }
-  return [createReadTool({ images: modelImages }), createWriteTool(), createEditTool()].map(native => ({
+  return taskFileDefinitions(platform).map(native => ({
     ...native,
-    description: native.description + taskPathHint(platform),
     async execute(args, api, context) {
       const writing = native.name !== "read";
       if (writing && Buffer.byteLength(JSON.stringify(args)) > maxFileBytes) return toolReply("文件过大", true);

@@ -22,6 +22,24 @@ async function send(config,doc,session,question,docs=[doc],refs=[]) {
   return response;
 }
 
+test("the tool catalog and model agree on session files and private temporary paths", async t=>{
+  const {agentCatalog} = await import("../server/agent/tools.mjs");
+  const {taskPathHint} = await import("../server/runtime/file-tools.mjs");
+  const doc = example();
+  const {config,requests} = await provider(t,()=>"Ready.");
+  await send(config,doc,sessionFor(doc),"Where are the working files?");
+  const catalog = agentCatalog().tools;
+  for (const name of ["bash","read","write","edit"]) {
+    const shown = catalog.find(tool=>tool.name===name).description;
+    const sent = requests[0].tools.find(tool=>tool.function.name===name).function.description;
+    assert.match(shown,/session working directory.*files\//,name);
+    assert.ok(shown.includes(taskPathHint()),name);
+    assert.equal(sent,shown,name);
+  }
+  assert.match(taskPathHint("linux"),/private \/tmp only for temporary files.*cannot be submitted/);
+  assert.match(taskPathHint("darwin"),/\/tmp is unavailable/);
+});
+
 test("Pi edits the current HTML locally, submits, resumes the same draft, and links another file", {timeout:30000},async t=>{
   const a = example(), b = {...example(),title:"Dashboard"};
   const session = sessionFor(a);
