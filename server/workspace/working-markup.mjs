@@ -4,6 +4,7 @@ import { tableGrid } from "../agent/table-structure.mjs";
 import { formulaAudit, recalculateCells, tableEntries } from "../agent/cell-content.mjs";
 import { withDocumentOperations } from "./document-import.mjs";
 import { checkOnlineFileSize } from "./online-files.mjs";
+import { imagePrefix, imageUrlPattern } from "../attachments/image-store.mjs";
 import { isStoredVideo } from "../attachments/resources.mjs";
 
 const voidTags = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
@@ -78,6 +79,12 @@ export async function workingMarkup(html, document, draft, previous = "") {
         const code = html.slice(loc.startTag.endOffset, loc.endTag.startOffset);
         if (!previous.includes(html.slice(loc.startOffset, loc.endOffset)) && await checkScript(node, code)) scripts++;
       }
+      const src = attr(node, "src");
+      if ((tag === "img" || tag === "video") && src && !/^(?:[a-z]+:|\/)/i.test(src) &&
+          /\.(?:png|jpe?g|webp|gif|mp4|mov|webm)$/i.test(src) && !previous.includes(src)) {
+        ops.push({op:tag === "video" ? "insert_video" : "insert_image", path:src});
+        media.push(node);
+      }
       continue;
     }
     if (!docTags.has(tag) || tag === "input" && attr(node,"type") !== "checkbox")
@@ -89,9 +96,14 @@ export async function workingMarkup(html, document, draft, previous = "") {
       throw Error(at(node) + "List items belong inside ul or ol.");
     if (tag !== "img" && tag !== "video") continue;
     const src = attr(node, "src"), video = tag === "video";
-    const videoId = video && attr(node, "data-video-id");
+    const videoId = video && (attr(node, "data-video-id") || (imageUrlPattern.test(src) && src.slice(imagePrefix.length)));
     if (videoId) {
       if (!await isStoredVideo(videoId)) throw Error(at(node) + "Unknown video. Use an uploaded data-video-id or a local video src.");
+      if (!attr(node, "data-video-id") || src !== imagePrefix + videoId) {
+        node.attrs = node.attrs.filter(a => a.name !== "src" && a.name !== "data-video-id");
+        node.attrs.push({name:"data-video-id", value:videoId}, {name:"src",value:imagePrefix + videoId});
+        replacements.push([loc, serializeOuter(node)]);
+      }
       continue;
     }
     if (!src) {
@@ -99,20 +111,23 @@ export async function workingMarkup(html, document, draft, previous = "") {
         throw Error(at(node) + "Run embed_view_screenshots with document_path and html_path before submitting.");
       throw Error(at(node) + "Provide a valid media source.");
     }
-    if (!video && /^(?:data:image\/|xuye-image:|https?:\/\/|\/)/i.test(src)) continue;
+    if (!video && (src.startsWith(imagePrefix) || /^(?:data:image\/|https?:\/\/|\/)/i.test(src))) continue;
     if (/^(?:\/|[a-z]+:)/i.test(src)) throw Error(at(node) + "Use data-video-id or a local media file.");
     ops.push({op:video ? "insert_video" : "insert_image", path:src});
     media.push(node);
   }
   if (!blocks) throw Error("No HTML elements. Use HTML body blocks, not plain text or JSON.");
-  if (!document) return {html, report:{scripts_checked:scripts}};
+  const report = document ? {tables} : {scripts_checked:scripts};
+  if (!ops.length && !replacements.length) return {html, report};
   return withDocumentOperations(draft, ops, async resolved => {
     for (const [i, op] of resolved.entries()) {
       const node = media[i];
       const src = node.attrs.find(a => a.name === "src");
-      src.name = op.video_id ? "data-video-id" : "src";
-      src.value = op.video_id ?? op.image_id;
-      replacements.push([node.sourceCodeLocation, serializeOuter(node)]);
+      src.value = op.video_id ? imagePrefix + op.video_id : op.image_url;
+      if (document && op.video_id)
+        node.attrs.push({name:"data-video-id", value:op.video_id});
+      if (document) replacements.push([node.sourceCodeLocation, serializeOuter(node)]);
+      else replacements.push([node.sourceCodeLocation.attrs.src, 'src="' + src.value + '"']);
     }
     let result = "", offset = 0;
     for (const [loc, content] of replacements.sort((a,b) => a[0].startOffset - b[0].startOffset)) {
@@ -120,6 +135,6 @@ export async function workingMarkup(html, document, draft, previous = "") {
       result += html.slice(offset, loc.startOffset) + content;
       offset = loc.endOffset;
     }
-    return {html:result + html.slice(offset), report:{tables}};
+    return {html:result + html.slice(offset), report};
   });
 }

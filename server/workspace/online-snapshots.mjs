@@ -1,7 +1,7 @@
 import { boardType } from "../../shared/workspace-files.mjs";
 import { createWorkbook } from "../../shared/workbook.mjs";
 import { contentVersion } from "./online-files.mjs";
-import { maskImages } from "./online-images.mjs";
+import { projectImages } from "./online-images.mjs";
 import { effectiveCanvas } from "./canvas-tools.mjs";
 import { recordSnapshots } from "./fork-snapshots.mjs";
 
@@ -31,15 +31,15 @@ export function onlineSnapshots(online, workspace, scope, selections) {
     const source = workbook ? node.workbook : canvas ? node.scene : node.html;
     if (previous && previous.source === source && previous.drawing === node.drawing)
       return previous.info;
-    let body, revision;
+    let body, revision, projectedSource;
     if (workbook) body = JSON.stringify(node.workbook ?? createWorkbook());
     else if (canvas) body = JSON.stringify({ elements: [...effectiveCanvas(node).values()] });
     else {
-      // Executable files keep real image bytes. A selection refers to the
-      // text with image IDs that the model sees in the prompt.
-      const projected = maskImages(node.html || "");
-      body = selection ? selection.read(projected) : node.html || "";
-      if (selection || projected !== body) revision = contentVersion(projected);
+      const projected = (workspace.projectHtml ?? projectImages)(node.html || "");
+      await workspace.flushImages?.();
+      body = selection ? selection.read(projected) : projected;
+      if (selection) revision = contentVersion(projected);
+      else if (projected !== node.html) projectedSource = node.html;
     }
     const digest = contentVersion(body);
     const alias = !scope && version === undefined && selections?.get(id);
@@ -48,7 +48,7 @@ export function onlineSnapshots(online, workspace, scope, selections) {
       path = await online.put(name, body, digest);
       if (alias) {
         const key = snapshotName(ref, node, alias.selection);
-        if (alias.digest === digest) {
+        if (alias.digest === (projectedSource === undefined ? digest : contentVersion(projectedSource))) {
           await online.put(key, await alias.read(), alias.selection.digest);
           fragment = alias.selection;
         } else if (previous?.selection) await online.remove(key);
@@ -62,7 +62,7 @@ export function onlineSnapshots(online, workspace, scope, selections) {
         path_warning: "Read-only snapshot unavailable. Do not repeat a committed edit." };
     }
     const info = { path, content_version: revision ?? digest, ...(selection && { path_scope: "selection" }) };
-    mounted.set(name, { ref, info, digest, source, selection: fragment, drawing: node.drawing });
+    mounted.set(name, { ref, info, digest, source, projectedSource, selection: fragment, drawing: node.drawing });
     return info;
   }
 
@@ -79,8 +79,7 @@ export function onlineSnapshots(online, workspace, scope, selections) {
       } else Object.assign(ref, await expose(input));
     }
     for (const input of previous) {
-      // Restore image IDs read by the previous attempt. A secondary file may
-      // have disappeared while paused.
+      // A secondary file may have disappeared while paused.
       try { workspace.readTarget(input); } catch { continue; }
       await expose(input);
     }

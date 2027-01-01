@@ -3,7 +3,6 @@ import { ui } from "../i18n.js";
 import { boardType, generatedFiles, receivedDeliveryRuns, sameFileSlot, storedDocumentType } from "../../shared/workspace-files.mjs";
 import { sceneVersion } from "../../shared/canvas-model.mjs";
 import { emptyHtml } from "./html-source";
-import { proposedScene } from "./board";
 import { lastVersion } from "../../shared/migrate-directory.mjs";
 import { prependDirectoryFiles } from "./directory";
 import { workbookPreview, workbookVersion } from "./workbook-review";
@@ -14,7 +13,8 @@ const conflicts = (live, base, proposed) => proposed !== undefined && live !== b
 async function applyWorkspaceFiles(docs, folders, output, documentBody) {
   const directory = () => new Map([...docs, ...folders].map(f => [f.id, f]));
   const initial = directory(), versions = new Map(), generated = new Map();
-  await Promise.all([
+  const [board] = await Promise.all([
+    output.files.some(f => f.drawing && boardType(f.type) && !(f.reviewNew && output.chatId)) && import("./board"),
     ...output.files.filter(f => f.workbookEdit && !initial.has(f.id)).map(async file => {
       const book = await workbookPreview(createWorkbook(), file.workbookEdit);
       if (!book) throw Error(ui("无法恢复新工作簿的初始版本"));
@@ -50,7 +50,7 @@ async function applyWorkspaceFiles(docs, folders, output, documentBody) {
         return f;
       }
       if (boardType(f.type))
-        f.scene = drawing ? proposedScene([], drawing) : [];
+        f.scene = drawing ? board.proposedScene([], drawing) : [];
       else if (f.type === "交互 HTML") f.html ??= emptyHtml(f.title);
       else if (f.type === "文档") f.html = documentBody(f.html || "<p></p>");
       else if (f.type === "表格" && workbookEdit) {

@@ -1,3 +1,14 @@
+// Earlier captures only permitted their own batch of images. Extend that
+// generated directive at render time, leaving saved source and scripts intact.
+export function withCaptureMedia(html, mediaRoot) {
+  if (!html.includes("data-papersail-capture") || !html.includes(mediaRoot)) return html;
+  const captures = new URL("../web-captures/", mediaRoot).href;
+  return html.replace(/; img-src data: blob: ([^;"\s]+\/api\/web-captures\/\d{4}-\d\d-\d\d-[a-f0-9]{48}\/); font-src data: /,
+    (all, path) => path.startsWith(captures)
+      ? "; img-src data: blob: " + path + " " + mediaRoot + "; media-src " + mediaRoot + "; font-src data: "
+      : all);
+}
+
 // A prototype can build the UI from inline data without being a web capture.
 // Plain HTML (including a click handler on a static button) stays source-first.
 export function buildsPageAtRuntime(html) {

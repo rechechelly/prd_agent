@@ -1,5 +1,5 @@
 import { locale, ui } from "../i18n.js";
-import { diffArrays } from "diff";
+import { sourceDiff } from "./source-diff.mjs";
 import { esc } from "../shared";
 
 export const emptyHtml = (title) => `<!doctype html>
@@ -21,10 +21,7 @@ const lines = (value) => value.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];
 export function sourceEdits(base, proposed) {
   const left = lines(base),
     right = lines(proposed);
-  const parts = diffArrays(left, right, { maxEditLength: 600 }) || [
-    { removed: true, value: left },
-    { added: true, value: right },
-  ];
+  const parts = sourceDiff(left, right);
   const chunks = [];
   let count = 0,
     current;

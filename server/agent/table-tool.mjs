@@ -2,7 +2,7 @@ import { withDocumentOperations } from "../workspace/document-import.mjs";
 import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { documentCellInstructions } from "../../shared/agent-catalog.mjs";
 import { storedDocumentType } from "../../shared/workspace-files.mjs";
-import { imageIdPattern } from "../attachments/image-source.mjs";
+import { imageUrlPattern } from "../attachments/image-store.mjs";
 import { defineOnlineTool } from "../workspace/online-tool.mjs";
 import { contentVersion } from "../workspace/online-files.mjs";
 import { cell, formatDatesOperation, importOperation, structureOperations, table } from "../workspace/table-operation-schema.mjs";
@@ -19,9 +19,9 @@ const cellChange = union([
   ...[{value},{formula}].map(fields => obj({cell, ...fields, align:opt(align)})),
   obj({cell,align}),
 ]);
-const imageId = str({pattern:imageIdPattern.source});
+const imageUrl = str({pattern:imageUrlPattern.source});
 const path = str({minLength:1});
-const imageSources = [{image_id:imageId},{path}];
+const imageSources = [{image_url:imageUrl},{path}];
 const pixels = opt(int({minimum:1}));
 const imageAttrs = {alt:opt(str()), width:pixels, height:pixels};
 const imageIndex = int({minimum:1, description:"One-based image index in this cell."});
@@ -32,7 +32,7 @@ const documentOperations = [
     obj({op:oneOf(["fill_range"]), table, range:str({minLength:1}), ...fields, only_empty:opt(bool())})),
   formatDatesOperation,
   ...imageSources.map(source => obj({op:oneOf(["insert_image"]), table, cell, ...source, ...imageAttrs})),
-  obj({op:oneOf(["edit_image"]), table, cell, image_index:imageIndex, image_id:opt(imageId), ...imageAttrs}),
+  obj({op:oneOf(["edit_image"]), table, cell, image_index:imageIndex, image_url:opt(imageUrl), ...imageAttrs}),
   obj({op:oneOf(["delete_image"]), table, cell, image_index:imageIndex}),
 ];
 // Advertise supported operation names once. The discriminated union remains

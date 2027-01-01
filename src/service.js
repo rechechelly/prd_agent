@@ -88,8 +88,11 @@ export async function streamChat(body, controller, onProgress) {
 let revision = 0, timer, pending, readState, beforeSync, conflict, uncertainSave;
 let dirty = false, saving = false;
 
+export const storageFailure = error => error?.code === "storage_full" || error?.code === "storage_unavailable";
+
 function renderSaveStatus(error) {
   const label = $("saved");
+  $("retryWorkspaceSave").hidden = !!conflict || !storageFailure(error);
   const text = conflict ? ui("存在保存冲突") : error ? ui("保存失败 · ") + error.message :
     saving ? ui("正在保存中") : dirty ? ui("未保存") : ui("已保存");
   if (label.textContent !== text) label.textContent = text;
@@ -130,6 +133,7 @@ export async function boot(read, setModels, setOwner, onSync) {
   setOwner(data.owner);
   renderSaveStatus();
   $("resolveSaveConflict").onclick = showConflict;
+  $("retryWorkspaceSave").onclick = () => flush().catch(error => toast(error.message));
   $("logout").hidden = false;
   $("logout").onclick = async () => {
     try {
@@ -220,9 +224,11 @@ async function saveChanges() {
       try {
         const result = await api("workspace", { revision, data: batch.packed });
         revision = result.revision;
-        batch.saved(result.keys);
+        const render = result.linked?.length ? beforeSync?.() : null;
+        batch.saved(result.keys, result.linked);
         for (const file of [...data.docs, ...data.folders]) if (result.keys?.[file.id]) file.key = result.keys[file.id];
         uncertainSave = undefined;
+        render?.(data);
       } catch (error) {
         if (error.code === "workspace_revision" && ++conflicts <= 4) {
           dirty = true;

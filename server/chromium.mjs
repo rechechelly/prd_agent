@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { chromium } from "playwright-core";
 import { fault } from "./storage.mjs";
 
-export function launchChromium(options = {}) {
+export async function launchChromium(options = {}) {
+  const { chromium } = await import("playwright-core");
   const executablePath = process.env.XUYE_CHROME || [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser",

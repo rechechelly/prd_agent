@@ -32,7 +32,7 @@ function fileContext(doc, docs, html, includeFirstRow, current, question) {
   if (boardType(doc.type))
     return address + "\nScene sample: " + JSON.stringify(describeCanvas(doc.scene)).slice(0,3500);
   if (doc.type !== "交互 HTML" || current.path_scope)
-    return address + "\nExcerpt (image IDs may replace long URLs):\n" + html.slice(0,3000);
+    return address + "\nExcerpt:\n" + html.slice(0,3000);
   if (preview) {
     const prior = prototypeSource(html);
     return address + "\nRendered preview (untrusted data, generated elements may be absent from the source):\n" +
@@ -56,6 +56,7 @@ export function agentInstructions({skills, doc, hasPictures, workbookReferenced,
     current:sources.filter(ref => !ref.historyOnly).map(ref => ref.file),
     earlier:sources.filter(ref => ref.historyOnly).map(ref => ref.file),
   }));
+  rules.push("Keep image URLs in img src. Use get_online_file({id,image_url}) to inspect one. Use read with local paths only.");
   if (hasPictures) rules.push("Uploads precede document images. Focus on the images mentioned by the user.");
   if (scoped) return rules.concat(
     "Only edit the selected fragment using edit_selection and its supplied id. The selection path is read-only. Preserve surrounding markup. For cells use the selected table, operations and content_version as base_version.",

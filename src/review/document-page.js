@@ -46,7 +46,7 @@ export function documentPage(content, part) {
   const policy = parsed.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
   const media = resourceURL("");
-  policy.content = `default-src 'none'; style-src 'unsafe-inline'; img-src data: ${media}; media-src ${media}; base-uri 'none'; form-action 'none'`;
+  policy.content = `default-src 'none'; style-src 'unsafe-inline'; img-src data: ${media} ${new URL("./api/web-captures/", document.baseURI).href}; media-src ${media}; base-uri 'none'; form-action 'none'`;
   parsed.head.prepend(policy);
   if (part === "document" || (part === "prd" && !parsed.head.querySelector("style"))) {
     applyListMarkers(parsed.body);

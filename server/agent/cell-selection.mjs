@@ -1,7 +1,7 @@
 import { serializeOuter } from "parse5";
 import { fault } from "../storage.mjs";
 import { applyTableStructure, isTableCell, tableGrid, tableRows } from "./table-structure.mjs";
-import { selectionImageIds } from "./cell-images.mjs";
+import { selectionImageUrls } from "./cell-images.mjs";
 import { cellText, describeCells, formulaAudit, isCellEdit, recalculateCells, tableEntries, updateCells } from "./cell-content.mjs";
 import { forEachTableOperation, tableId } from "../../shared/table-cells.mjs";
 import { documentTableAt } from "./document-tables.mjs";
@@ -109,7 +109,7 @@ export function cellSelectionScope(ref, source) {
   }
   return {
     fileId:ref.id, table:tableId(ref.tableIndex), fragment:JSON.stringify(describeCells(base.entries,base.references)), cells:true,
-    imageIds: base.entries.flatMap(({node}) => selectionImageIds(node)),
+    imageUrls: base.entries.flatMap(({node}) => selectionImageUrls(node)),
     read(html) {
       const state = current(html);
       return JSON.stringify(describeCells(state.entries,state.references));

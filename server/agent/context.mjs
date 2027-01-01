@@ -1,9 +1,8 @@
 import { fileKey, maxAttachmentBytes, resolveFile } from "../../shared/assistant-context.mjs";
-import { attachment, attachmentBytes, imageAttachment, referenceImage } from "../attachments/attachments.mjs";
-import { attachmentForModel } from "../attachments/model-images.mjs";
-import { imageDataUrl } from "../attachments/image-source.mjs";
+import { attachment, attachmentBytes, imageAttachment } from "../attachments/attachments.mjs";
+import { readImage } from "../attachments/image-store.mjs";
 import { fault } from "../storage.mjs";
-export async function prepareReferences(docs, refs, files, scope, model, images, sheetReferences = []) {
+export async function prepareReferences(docs, refs, files, scope, images, sheetReferences = []) {
   if (!Array.isArray(refs)) fault("引用格式有误");
   const list = [...sheetReferences],
     pictures = [],
@@ -22,7 +21,7 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       list.push({ title: ref.title, id: ref.id, start: ref.start, end: ref.end, unit: ref.cells ? "Table selection. In fragment, cell is the address and header is its column name. Use this table for each operation and content_version as base_version." : "UTF-16 source offsets, start inclusive, end exclusive",
         ...(scope.cells && {table:scope.table, content_version:scope.contentVersion}),
         ...(scope.canAppend && { append_blocks: "For new paragraphs or lists use append:true, format:markdown and content" }),
-        ...(scope.imageIds?.length && {image_ids: scope.imageIds}),
+        ...(scope.imageUrls?.length && {image_urls: scope.imageUrls}),
         ...(scope.wholeBlocks && { whole_blocks:true }),
         text: ref.text.slice(0, 2000), fragment, truncated,
         ...(truncated && { read_more: "Read the selection file." }) });
@@ -32,24 +31,23 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       const key = "upload-" + ref.id;
       if (seen.has(key)) continue;
       seen.add(key);
-      const image = referenceImage(ref.id, ref.historyOnly);
-      images.registerAttachment(image.source_id, () => imageDataUrl(image.bytes ? image : imageAttachment(ref.id)));
+      const image = await imageAttachment(ref.id, ref.historyOnly);
       file = key + "." + image.mime.split("/")[1];
       list.push({
         title: image.title,
-        image_id: image.source_id,
+        image_url: image.url,
         file,
         ...(ref.historyOnly ? { historyOnly: true } : { message_image: pictures.length + 1 }),
       });
       if (ref.historyOnly) {
-        files[file] = () => imageAttachment(ref.id).bytes;
+        files[file] = () => readImage(image.name);
         continue;
       }
       pictureBytes += image.bytes.length;
       if (pictureBytes > maxAttachmentBytes)
         fault("本次提问的图片合计超过 50 MB，请分次发送。", 413);
       files[file] = image.bytes;
-      pictures.push(await attachmentForModel(image, model));
+      pictures.push({type:"text", text:image.url});
       continue;
     }
     if (ref.kind === "upload") {
@@ -82,11 +80,11 @@ export async function prepareReferences(docs, refs, files, scope, model, images,
       if (seen.has(key)) continue;
       seen.add(key);
       title = source.title;
-      const imageIds = new Set();
-      content = images.projectHtml(source.content || "", id => imageIds.add(id));
+      const imageUrls = new Set();
+      content = images.projectHtml(source.content || "", id => imageUrls.add(id));
       const reader = { id: ref.id, ...(ref.version !== undefined && { version: ref.version, file: ref.file }) };
       const reference = { kind:"file", title, type:source.type, ...reader };
-      if (imageIds.size) reference.image_ids = [...imageIds];
+      if (imageUrls.size) reference.image_urls = [...imageUrls].slice(0, 8);
       if (!ref.historyOnly && content.length <= remaining) {
         reference.content = content;
         remaining -= content.length;

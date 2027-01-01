@@ -265,6 +265,7 @@ export function wireEdits(root, decide, focusIndex, conflicts) {
       const line = el.closest("p,h1,h2,h3,h4,h5,h6,td,th,li,figcaption,pre");
       if (
         line &&
+        line !== root &&
         line !== el &&
         [...line.querySelectorAll("[data-inline-change]")].every(
           (n) => Number(n.dataset.inlineChange) === id,

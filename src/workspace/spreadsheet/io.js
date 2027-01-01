@@ -1,15 +1,16 @@
 import { ui } from "../../i18n.js";
-import JSZip from "jszip";
 import { maxAttachmentBytes } from "../../../shared/assistant-context.mjs";
 import { validateWorkbook, workbookValues } from "../../../shared/workbook.mjs";
 import { readCsv, csvText } from "./csv";
-import { readExcel, writeExcel } from "../../../shared/excel.mjs";
 
 export async function readSpreadsheet(file) {
   if (file.size > maxAttachmentBytes) throw RangeError(ui("表格文件最多 50 MB"));
   const bytes = new Uint8Array(await file.arrayBuffer());
   let book;
-  if (/\.xlsx$/i.test(file.name)) book = await readExcel(bytes, ui);
+  if (/\.xlsx$/i.test(file.name)) {
+    const { readExcel } = await import("../../../shared/excel.mjs");
+    book = await readExcel(bytes, ui);
+  }
   else if (/\.(csv|tsv)$/i.test(file.name)) book = readCsv(bytes, file.name);
   else throw Error(ui("请选择 XLSX 或 CSV 文件"));
   validateWorkbook(book);
@@ -24,13 +25,17 @@ function fileStem(name, fallback) {
 export async function writeSpreadsheet(book, format, title) {
   validateWorkbook(book);
   const name = fileStem(title?.replace(/\.(xlsx|csv|zip)$/i, ""), ui("表格"));
-  if (format === "xlsx") return { filename: name + ".xlsx", blob: await writeExcel(book) };
+  if (format === "xlsx") {
+    const { writeExcel } = await import("../../../shared/excel.mjs");
+    return { filename: name + ".xlsx", blob: await writeExcel(book) };
+  }
   if (format !== "csv") throw Error(ui("请选择 XLSX 或 CSV 格式"));
   const value = workbookValues(book);
   if (book.sheets.length === 1) {
     const blob = new Blob([csvText(book.sheets[0], value)], { type: "text/csv;charset=utf-8" });
     return { filename: name + ".csv", blob };
   }
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip(), used = new Set();
   for (const sheet of book.sheets) {
     const stem = fileStem(sheet.name, "Sheet");

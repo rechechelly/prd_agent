@@ -10,6 +10,7 @@ import fs from "node:fs/promises";
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"ps-pi-"));
 process.env.XUYE_DATA = tmp;
+delete process.env.XUYE_REQUIRE_EXISTING_DATA;
 after(async () => fs.rm(tmp,{recursive:true,force:true}));
 const {contentVersion} = await import("../server/workspace/online-files.mjs");
 const { runAgent } = await import("../server/agent/run.mjs");
@@ -48,7 +49,7 @@ test("Pi edits the current HTML locally, submits, resumes the same draft, and li
     call("get_online_file",{id:b.id}),edit(b.id,"Courses","Other"),commit(b.id),
     edit(a.id,"Add course","Publish"),commit(a.id,"已发布"),
   ];
-  const {config,requests} = await provider(t,(request,i)=>steps[i]);
+  const {config,requests} = await provider(t,(_request,i)=>steps[i]);
   const r = await send(config,a,session,"把按钮换成 Add course",[a,b]);
   assert.equal(r.proposed,a.html.replace("Add","Add course"));
   assert.equal(r.answer,"已添加");
@@ -74,7 +75,7 @@ test("failed validation with final_answer does not terminate the model before a 
     call("write",{path:local(a.id),content:bad}),commit(a.id,"premature"),
     edit(a.id,"= ;","= 1;"),commit(a.id,"Corrected"),
   ];
-  const {config,requests} = await provider(t,(request,i)=>steps[i]);
+  const {config,requests} = await provider(t,(_request,i)=>steps[i]);
   const result = await send(config,a,sessionFor(a),"Fix the page");
   assert.match(toolResults(requests[2].messages).at(-1),/JavaScript line 1/);
   assert.equal(result.answer,"Corrected");
@@ -327,4 +328,47 @@ test("quoted formulas include the value and refer to a real XLSX file", {timeout
   assert.ok(toolResults(requests[1].messages).at(-1).includes("files/"+a.id+".xlsx"));
   assert.deepEqual(r.submitted,[]);
   assert.equal(r.answer,"5");
+});
+
+test("Pi sends static image URLs for uploads, selected document images and explicit inspections", {timeout:30000}, async t => {
+  const {uploadAttachment} = await import("../server/attachments/attachments.mjs");
+  const {storeImage} = await import("../server/attachments/image-store.mjs");
+  const {Readable} = await import("node:stream");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
+  const request = Object.assign(Readable.from([png]),{headers:{"content-type":"image/png"}});
+  const upload = await uploadAttachment(request,"preview.png");
+  const second = await storeImage(Buffer.concat([png,Buffer.from("second")]));
+  const doc = {...example(),type:"文档",html:'<p>Sample</p><img src="'+upload.image_url+'"><p>More</p><img src="'+second.url+'">'};
+  const file = {...example(),html:'<main><img src="'+second.url+'"><video src="'+upload.image_url+'"></video>'+
+    '<a href="'+upload.image_url+'">Link only</a></main>'};
+  const {config,requests} = await provider(t,(_request,i)=>[
+    call("get_online_file",{id:file.id,image_url:second.url}),
+    "Done.", "Selected.", "Legacy.",
+    call("read",{path:"upload-"+upload.id+".png"}), "Inspected.",
+    call("get_online_file",{id:file.id,image_url:upload.image_url}),
+    call("get_online_file",{id:file.id}), "Rejected."
+  ][i]);
+  const pictures = req => req.messages.filter(m=>m.role==="user" && Array.isArray(m.content))
+    .flatMap(m=>m.content.filter(c=>c.type==="image_url").map(c=>c.image_url.url));
+  await send(config,doc,sessionFor(doc),"Check the screenshots.",[doc,file],[upload,{kind:"file",id:file.id}]);
+  assert.deepEqual(pictures(requests[0]),[upload.image_url,second.url]);
+  assert.deepEqual(pictures(requests[1]),[upload.image_url,second.url,second.url]);
+  assert.deepEqual(toolResults(requests[1].messages),[second.url]);
+  const start = doc.html.lastIndexOf("<img");
+  await send(config,doc,sessionFor(doc),"Describe this image.",[doc],[{
+    kind:"range", id:doc.id, start, end:doc.html.length, digest:contentVersion(doc.html), text:"Figure",
+  }]);
+  assert.deepEqual(pictures(requests[2]),[second.url]);
+  assert.ok(!JSON.stringify(requests[2]).includes(upload.image_url));
+  const legacy = {...doc,html:'<img src="data:image/png;base64,'+png.toString("base64")+'">'};
+  await send(config,legacy,sessionFor(legacy),"Read the old document.");
+  assert.deepEqual(pictures(requests[3]),[upload.image_url]);
+  await send(config,file,sessionFor(file),"Check the attached local image.",[file],[upload]);
+  assert.match(toolResults(requests[5].messages).at(-1),/Read image file/);
+  assert.equal(pictures(requests[5]).at(-1),upload.image_url);
+  await send(config,file,sessionFor(file),"Check a missing image.",[file]);
+  assert.match(toolResults(requests[7].messages).at(-1),/Unknown image in this file/);
+  assert.ok(!pictures(requests[7]).includes(upload.image_url));
+  assert.deepEqual(JSON.parse(toolResults(requests[8].messages).at(-1)).image_urls,[second.url]);
+  for (const request of requests) assert.doesNotMatch(JSON.stringify(request),/data:image\/|xuye-image:|image_id/);
 });

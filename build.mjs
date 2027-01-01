@@ -9,13 +9,11 @@ const modules = path.dirname(
   path.dirname(require.resolve("react/package.json")),
 );
 const dist = path.join(modules, "@excalidraw/excalidraw/dist/prod");
-const bundle = await esbuild.build({
+const options = {
   entryPoints: ["src/main.js"],
-  outfile: "app.js",
   bundle: true,
   minify: true,
   write: false,
-  format: "iife",
   target: "es2022",
   conditions: ["production"],
   nodePaths: [modules],
@@ -33,7 +31,8 @@ const bundle = await esbuild.build({
     ".ttf": "dataurl",
   },
   logLevel: "warning",
-});
+};
+const bundle = await esbuild.build({ ...options, outfile: "app.js", format: "iife" });
 const js = bundle.outputFiles.find((f) => f.path.endsWith(".js")).text;
 const css =
   fs
@@ -96,20 +95,43 @@ fs.writeFileSync("PaperSail.html", html);
 // Keep the downloadable single file, but let online navigation reuse compressed assets.
 const out = ".web";
 fs.mkdirSync(out, { recursive: true });
-function asset(ext, value) {
-  const hash = createHash("sha256").update(value).digest("hex").slice(0, 16);
-  const name = hash + "." + ext;
+const built = new Set();
+function asset(ext, value, name = createHash("sha256").update(value).digest("hex").slice(0, 16) + "." + ext) {
+  built.add(name);
   fs.writeFileSync(path.join(out, name), value);
   fs.writeFileSync(path.join(out, name + ".gz"), gzipSync(value));
   return "assets/" + name;
 }
-function onlinePage(template, js, css, credits) {
+function onlinePage(template, js, css, credits, modules = false) {
   const script = js + "\n/*\n" + credits.replaceAll("*/", "* /") + "\n*/";
   return fs.readFileSync(template, "utf8")
     .replace(/<style>\s*\/\* APP_CSS \*\/\s*<\/style>/, '<link rel="stylesheet" href="' + asset("css", css) + '">')
-    .replace(/<script>\s*\/\* APP_JS \*\/\s*<\/script>/, '<script src="' + asset("js", script) + '"></script>');
+    .replace(/<script>\s*\/\* APP_JS \*\/\s*<\/script>/,
+      '<script' + (modules ? ' type="module"' : "") + ' src="' + asset("js", script) + '"></script>');
 }
-const onlineShell = onlinePage("src/shell.html", js, css, notices);
+// Keep heavy optional features (Excel, diagrams, locale packs) out of the
+// first response. The standalone HTML above still embeds all of them.
+const online = await esbuild.build({
+  ...options, outdir: out, format: "esm", splitting: true, chunkNames: "chunk-[hash]",
+});
+for (const file of online.outputFiles) {
+  const name = path.basename(file.path);
+  if (name.startsWith("chunk-") && name.endsWith(".js")) asset("js", file.contents, name);
+}
+const entry = online.outputFiles.find(f => path.basename(f.path) === "main.js");
+// Start the static module graph with the entry request, leaving dynamic
+// imports (notably canvas and spreadsheet I/O) until they are requested.
+const preload = new Set();
+function collectImports(name) {
+  for (const item of online.metafile.outputs[name].imports) {
+    if (item.kind !== "import-statement" || item.external || preload.has(item.path)) continue;
+    preload.add(item.path);
+    collectImports(item.path);
+  }
+}
+collectImports(path.relative(process.cwd(), entry.path).split(path.sep).join("/"));
+const links = [...preload].map(name => '<link rel="modulepreload" href="assets/' + path.basename(name) + '">').join("");
+const onlineShell = onlinePage("src/shell.html", entry.text, css, notices, true).replace("<body>", links + "<body>");
 fs.writeFileSync(path.join(out, "index.html"), onlineShell);
 const review = await esbuild.build({
   entryPoints: ["src/review/public-review.js"], outfile: "review.js",
@@ -123,6 +145,6 @@ fs.writeFileSync(path.join(out, "review.html"), reviewShell);
 
 // This directory contains only versioned web build artifacts.
 for (const name of fs.readdirSync(out)) {
-  if (/^[a-f0-9]{16}\.(js|css)(\.gz)?$/.test(name) && !(onlineShell + reviewShell).includes(name.replace(/\.gz$/, "")))
+  if (/^(?:[a-f0-9]{16}\.(?:js|css)|chunk-[A-Z0-9]{8}\.js)(?:\.gz)?$/.test(name) && !built.has(name.replace(/\.gz$/, "")))
     fs.unlinkSync(path.join(out, name));
 }

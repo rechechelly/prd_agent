@@ -153,13 +153,15 @@ export async function interactiveHTML(record, store, batch) {
     if (attr(node, "style")) set(node, "style", css(attr(node,"style"),base));
   }
   const path = batch.base;
+  const mediaRoot = new URL("../../resources/", path).href;
   const policy = "default-src 'none'; script-src 'unsafe-inline' " + path +
-    "; style-src 'unsafe-inline' " + path + "; img-src data: blob: " + path +
+    "; style-src 'unsafe-inline' " + path + "; img-src data: blob: " + path + " " + mediaRoot +
+    "; media-src " + mediaRoot +
     "; font-src data: " + path + "; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'";
   const prefix = parseFragment('<meta charset="utf-8"><meta name="referrer" content="no-referrer">' +
     '<meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
     '<script type="importmap">' + JSON.stringify({ imports }) + '</script><script>' +
-    replayScript(url, saved, baseTag ? base : undefined) + '</script>');
+    replayScript(url, saved, baseTag ? base : null, mediaRoot) + '</script>');
   head.childNodes.unshift(...prefix.childNodes);
   root.attrs = root.attrs.filter(a => a.name !== "data-papersail-capture");
   root.attrs.unshift({ name: "data-papersail-capture", value: "1" });
@@ -168,7 +170,7 @@ export async function interactiveHTML(record, store, batch) {
   if (Buffer.byteLength(output) <= 12_000_000) return { html: output, missing, interactive: true };
 }
 
-export async function openCapturedFrame(check, html, base) {
+async function openCapturedFrame(check, html, base) {
   const shell = new URL("preview", base).href;
   // Commit the sandbox before loading any modules. Otherwise Chromium may
   // request the first import before interception is active in the new frame.

@@ -42,6 +42,17 @@ export function initLanguage(beforeChange) {
   };
 }
 
+export function taskDuration(ms) {
+  if (ms < 1000) return ui("耗时不足 1 秒");
+  const seconds = Math.floor(ms / 1000);
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+  const parts = [];
+  if (hours) parts.push(hours + ui(" 小时"));
+  if (minutes) parts.push(minutes + ui(" 分"));
+  if (seconds % 60) parts.push(seconds % 60 + ui(" 秒"));
+  return ui("耗时 ") + parts.join(" ");
+}
+
 export function progressLabel(label) {
   for (const prefix of ["正在执行 ", "模型请求失败，正在重试："]) {
     if (label?.startsWith(prefix)) return ui(prefix) + label.slice(prefix.length);

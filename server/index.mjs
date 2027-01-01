@@ -20,8 +20,9 @@ import {
   shareTokens,
   updateFileShares,
 } from "./sharing/files.mjs";
-import { imageAttachment, textAttachment, uploadAttachment } from "./attachments/attachments.mjs";
-import { publicDocument, imageResource } from "./attachments/document-images.mjs";
+import { imageAttachment, textAttachment, uploadAttachment, uploadBytes } from "./attachments/attachments.mjs";
+import { storeImage } from "./attachments/image-store.mjs";
+import { publicDocument, imageResource, linkDocumentImages } from "./attachments/document-images.mjs";
 import { serveResource, uploadVideo } from "./attachments/resources.mjs";
 import { capturePath, captureResource } from "./capture/assets.mjs";
 import { createCaptureService } from "./capture/service.mjs";
@@ -32,7 +33,7 @@ import { gunzip } from "node:zlib";
 import { send } from "./http-response.mjs";
 import { speechRoute } from "./asr/routes.mjs";
 import { attachSpeechRealtime } from "./asr/realtime.mjs";
-import { workspaceRow, filesOf, reviewFilesOf, replaceWorkspace, migrateWorkspace, invalidateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
+import { workspaceRow, filesOf, reviewFilesOf, replaceWorkspace, migrateWorkspace, workspaceIndex, fileDetail, expandWorkspace, branchWorkspace } from "./workspace/state.mjs";
 import { directoryExpansion, setDirectoryExpansion, pruneDirectoryExpansion } from "./workspace/directory-view.mjs";
 import { filePage, serveAsset } from "./workspace/web.mjs";
 import { db, session, login, fault, faultBody, transaction, setting } from "./storage.mjs";
@@ -129,31 +130,47 @@ async function saveWorkspace(input) {
   const removed = state.data?.chats.filter(s => !kept.has(s.id)) || [];
   if (removed.some(isSessionRunning)) fault("请先暂停正在运行的会话再删除", 409);
   const changed = [];
+  function document(file) {
+    const type = file && typeof file === "object" && !Array.isArray(file) && storedDocumentType(file.type);
+    if (!type) fault("在线文件类型无效，文件夹请保存到文件夹列表");
+    return file.type === type ? file : { ...file, type };
+  }
+  w.docs = w.docs.map(document);
+  if (w.pendingFiles) w.pendingFiles = w.pendingFiles.map(file => file.type === "文件夹" ? file : document(file));
+  w.folders = w.folders.map(folder => {
+    if (!folder || typeof folder !== "object" || Array.isArray(folder) ||
+        (folder.type != null && folder.type !== "文件夹")) fault("文件夹类型无效");
+    return folder.type === "文件夹" ? folder : { ...folder, type: "文件夹" };
+  });
+  // Convert legacy pastes and hand-authored HTML before the workspace write.
+  // Avoid mutating cached records or acknowledging a save based on stale data.
+  const unchanged = new Set(reviewFilesOf(state.data));
+  const linked = [];
+  for (const group of [w.docs, w.pendingFiles || []]) {
+    for (const [i, file] of group.entries()) {
+      if (unchanged.has(file) || !["文档", "交互 HTML"].includes(file.type) || typeof file.html !== "string" ||
+          !/data:image\//i.test(file.html)) continue;
+      const html = await linkDocumentImages(file.html);
+      if (html !== file.html) {
+        group[i] = {...file, html};
+        linked.push({id:file.id, html});
+      }
+    }
+  }
+  if (workspaceRow().revision !== state.revision) fault("工作区已更新，请刷新", 409, "workspace_revision");
   const docs = filesOf(w), previousFiles = filesOf(state.data);
-  const revision = transaction(() => {
-    const previous = state.revision;
-    for (const file of [...w.docs, ...(w.pendingFiles || []).filter(f => f.type !== "文件夹")]) {
-      const type = file && typeof file === "object" && !Array.isArray(file) && storedDocumentType(file.type);
-      if (!type) fault("在线文件类型无效，文件夹请保存到文件夹列表");
-      file.type = type;
-    }
-    for (const folder of w.folders) {
-      if (!folder || typeof folder !== "object" || Array.isArray(folder) ||
-          (folder.type != null && folder.type !== "文件夹")) fault("文件夹类型无效");
-      folder.type = "文件夹";
-    }
-    replaceWorkspace(previous + 1, w);
+  const revision = state.revision + 1;
+  replaceWorkspace(revision, w, () => {
     releaseSources(removed, w.chats);
     pruneDirectoryExpansion(previousFiles, docs);
     updateFileShares(previousFiles, docs, changed);
     acknowledgeDeliveries(reviewFilesOf(w));
-    return previous + 1;
   });
-  invalidateWorkspace();
   changed.forEach(key => notifyShare(key, docs));
   const stores = new Set(w.chats.map(sessionStore));
   await Promise.all(removed.map(sessionStore).filter(path => !stores.has(path)).map(removeTranscript));
-  return { revision, keys: Object.fromEntries(docs.filter(f => f.key !== f.id).map(f => [f.id, f.key])) };
+  return { revision, keys: Object.fromEntries(docs.filter(f => f.key !== f.id).map(f => [f.id, f.key])),
+    ...(linked.length && { linked }) };
 }
 const server = http.createServer(async (req, res) => {
   try {
@@ -250,7 +267,7 @@ const server = http.createServer(async (req, res) => {
         return renderShare(data, key);
       if (kind !== "api/public") fault("无此页面", 404);
       if (method === "GET" && action === "events") return stream(res, key);
-      if (method === "GET" && !action) return send(res, await publicDocument(data, cookiePath));
+      if (method === "GET" && !action) return send(res, await publicDocument(data));
       fault("无此页面", 404);
     }
     if (!auth) fault("请登录后再继续", 401);
@@ -263,15 +280,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, result);
     }
     if (p === "/api/images" && method === "POST") {
-      const id = await imageResource((await body(req))?.src);
-      if (!id) fault("图片格式无效", 415);
-      return send(res, { id });
+      const raw = req.headers["content-type"]?.startsWith("image/");
+      const image = raw ? await storeImage(await uploadBytes(req)) : await imageResource((await body(req))?.src);
+      if (!image) fault("图片格式无效", 415);
+      // Older clients use the filename when copying a link from inline content.
+      return send(res, raw ? {url:image.url} : {id:image.name, url:image.url});
     }
     if (p === "/api/videos" && method === "POST")
       return send(res, await uploadVideo(req));
     const imageRoute = /^\/api\/attachments\/([a-f0-9]{64})$/.exec(p);
     if (imageRoute && method === "GET") {
-      const image = imageAttachment(imageRoute[1]);
+      const image = await imageAttachment(imageRoute[1]);
       res.writeHead(200, { "Content-Type": image.mime });
       return res.end(image.bytes);
     }

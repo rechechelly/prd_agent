@@ -3,20 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { MAX_VIDEO_BYTES, VIDEO_ID_PATTERN, VIDEO_TYPES } from "../../shared/document-video.mjs";
-import { directory, fault } from "../storage.mjs";
+import { fault } from "../storage.mjs";
+import { imageMime, readFlags, safeIcon } from "./image-files.mjs";
+import { imageDirectory, imagePrefix, resourceDirectory } from "./image-store.mjs";
 
-export const resourceDirectory = path.join(directory, "resources");
-const pngHeader = Buffer.from("89504e470d0a1a0a", "hex");
-
+export const videoDirectory = path.join(resourceDirectory, "videos");
 const webmDocType = Buffer.from("4282847765626d", "hex");
-
-export function imageMime(header) {
-  if (header.subarray(0, 8).equals(pngHeader)) return "image/png";
-  if (header[0] === 255 && header[1] === 216 && header[2] === 255) return "image/jpeg";
-  if (["GIF87a", "GIF89a"].includes(header.toString("latin1", 0, 6))) return "image/gif";
-  if (header.toString("latin1", 0, 4) === "RIFF" && header.toString("latin1", 8, 12) === "WEBP")
-    return "image/webp";
-}
 
 // The stored file contains only the original bytes. Derive its type independently
 // of file names, document attributes and request headers.
@@ -55,28 +47,47 @@ export async function storeVideo(stream, mime, length) {
       yield chunk;
     }
   }
-  await fs.mkdir(resourceDirectory, { recursive: true, mode: 0o700 });
+  await fs.mkdir(videoDirectory, { recursive: true, mode: 0o700 });
   const id = randomBytes(32).toString("hex");
-  const temporary = path.join(resourceDirectory, "." + id + ".part");
+  const temporary = path.join(videoDirectory, "." + id + ".part");
   const file = await fs.open(temporary, "wx+", 0o600);
   try {
     await file.writeFile(chunks());
     if (!size) fault("视频文件为空");
     if (await resourceMime(file, size) !== mime) fault("视频格式无效或与文件类型不符", 415);
     await file.sync();
-    await fs.rename(temporary, path.join(resourceDirectory, id));
-    return { id, mime, size };
+    await fs.rename(temporary, path.join(videoDirectory, id));
+    return { id, url:imagePrefix + id, mime, size };
   } finally {
     await file.close();
     await fs.rm(temporary, { force: true });
   }
 }
 
-// Public image resources and uploaded videos share one ID namespace.
+// Older versions stored both media types directly in resources/.
+async function openResource(id, videoOnly = false) {
+  if (!VIDEO_ID_PATTERN.test(id)) return;
+  for (const root of videoOnly ? [videoDirectory, resourceDirectory] : [imageDirectory, videoDirectory, resourceDirectory]) {
+    try { return await fs.open(path.join(root, id), readFlags); }
+    catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ELOOP") throw error;
+    }
+  }
+}
+
+export async function isStoredImage(name) {
+  const file = await openResource(name);
+  if (!file) return false;
+  try {
+    const stat = await file.stat();
+    return stat.isFile() && (await resourceMime(file, stat.size))?.startsWith("image/");
+  } finally {
+    await file.close();
+  }
+}
+
 export async function isStoredVideo(id) {
-  if (!VIDEO_ID_PATTERN.test(id)) return false;
-  const file = await fs.open(path.join(resourceDirectory, id),
-    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch(() => null);
+  const file = await openResource(id, true);
   if (!file) return false;
   try {
     const stat = await file.stat();
@@ -96,16 +107,17 @@ function byteRange(header, size) {
 }
 
 export async function serveResource(req, res, id, download) {
-  if (!VIDEO_ID_PATTERN.test(id)) fault("资源不存在", 404);
-  const file = await fs.open(path.join(resourceDirectory, id), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW).catch(error => {
-    if (error.code === "ENOENT" || error.code === "ELOOP") fault("资源不存在", 404);
-    throw error;
-  });
+  const file = await openResource(id);
+  if (!file) fault("资源不存在", 404);
   try {
     const stat = await file.stat();
     if (!stat.isFile()) fault("资源不存在", 404);
     const { size } = stat;
-    const mime = await resourceMime(file, size);
+    let mime = await resourceMime(file, size);
+    if (!mime && size <= 1024 * 1024 && safeIcon(await file.readFile())) {
+      mime = "image/svg+xml";
+      res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'");
+    }
     if (!mime) fault("资源不存在", 404);
     const etag = '"' + id + '"';
     res.setHeader("ETag", etag);

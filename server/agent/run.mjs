@@ -1,3 +1,4 @@
+import { visualPart } from "../attachments/model-images.mjs";
 import { sharedDrafts } from "./shared-drafts.mjs";
 import { childCwd } from "./subagent.mjs";
 import { toolDescriptions } from "../../shared/agent-catalog.mjs";
@@ -212,7 +213,6 @@ export async function runAgent(
     const priorTurn = continuing && agentHistory(storeDoc, storeChat).turns.findLast(turn => turn.requestId === requestId);
     meter = requestTokenMeter(progress, priorTurn?.tokenUsage);
     const { models, deepseek } = runtimeModels(p, session.contextWindow, meter);
-    const model = models.getModel("workspace", p.model);
     const canvas = boardType(doc.type),
       drawing = { patch: saved?.drawing, touched: saved?.drawingTouched ?? !!saved?.drawing };
     const shared = sharedDrafts(continuing && saved?.delegated);
@@ -251,7 +251,7 @@ export async function runAgent(
               .map((r) => ({ ...r, historyOnly: true })),
           ),
       ],
-      files, scope, model, images, sheetReferences,
+      files, scope, images, sheetReferences,
     );
     const environment = await taskEnvironment(stage, files, skillSet, identity);
     const { env, inputs, mountSkills, online, childEnvironment } = environment;
@@ -261,7 +261,7 @@ export async function runAgent(
       : [];
     workspace.snapshots = onlineSnapshots(online, workspace, scope, selections);
     if (!scope) workspace.files = workingFiles(workspace, env.cwd, {
-      opened:saved?.opened, submitted:saved?.submitted, conflicts:saved?.conflicts, liveFiles, restoreHtml:images.restoreHtml,
+      opened:saved?.opened, submitted:saved?.submitted, conflicts:saved?.conflicts, liveFiles,
     });
     const snapshot = await workspace.snapshots.prepare(ownerId, references.list, saved?.onlineFiles ?? inherited);
     const currentFile = !scope && doc.type !== "文件夹" ? await workspace.files.get(ownerId) : {...snapshot};
@@ -346,8 +346,8 @@ export async function runAgent(
       !isWorkbookAnalysis && (named === "html-prototype" || outputs.html);
     const moarkFlash = (focusedHtml || prototypeFromBrief) && new URL(p.base).hostname === "api.moark.com" &&
       /^deepseek-v4(?:[.]\d+)?-flash(?:-|$)/i.test(p.model);
-    const available = new Map();
-    const projectedHtml = images.projectHtml(currentHtml, (id, url) => available.set(id, url));
+    const available = new Set();
+    const projectedHtml = images.projectHtml(currentHtml, id => available.add(id));
     const promptHtml = scope ? scope.read(projectedHtml) : projectedHtml;
     let preview, editStart;
     if (existingPage && !recovering && (isCapture(currentHtml) || buildsPageAtRuntime(currentHtml))) {
@@ -370,8 +370,7 @@ export async function runAgent(
       },
       scopedImport,
       workspace,
-      image:(id, title) => images.forModel(id, title, model),
-      restoreImages: images.restoreHtml,
+      image:visualPart,
       scope,
       skillSet,
       mountSkills,
@@ -547,17 +546,14 @@ export async function runAgent(
     }
     await root.configure(config, ctx);
     const currentPictures = [];
-    if (scope) {
-      for (const id of new Set(scope.imageIds)) {
-        if (available.has(id)) currentPictures.push(await images.forModel(id, doc.title, model));
-        if (currentPictures.length === 4) break;
-      }
-    } else {
-      for (const url of [...available.values()].slice(0, 4)) {
-        const comma = url.indexOf(",");
-        if (url.length - comma - 1 < 3_000_000)
-          currentPictures.push({ type: "image", mimeType: url.slice(5, url.indexOf(";")), data: url.slice(comma + 1) });
-      }
+    await images.flush();
+    const attached = new Set(references.pictures.map(part => part.text));
+    const candidates = scope ? new Set(scope.imageUrls) : available;
+    for (const url of candidates) {
+      if (!available.has(url) || attached.has(url)) continue;
+      const picture = await visualPart(url, true);
+      if (picture) currentPictures.push(picture);
+      if (currentPictures.length === 4) break;
     }
     const content = agentInput({
       canvas,

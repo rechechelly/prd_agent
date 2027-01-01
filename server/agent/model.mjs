@@ -1,3 +1,4 @@
+import { linkModelImages } from "../attachments/model-images.mjs";
 import { createModels, createProvider } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { fault } from "../storage.mjs";
@@ -21,13 +22,23 @@ export function runtimeModels(p, contextWindow = DEFAULT_CONTEXT_WINDOW, meter) 
       contextWindow,
       maxTokens,
     };
+  const api = openAICompletionsApi();
   models.setProvider(
     createProvider({
       id: "workspace",
       name: p.name,
       baseUrl: p.base,
       models: [model],
-      api: meter.wrap(openAICompletionsApi()),
+      api: meter.wrap({
+        ...api,
+        streamSimple: (model, context, options) => api.streamSimple(model, context, {
+          ...options,
+          async onPayload(payload, model) {
+            const linked = await linkModelImages(payload);
+            return (await options?.onPayload?.(linked, model)) ?? linked;
+          },
+        }),
+      }),
       auth: {
         apiKey: {
           name: p.name,

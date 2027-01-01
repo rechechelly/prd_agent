@@ -1,11 +1,11 @@
 import { ui } from "../i18n.js";
-import { api, changed, flush } from "../service";
+import { api, changed, flush, storageFailure } from "../service";
 import { $, toast } from "../shared";
 import "./web-capture.css";
 
 const request = (action, body, options) => api("web-capture/" + action, body, options);
 const release = id => request("close", { id }, { keepalive: true }).catch(() => {});
-const inputBatchMs = 12, activeFrameMs = 60, movingFrameMs = 125, idleFrameMs = 1000;
+const inputBatchMs = 12, activeFrameMs = 60, movingFrameMs = 125, idleFrameMs = 1600;
 
 export function installWebCapture(canCapture, redraw) {
   const bar = $("captureBar"), address = $("captureUrl"), viewport = $("captureViewport"),
@@ -50,8 +50,9 @@ export function installWebCapture(canCapture, redraw) {
 
   async function sendInput(s) {
     s.inputTimer = null;
+    const direct = s.drag?.started || s.events.some(e => e.type !== "move");
     s.pending = send(s);
-    boostFrames(s);
+    boostFrames(s, direct);
     try {
       await s.pending;
     } catch (error) {
@@ -61,14 +62,15 @@ export function installWebCapture(canCapture, redraw) {
     } finally {
       s.pending = null;
       scheduleInput(s, 0);
-      boostFrames(s);
+      boostFrames(s, direct);
     }
   }
 
-  function boostFrames(s) {
+  function boostFrames(s, direct) {
     const now = performance.now();
-    // Wake an idle screen once per burst. Continuous movement must not defer a frame.
-    if (now >= s.activeUntil) scheduleFrame(s, inputBatchMs);
+    // A click or scroll must also wake a screen that was just hovering.
+    if (now >= s.activeUntil || (direct && now >= s.directUntil)) scheduleFrame(s, inputBatchMs);
+    if (direct) s.directUntil = now + 250;
     s.activeUntil = now + 750;
   }
 
@@ -80,12 +82,13 @@ export function installWebCapture(canCapture, redraw) {
 
   async function refreshFrame(s) {
     const start = performance.now();
-    s.reading = request("frame", { id: s.id, previous: s.previous });
+    s.reading = request("frame", { id: s.id, previous: s.previous, moving: start < s.movingUntil });
     try {
       const result = await s.reading;
       if (s !== active || s.saving) return;
       if (document.activeElement !== address) address.value = result.url;
       s.previous = result.fingerprint;
+      s.unchanged = result.image ? 0 : s.unchanged + 1;
       s.delay = result.image ? movingFrameMs : Math.min(idleFrameMs, s.delay * 2);
       if (result.image) frame.src = result.image;
       status.textContent = "";
@@ -106,7 +109,9 @@ export function installWebCapture(canCapture, redraw) {
       s.reading = null;
       const now = performance.now();
       // Pace frame starts, including time already spent capturing and transferring.
-      const interval = now < s.activeUntil ? activeFrameMs : s.delay;
+      // Repeated pointer moves over unchanged content do not need full-rate screenshots.
+      const activeInterval = now < s.directUntil || s.unchanged < 2 ? activeFrameMs : movingFrameMs;
+      const interval = now < s.activeUntil ? activeInterval : s.delay;
       scheduleFrame(s, Math.max(0, start + interval - now));
     }
   }
@@ -125,7 +130,7 @@ export function installWebCapture(canCapture, redraw) {
     address.blur();
     if (active) return enqueue({ type: "navigate", url: url.href });
     const s = active = { file: selected, base: selected.html, events: [], saving: false,
-      delay: movingFrameMs, activeUntil: 0 };
+      delay: movingFrameMs, unchanged: 0, activeUntil: 0, directUntil: 0, movingUntil: 0 };
     status.textContent = ui("正在打开网页…");
     controls();
     try {
@@ -164,7 +169,9 @@ export function installWebCapture(canCapture, redraw) {
       try {
         await flush();
       } catch (error) {
-        if (s.file.html === html) {
+        // The remote browser is already closed. Keep the unsaved capture in
+        // memory for the normal save retry instead of losing it on disk errors.
+        if (!storageFailure(error) && s.file.html === html) {
           s.file.html = s.base;
           changed();
         }
@@ -196,15 +203,23 @@ export function installWebCapture(canCapture, redraw) {
   function enqueue(event) {
     const s = active;
     if (!s || s.saving || frame.hidden) return;
+    if (event.type === "wheel" || s.drag?.started) s.movingUntil = performance.now() + 180;
     const last = s.events.at(-1);
-    if (event.type === "move" && last?.type === "move" && !s.drag?.started) s.events.pop();
+    const hover = event.type === "move" && !s.drag?.started;
+    if (hover && last?.type === "move") s.events.pop();
+    // Batch redundant movement between previews, without holding a click,
+    // keystroke or drag behind a pending hover.
+    if (!hover && last?.type === "move" && s.inputTimer) {
+      clearTimeout(s.inputTimer);
+      s.inputTimer = null;
+    }
     if (event.type === "wheel" && last?.type === "wheel") {
       event.deltaX += last.deltaX;
       event.deltaY += last.deltaY;
       s.events.pop();
     }
     s.events.push(event);
-    scheduleInput(s, inputBatchMs);
+    scheduleInput(s, hover && s.unchanged >= 2 ? 45 : inputBatchMs);
   }
 
   function point(event) {

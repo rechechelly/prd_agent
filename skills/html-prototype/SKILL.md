@@ -16,6 +16,7 @@ Deliver the requested product experience quickly. Match the page language, visua
 - Rename a button by changing its label, preserving its icon and click handler. For adjacent actions reuse the original classes and spacing. In a space-between row, put auto margin on the first right-aligned action.
 - Add a dialog with the requested fields, trigger and dismissal together. Reuse an existing pattern or a native dialog. Keep unrelated behavior intact.
 - Change repeated templates once. When inserting table cells, retain references to original columns before insertion. Apply changes only to the requested tab.
+- Preserve image URLs and captured assets. Reuse the supplied image_url in img src. Inspect a file image with `get_online_file({id,image_url})` when necessary. For new local images, use a work-relative img src and commit the HTML file.
 - For illustrated PRDs, match `data-prd-view` to `data-prd-shot` and expose hidden views through `window.showPrdView(name)`.
 
 ## Captured pages

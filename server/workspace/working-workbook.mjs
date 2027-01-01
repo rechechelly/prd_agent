@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import { readExcel, writeExcel, nativeStyle } from "../../shared/excel.mjs";
 import { createWorkbook, validateWorkbook } from "../../shared/workbook.mjs";
 import { workspaceSaveBytes } from "../../shared/workspace-files.mjs";
 import { validateWorkbookWrites } from "./workbook-calculation.mjs";
 
 export async function workbookBytes(book = createWorkbook()) {
+  const { writeExcel } = await import("../../shared/excel.mjs");
   const blob = await writeExcel(book);
   return Buffer.from(await blob.arrayBuffer());
 }
@@ -39,6 +39,7 @@ function visibleStyle(style) {
 }
 
 export async function readWorkingWorkbook(bytes, previous) {
+  const { readExcel, nativeStyle } = await import("../../shared/excel.mjs");
   let book;
   try {
     book = await readExcel(bytes, undefined, { maxExpandedBytes: workspaceSaveBytes * 2 });

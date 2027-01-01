@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { db, fault, transaction } from "../storage.mjs";
+import { fault } from "../storage.mjs";
+import { replaceWorkspace, workspaceRow } from "./records.mjs";
+export { replaceWorkspace, workspaceRow, invalidateWorkspace } from "./records.mjs";
 import { migrateDirectory } from "../../shared/migrate-directory.mjs";
 import { migrateExternalReviews } from "./migrate-reviews.mjs";
 import { DEFAULT_CONTEXT_WINDOW, isContextWindow, relatedFiles, reviewChatIds } from "../../shared/chat-sessions.mjs";
@@ -18,17 +20,6 @@ export const filesOf = w => [...(w?.docs || []), ...(w?.folders || [])];
 export function reviewFilesOf(w, chatId) {
   return [...filesOf(w), ...(w?.pendingFiles || []).filter(f => chatId === undefined || f.pendingCreate === chatId)];
 }
-let cached;
-export function workspaceRow() {
-  if (cached) return cached;
-  const row = db.prepare("SELECT revision,body FROM state WHERE id=1").get();
-  cached = { revision: row?.revision || 0, data: row ? JSON.parse(row.body) : null };
-  return cached;
-}
-export function replaceWorkspace(revision, data) {
-  db.prepare("INSERT OR REPLACE INTO state VALUES(1,?,?)").run(revision, JSON.stringify(data));
-}
-export function invalidateWorkspace() { cached = undefined; }
 
 export function migrateWorkspace() {
   const { revision, data } = workspaceRow();
@@ -51,8 +42,7 @@ export function migrateWorkspace() {
     delete file.selectedChat;
     delete file.messages;
   }
-  transaction(() => replaceWorkspace(revision + 1, data));
-  invalidateWorkspace();
+  replaceWorkspace(revision + 1, data);
 }
 
 // A directory deletion must also detect edits to a body the client never opened.
@@ -104,9 +94,13 @@ export function expandWorkspace(input, previous) {
     if (!file || typeof file.id !== "string" || !file.id || seen.has(file.id)) fault("文件编号无效或重复");
     seen.add(file.id);
     const prior = oldFiles.get(file.id);
-    if (file.deferred) {
+    const deferred = file.deferred;
+    if (deferred) {
       if (!prior) fault("文件已变更，请刷新", 409);
-      file = { ...prior, title: file.title, parent: file.parent, position: file.position };
+      if (prior.key && file.title === prior.title && file.parent === prior.parent &&
+          file.position === prior.position && (!prior.pendingDelete || chatIds.has(prior.pendingDelete)))
+        file = prior;
+      else file = { ...prior, title: file.title, parent: file.parent, position: file.position };
     } else if (file.type === "表格" && Object.hasOwn(file, "workbookSource")) {
       const { workbookSource: source, workbookReviewParts: parts, ...metadata } = file;
       if (file.workbook || ((source === "saved" || prior) && !prior?.workbook)) fault("找不到要保存的原工作簿", 409);
@@ -137,6 +131,7 @@ export function expandWorkspace(input, previous) {
     const key = prior?.key || (/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(file.id) ? file.id : randomUUID());
     if (keys.has(key)) fault("文件地址重复");
     keys.add(key);
+    if (deferred && file === prior) return prior;
     const { recordVersion, reviewChatIds: summary, ...body } = file;
     return { ...body, key };
   }
@@ -197,11 +192,8 @@ export async function branchWorkspace(input) {
   const branch = await forkSession(session, input.index, input.role, input.entry, input.doc);
   const revision = input.revision + 1;
   try {
-    transaction(() => {
-      const current = read();
-      replaceWorkspace(revision, { ...current, chats: [...current.chats, branch] });
-    });
-    invalidateWorkspace();
+    const current = read();
+    replaceWorkspace(revision, { ...current, chats: [...current.chats, branch] });
     return { revision, branch };
   } catch (error) {
     await removeTranscript(sessionStore(branch));

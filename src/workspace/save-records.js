@@ -85,7 +85,15 @@ export function packWorkspace(data) {
       return { id, title, parent, position, deferred: true };
     });
   }
-  return { packed, modified, snapshot: () => unpack(sent, enabled), saved(keys) {
+  return { packed, modified, snapshot: () => unpack(sent, enabled), saved(keys, linked = []) {
+    for (const {id, html} of linked) {
+      if (!sent.docs.has(id)) continue;
+      const saved = JSON.parse(sent.docs.get(id));
+      const current = data.docs.find(item => item.id === id);
+      // A newer keystroke belongs to the next save. Only advance its merge base.
+      if (current && current.html === saved.html) current.html = html;
+      sent.docs.set(id, serialize({...saved, html}));
+    }
     for (const group of ["docs", "folders"]) for (const [id, key] of Object.entries(keys || {})) {
       if (!sent[group].has(id)) continue;
       const item = JSON.parse(sent[group].get(id));

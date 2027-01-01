@@ -8,11 +8,11 @@ export function wrapScript(source) {
 
 // This runs before the captured page scripts in an opaque sandboxed srcdoc.
 // The document's CSP enforces the resource allowlist independently of JS.
-function replay(original, resources, baseURL) {
+function replay(original, resources, baseURL, mediaRoot) {
   const route = new URL(original);
   const noop = () => {};
   route.assign = route.replace = route.reload = noop;
-  const update = (state, title, path) => {
+  const update = (state, _title, path) => {
     if (path != null) route.href = new URL(path, route).href;
     history.state = state;
   };
@@ -102,7 +102,9 @@ function replay(original, resources, baseURL) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, attribute);
     const missing = new WeakSet();
     const assign = function (value) {
-      const direct = /^(data|blob):/i.test(value) || local.has(value);
+      const direct = /^(data|blob):/i.test(value) || local.has(value) ||
+        (type === "image" && typeof value === "string" && value.startsWith(mediaRoot) &&
+          /^[a-f0-9]{64}$/.test(value.slice(mediaRoot.length)));
       const entry = !direct && resources[resolve(value)];
       if (!direct && entry?.type !== type) {
         // A missing image may have another missing placeholder as its onerror fallback.
@@ -128,7 +130,7 @@ function replay(original, resources, baseURL) {
   remap(HTMLLinkElement.prototype, "href", "style");
 }
 
-export function replayScript(pageURL, resources, baseURL = null) {
+export function replayScript(pageURL, resources, baseURL, mediaRoot) {
   const encode = value => JSON.stringify(value).replaceAll("<", "\\u003c");
-  return "(" + replay.toString() + ")(" + encode(pageURL) + "," + encode(resources) + "," + encode(baseURL) + ");";
+  return "(" + replay.toString() + ")(" + [pageURL, resources, baseURL, mediaRoot].map(encode).join(",") + ");";
 }

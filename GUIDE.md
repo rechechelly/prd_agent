@@ -121,7 +121,7 @@ Agent 提交文档、表格、原型画布或 HTML 后，任务运行期间可�
 | 操作 | 工具 | 使用示例 |
 | --- | --- | --- |
 | 浏览目录 | `list_online_files` | `{"parent_id":null}` 从根目录开始，支持 `offset`、`limit` |
-| 获取文件 | `get_online_file` | `{"id":"B"}` 返回可编辑的 `path`。附带 `image_id` 可以查看嵌入图片 |
+| 获取文件 | `get_online_file` | `{"id":"B"}` 返回可编辑的 `path`。传入文件中的 `image_url` 可查看指定图片。将原网址直接用于文档或 HTML 的 `img src` |
 | 搜索和定位 | `find`、`grep`、`read` | 用 `{"pattern":"新增课程","literal":true,"path":"files/B.html"}` 搜索文本，在匹配行附近读取源码 |
 | 修改工作文件 | `edit`、`write`、`bash` | 文本局部替换用 `edits`，批量处理可以用 Python 或 Node |
 | 需求文档配图 | `embed_view_screenshots` | 传入 `document_path` 和 `html_path`，补好本地文档里的截图后再提交 |
@@ -241,10 +241,10 @@ Pi 把执行阶段和恢复数据保存在 `checkpoint`。等待子会话时，`
 | GET `api/agent/draft` | 以 `doc`、`chatId`、`requestId` 和草稿 `id` 读取最新成功写入的单份草稿。文件列表见进度事件或暂停记录的 `drafts` |
 | POST `api/agent` 处理暂停草稿 | 在聊天请求中将 `requestId` 和 `resumeFrom` 都设为暂停请求的 ID，带上最新暂停记录的 `draftAdmission`。用 `draftAction` 指定 `takeover` 或 `discard` |
 | GET `api/agent-catalog`、POST `api/skills/import`、POST `api/skills/delete`、GET `api/skills/export` | 工具与技能目录、技能包导入导出 |
-| POST `api/attachments?name=…&chatId=…` | 上传图片、PDF、Word、Excel、CSV、TSV、UTF-8 文本或源码。自动粘贴转换时附带 `pasted=1`。每个文件最多 50 MB，每次提问所附图片合计最多 50 MB |
+| POST `api/attachments?name=…&chatId=…` | 上传图片、PDF、Word、Excel、CSV、TSV、UTF-8 文本或源码。图片返回可公开访问的 `image_url`，其他附件仅供登录后使用。自动粘贴转换时附带 `pasted=1`。每个文件最多 50 MB，每次提问所附图片合计最多 50 MB |
 | GET `api/attachments/{id}/text` | 登录后以纯文本预览源码或分隔文本 |
 | POST `api/attachments/discard` | 提交 `{chatId,id}`，移除本会话尚未发送的文本附件 |
-| POST `api/videos`、POST `api/images` | 登录后分别上传原始视频字节或提交内嵌图片的 `{src}`，返回资源 ID |
+| POST `api/videos`、POST `api/images` | 登录后上传视频或图片原始字节，返回静态地址 `url`。图片也兼容旧客户端提交的 `{src}` |
 | GET 或 HEAD `api/resources/{id}` | 凭直链访问图片或视频，支持单段 Range 请求。加 `?download=1` 下载原文件 |
 | POST `api/share`、GET `s/{token}` | 发送 `{doc,lookup:true}` 查询状态，`{doc,enabled:true/false}` 开关链接。可指定 `file` 和 `version`。公开评审数据位于 `api/public/{token}` |
 

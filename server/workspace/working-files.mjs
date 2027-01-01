@@ -9,6 +9,7 @@ import { canvasSource, readWorkingCanvas } from "./working-canvas.mjs";
 import { workbookBytes, readWorkingWorkbook } from "./working-workbook.mjs";
 import { workingMarkup } from "./working-markup.mjs";
 import { renderDelivery } from "../render.mjs";
+import { linkDocumentImages } from "../attachments/document-images.mjs";
 
 const suffix = { document: ".doc.html", html: ".html", spreadsheet: ".xlsx", canvas: ".excalidraw" };
 const fileType = node => onlineFileTypeKey(node.type);
@@ -22,11 +23,6 @@ function revision(node) {
     type === "canvas" ? canvasSource(node) : node.html || "";
   return contentVersion(JSON.stringify([node.id, type, node.parent || "", node.title]) + "\n" + source +
     (node.pendingDelete || node.delete ? "\n[pending deletion]" : ""));
-}
-function material(node) {
-  const type = fileType(node);
-  if (type === "spreadsheet") return workbookBytes(node.workbook);
-  return Buffer.from(type === "canvas" ? canvasSource(node) : node.html ?? "");
 }
 function markup(bytes) {
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
@@ -43,10 +39,16 @@ function localPath(file) {
 
 // Only the host can change checkout identities and base revisions. Each worker
 // edits a private copy. The shared Pi workspace queue serializes check + stage.
-export function workingFiles(workspace, root, { opened = [], submitted = [], conflicts = [], liveFiles, restoreHtml = s => s } = {}) {
+export function workingFiles(workspace, root, { opened = [], submitted = [], conflicts = [], liveFiles } = {}) {
   const openedIds = new Set(opened), clients = new Map();
   const touched = new Set(), commits = new Set(submitted);
   const unresolved = new Map(conflicts);
+  const project = workspace.projectHtml ?? (html => html);
+  function material(node) {
+    const type = fileType(node);
+    if (type === "spreadsheet") return workbookBytes(node.workbook);
+    return Buffer.from(type === "canvas" ? canvasSource(node) : project(node.html ?? ""));
+  }
   async function client(work) {
     if (clients.has(work)) return clients.get(work);
     const index = path.join(path.dirname(work), ".checkout-" + path.basename(work));
@@ -87,7 +89,7 @@ export function workingFiles(workspace, root, { opened = [], submitted = [], con
     const { digest } = await workingFile(work, file, {digestOnly:true});
     const exists = digest !== "missing";
     const dirty = exists && digest !== entry?.digest;
-    const outdated = entry?.base !== base;
+    const outdated = entry?.base !== base || (["document","html"].includes(type) && !entry?.imageRefs);
     if (!exists || outdated) {
       const data = await material(node), latestDigest = contentVersion(data);
       // A simultaneous commit, a manual edit, or a later accepted review must
@@ -108,13 +110,14 @@ export function workingFiles(workspace, root, { opened = [], submitted = [], con
         }
       }
       if (digest !== latestDigest) await workingFile(work, file, {data, expected:digest});
-      await account.save(id, {file, base, digest:latestDigest});
+      await account.save(id, {file, base, digest:latestDigest, imageRefs:true});
     } else if (dirty) target.status = "local_changes";
     account.bases.set(id, node);
-    const {imageIds} = workspace.readTarget({id});
-    if (imageIds?.size) {
-      target.image_ids = [...imageIds].slice(0,8);
-      if (imageIds.size > 8) target.image_count = imageIds.size;
+    const {imageUrls} = workspace.readTarget({id});
+    await workspace.flushImages?.();
+    if (imageUrls?.size) {
+      target.image_urls = [...imageUrls].slice(0,8);
+      if (imageUrls.size > 8) target.image_count = imageUrls.size;
     }
     await workspace.snapshots?.expose({id});
     openedIds.add(id);
@@ -183,7 +186,10 @@ export function workingFiles(workspace, root, { opened = [], submitted = [], con
         const bytes = source.data;
         if (type === "spreadsheet") update = await readWorkingWorkbook(bytes, node?.workbook);
         else if (type === "canvas") update = readWorkingCanvas(markup(bytes), node);
-        else update = await workingMarkup(markup(bytes), type === "document", draft, node?.html);
+        else {
+          update = await workingMarkup(markup(bytes), type === "document", draft, node && project(node.html || ""));
+          update.html = await linkDocumentImages(update.html);
+        }
         report = update.report;
       }
       if (node) {
@@ -235,7 +241,7 @@ export function workingFiles(workspace, root, { opened = [], submitted = [], con
             result.normalized = true;
           }
         }
-        await account.save(id, {file,base:revision(current),digest});
+        await account.save(id, {file,base:revision(current),digest,imageRefs:true});
         account.bases.set(id, current);
         result.path = file;
         await workspace.snapshots?.expose({id});
@@ -254,10 +260,10 @@ export function workingFiles(workspace, root, { opened = [], submitted = [], con
     const doc = await workingFile(work, file, {signal});
     const html = await workingFile(work, localPath(html_path), {signal});
     if (!doc.data?.length || !html.data?.length) throw Error("Both local files must be populated.");
-    const result = await renderDelivery({prd:markup(doc.data), html:restoreHtml(markup(html.data))});
+    const result = await renderDelivery({prd:markup(doc.data), html:markup(html.data)});
     signal?.throwIfAborted();
     await workingFile(work, file, {data:Buffer.from(result.prd), expected:doc.digest, signal});
-    return { path:file, views:result.views, status:"local_changes" };
+    return { path:file, views:result.views, image_urls:result.image_urls, status:"local_changes" };
   }
 
   async function pending(except) {

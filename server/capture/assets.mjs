@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { imageMime } from "../attachments/resources.mjs";
+import { imageMime } from "../attachments/image-files.mjs";
 import { directory, fault } from "../storage.mjs";
 
 // A capture is a self-contained directory. Its URLs never resolve to uploads,

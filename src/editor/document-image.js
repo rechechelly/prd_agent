@@ -1,5 +1,7 @@
 import { ui } from "../i18n.js";
 import { toast } from "../shared";
+import { online } from "../service";
+import { imageAddress, resourceURL } from "../resource-link";
 import Image from "@tiptap/extension-image";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -120,12 +122,11 @@ export const DocumentImage = Image.extend({
   },
 });
 
-function readDocumentImage(file) {
+async function readDocumentImage(file) {
+  if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type))
+    throw new Error(ui("请选择 PNG、JPEG、WebP 或 GIF 图片"));
+  if (online) return imageAddress(file);
   return new Promise((resolve, reject) => {
-    if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
-      reject(new Error(ui("请选择 PNG、JPEG、WebP 或 GIF 图片")));
-      return;
-    }
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(new Error(ui("图片读取失败，请重新选择")));
@@ -209,7 +210,9 @@ export function pasteDocumentImages(editor, slice, files, isCurrent) {
     if (node.type.name !== "image") return;
     images++;
     const src = node.attrs.src;
-    if (/^(https?:|\/\/|blob:|file:|cid:)/i.test(src)) sources.add(src);
+    if (online && src?.startsWith(resourceURL(""))) return;
+    if (/^(https?:|\/\/|blob:|file:|cid:)/i.test(src) ||
+        (online && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(src))) sources.add(src);
   });
   if (!sources.size) return false;
   toast(ui("正在保存粘贴的图片…"));

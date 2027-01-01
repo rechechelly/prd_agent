@@ -59,7 +59,7 @@ export async function recordSnapshots(identity, entry, mounted, workspace, compl
   if (!Number.isSafeInteger(entry)) return;
   const root = history(identity), files = [];
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
-  for (const [name, {ref, digest, info, selection}] of mounted) {
+  for (const [name, {ref, digest, info, selection, projectedSource}] of mounted) {
     await pin(path.join(sessionCache(identity), name, digest), blob(root, digest));
     if (ref.version !== undefined) {
       files.push({ ...ref, digest });
@@ -72,6 +72,8 @@ export async function recordSnapshots(identity, entry, mounted, workspace, compl
       type:node.type, html:node.type === "文档" ? "<p></p>" : "",
     });
     const item = { id: ref.id, type: node.type, digest };
+    // Keep the original revision for branches of older inline-image documents.
+    if (projectedSource !== undefined) item.digest = await store(root, projectedSource);
     if (info.path_scope) {
       // Only the fragment is exposed during a scoped task. Keep its full
       // parent revision host-side for subsequent unrestricted forks.

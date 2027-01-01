@@ -1,4 +1,5 @@
-import { initLanguage, locale, ui, progressLabel } from "./i18n.js";
+import { resourceURL } from "./resource-link";
+import { initLanguage, locale, ui, progressLabel, taskDuration } from "./i18n.js";
 import { migrateDirectory } from "../shared/migrate-directory.mjs";
 import { applyDelivery } from "./workspace/deliveries";
 import { shareFile, publicBoard } from "./review/file-sharing";
@@ -43,12 +44,6 @@ import {
 import { DOMSerializer, DOMParser as SchemaParser } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { StepMap } from "@tiptap/pm/transform";
-import {
-  boardSearch, boardReviewScene,
-  mountBoard,
-  unmountBoard,
-  proposedScene,
-} from "./workspace/board";
 import { renderFileToolbar, showCompletionControls } from "./workspace/file-toolbar";
 import { openGenerationLog } from "./workspace/generation-log";
 import { $, esc, icon, decorate, dialog, toast } from "./shared";
@@ -224,7 +219,8 @@ async function uploadFiles(files, paste) {
 function imageThumbnail(ref) {
   const image = document.createElement("img");
   image.className = "chatImageThumb";
-  image.src = "./api/attachments/" + encodeURIComponent(ref.id);
+  image.src = typeof ref.image_url === "string" && ref.image_url.startsWith(resourceURL("")) ?
+    ref.image_url : "./api/attachments/" + encodeURIComponent(ref.id);
   image.alt = ref.title || ui("粘贴的图片");
   image.loading = "lazy";
   const button = document.createElement("button");
@@ -287,7 +283,7 @@ function renderQuotes() {
 }
 const editPlans = new WeakMap();
 let visibleProposal, sourceEditor;
-let docSearch, htmlSearch, canvasSearch;
+let docSearch, htmlSearch, canvasSearch, board;
 let rawMode = false;
 function canCapture(file) {
   return online && page === "result" && !rawMode && file === doc && file?.type === "交互 HTML" &&
@@ -726,7 +722,7 @@ function show(p) {
   canvasSearch?.close();
   hideSuggestion();
   if (page === "boardPage" && p !== page) {
-    unmountBoard();
+    board.unmountBoard();
     mountedBoard = mountedPatch = null;
   }
   if (page === "sheetPage" && p !== page) workbookPage.close();
@@ -745,6 +741,7 @@ function show(p) {
 }
 let mountedBoard, mountedPatch, mountedOriginal;
 function updateBoard() {
+  const { mountBoard, boardReviewScene, proposedScene } = board;
   const msg = currentReview(doc);
   const file = doc;
   const stale = msg && sceneVersion(file.scene) !== msg.canvasBase;
@@ -802,10 +799,23 @@ async function openDoc(d, replace = false, fromSession) {
     for (const video of $("editor").querySelectorAll("video")) video.pause();
   }
   const loading = $("fileLoading");
-  loading.hidden = !d?.deferred;
-  if (d?.deferred) {
+  const needsBoard = boardType(d?.type) && !board;
+  loading.hidden = !d?.deferred && !needsBoard;
+  if (d?.deferred || needsBoard) {
+    // Loading the destination first saves any deletion. A reload during that
+    // request must already point at the surviving file, not the removed draft.
+    if (doc && !docs.includes(doc) && !folders.includes(doc)) visitFile(d, true);
     loading.textContent = ui("正在打开「") + d.title + "」…";
-    try { await loadFile(d); }
+    try {
+      const [, module] = await Promise.all([
+        d.deferred && loadFile(d),
+        needsBoard && import("./workspace/board"),
+      ]);
+      if (module && !board) {
+        canvasSearch = module.boardSearch($("boardRail"));
+        board = module;
+      }
+    }
     catch (e) {
       if (attempt === navigation) {
         if (doc?.type === "交互 HTML") reviewDraft();
@@ -1434,6 +1444,13 @@ function chat(focusIndex) {
         time.title = new Date(m.createdAt).toLocaleString(locale);
         actions.append(time);
       }
+      if (Number.isFinite(m.elapsedMs) && m.elapsedMs >= 0) {
+        const elapsed = document.createElement("time");
+        elapsed.className = "taskDuration";
+        elapsed.dateTime = "PT" + m.elapsedMs / 1000 + "S";
+        elapsed.textContent = taskDuration(m.elapsedMs);
+        actions.append(elapsed);
+      }
       block.append(actions);
     }
     area.append(block);
@@ -1537,7 +1554,10 @@ function prepareWorkspaceSync() {
       if ($("title").value !== file.title) $("title").value = file.title;
     }
     if (page === "boardPage" && scene !== file.scene) mountedBoard = null;
-    if (page === "result") $("resultName").textContent = file.title;
+    if (page === "result") {
+      $("resultName").textContent = file.title;
+      if (html !== file.html && file.type === "交互 HTML") reviewDraft();
+    }
     switchComposer(selectedSession(file));
     tree();
     header();
@@ -2014,7 +2034,6 @@ async function setup() {
   });
   docSearch = editorSearch($("workRail"), editor.view);
   htmlSearch = editorSearch($("resultRail"), sourceEditor.view);
-  canvasSearch = boardSearch($("boardRail"));
   function openSearch(mode) {
     if (webCapture.active) return false;
     if (page === "boardPage") canvasSearch.open(mode);

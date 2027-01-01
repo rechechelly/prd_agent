@@ -4,15 +4,17 @@ import { icon } from "./icons";
 const resources = new URL("./api/resources/", document.baseURI);
 export const resourceURL = id => new URL(id, resources).href;
 
-async function address(src) {
-  if (src.startsWith(resources.href)) return src;
+export async function imageAddress(src) {
+  if (typeof src === "string" && src.startsWith(resources.href)) return src;
+  const upload = src instanceof Blob;
   const res = await fetch("./api/images", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ src }),
+    headers: { "Content-Type": upload ? src.type : "application/json" },
+    body: upload ? src : JSON.stringify({ src }),
   });
-  if (!res.ok) throw Error();
-  return resourceURL((await res.json()).id);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.url) throw Error(ui(data.error || "图片读取失败"));
+  return data.url;
 }
 
 export function copyResourceButton(label, source) {
@@ -24,7 +26,7 @@ export function copyResourceButton(label, source) {
   button.onclick = async () => {
     button.disabled = true;
     try {
-      const url = await address(source());
+      const url = await imageAddress(source());
       try {
         await navigator.clipboard.writeText(url);
         button.innerHTML = icon("check");

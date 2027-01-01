@@ -19,7 +19,7 @@ export const DocumentVideo = Node.create({
     getAttrs: element => VIDEO_ID_PATTERN.test(element.dataset.videoId) ? {} : false,
   }],
   renderHTML: ({ node }) => ["video", {
-    "data-video-id": node.attrs.videoId, controls: "", playsinline: "", preload: "metadata",
+    "data-video-id": node.attrs.videoId, src:resourceURL(node.attrs.videoId), controls: "", playsinline: "", preload: "metadata",
   }],
   addNodeView() {
     return ({ node, getPos, editor }) => {

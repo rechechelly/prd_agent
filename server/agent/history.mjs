@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { directory, fault } from "../storage.mjs";
+import { imageUrlPattern } from "../attachments/image-store.mjs";
 import { generatedId } from "../../shared/workspace-files.mjs";
 import { addTokenUsage, reportedTokenUsage } from "./token-usage.mjs";
 
@@ -59,14 +60,16 @@ export function userInput(text) {
   if (match[1]) {
     try {
       const list = JSON.parse(match[1]);
-      refsUsed = list.flatMap(({ kind, id, title, sheet, sheet_name, ranges, content_version, file, historyOnly, characters }) => {
+      refsUsed = list.flatMap(({ kind, id, title, sheet, sheet_name, ranges, content_version, file, historyOnly, characters, image_url }) => {
         if (historyOnly) return [];
         if (kind === "sheet_range")
           return [{ kind, id, title, sheet, sheetName: sheet_name, ranges, version: content_version }];
         const match = /^upload-([a-f0-9]{64})\.([a-z0-9]+)$/i.exec(file);
         if (!match) return [];
         const image = /^(png|jpeg|webp|gif)$/i.test(match[2]);
-        return [{ kind: image ? "image" : "upload", id: match[1], title, ...(characters != null && { characters }) }];
+        return [{ kind: image ? "image" : "upload", id: match[1], title,
+          ...(image && typeof image_url === "string" && imageUrlPattern.test(image_url) && {image_url}),
+          ...(characters != null && { characters }) }];
       });
     } catch {}
   }

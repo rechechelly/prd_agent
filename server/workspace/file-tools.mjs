@@ -18,14 +18,15 @@ export function onlineFileTools(workspace, {scope, finish, image}) {
   });
   const get = defineOnlineTool({
     ...description("get_online_file"),
-    parameters:obj({id, image_id:opt(id)}),
-    resultOutput:value => value.type === "image" ? [value] : [{type:"text",text:JSON.stringify(value)}],
-    async execute({id, image_id}, api) {
-      if (image_id) {
-        if (scope?.fileId === id && !scope.imageIds?.includes(image_id))
+    parameters:obj({id, image_url:opt(id)}),
+    resultOutput:value => value.type === "text" ? [value] : [{type:"text",text:JSON.stringify(value)}],
+    async execute({id, image_url}, api) {
+      if (image_url) {
+        if (scope?.fileId === id && !scope.imageUrls?.includes(image_url))
           throw Error("This image is outside the selection.");
-        if (!workspace.readTarget({id}).imageIds?.has(image_id)) throw Error("Unknown image in this file.");
-        return image(image_id, workspace.target(id).title);
+        if (!workspace.readTarget({id}).imageUrls?.has(image_url)) throw Error("Unknown image in this file.");
+        await workspace.flushImages?.();
+        return image(image_url);
       }
       if (scope) return {id, ...await workspace.snapshots.expose({id}), read_only:true};
       return workspace.files.get(id, api.env.cwd);

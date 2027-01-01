@@ -33,20 +33,6 @@ export function referencedSheets(formula) {
   return new Set(tokens.map(token => token.sheet).filter(Boolean));
 }
 
-// Sorting moves whole records. Only references into the moving record
-// follow it. References to a separate source sheet or lookup block stay put.
-export function sortedRowFormula(formula, owner, row, destination, left, right) {
-  const shift = copyTransform(destination - row, 0);
-  return rewriteReferences(formula, owner, owner, {
-    copy: true,
-    ref(site) {
-      const { r, c } = site.area;
-      if (sheetKey(site.sheet) === sheetKey(owner) && r.lo.i === row - 1 && r.hi.i === row - 1 &&
-          c.lo.i >= left - 1 && c.hi.i <= right - 1) return shift.ref(site);
-    },
-  });
-}
-
 export function translateFormula(formula, rows, columns) {
   if (!rows && !columns) return formula;
   return rewriteReferences(formula, "", "", copyTransform(rows, columns));

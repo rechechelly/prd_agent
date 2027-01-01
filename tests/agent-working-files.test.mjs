@@ -8,6 +8,7 @@ import { supersedeReviews, relatedFiles } from "../shared/chat-sessions.mjs";
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "papersail-files-"));
 process.env.XUYE_DATA = path.join(tmp, "test-data");
+delete process.env.XUYE_REQUIRE_EXISTING_DATA;
 after(async () => fs.rm(tmp, {recursive:true, force:true}));
 const { onlineWorkspace } = await import("../server/workspace/online-files.mjs");
 const { onlineImages } = await import("../server/workspace/online-images.mjs");
@@ -36,7 +37,7 @@ async function fixture({docs = [page,doc,sheet,board], session = {id:"chat",mess
   const ws = onlineWorkspace(docs,"a",{
     baseHtml:initial,read:()=>({html:current}), write:v=>{ current=v; },
   },{images, drafts, readImportFile});
-  const api = ws.files = workingFiles(ws,work,{liveFiles,restoreHtml:images.restoreHtml});
+  const api = ws.files = workingFiles(ws,work,{liveFiles});
   const a = await api.get("a");
   const read = (name, dir = work) => fs.readFile(path.join(dir,name),"utf8");
   const write = (name,data, dir = work) => fs.writeFile(path.join(dir,name),data);
@@ -306,9 +307,9 @@ test("unsafe paths, hard links and changed online versions cannot be submitted",
 });
 
 test("media imports survive a repeat edit without re-uploading resources", async ()=>{
-  const {api,ws,write,read} = await fixture();
+  const {api,ws,write,read,a} = await fixture();
   const b = await api.get("b");
-  const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
   await write("sample.png",Buffer.from(image,"base64"));
   // The resource store classifies MP4 by its ftyp box. No player is needed.
   await write("sample.mp4",Buffer.from("000000106674797069736f6d00000001","hex"));
@@ -317,12 +318,24 @@ test("media imports survive a repeat edit without re-uploading resources", async
   assert.equal(receipt.normalized,true);
   const body = await read(b.path);
   assert.equal(body,ws.source({id:b.id}).html);
-  assert.match(body,/data:image\/png;base64,/);
+  assert.match(body,/<img src="https?:\/\/[^"]+\/api\/resources\/[a-f0-9]{64}"/);
+  assert.doesNotMatch(body,/base64/);
   assert.match(body,/data-video-id="[a-f0-9]{64}"/);
   await write(b.path,body.replace("Caption","Revised caption"));
   await api.commit({id:b.id});
   assert.equal(ws.source({id:b.id}).html,body.replace("Caption","Revised caption"));
-  assert.equal((await fs.readdir(path.join(process.env.XUYE_DATA,"resources"))).length,1);
+  const url = /<img src="([^"]+)"/.exec(body)[1];
+  const source = '<main><img src="sample.png"><img src="data:image/png;base64,' + image +
+    '"><style>.cover{background:url(data:image/png;base64,' + image + ')}</style></main>';
+  await write(a.path,source);
+  const result = await api.commit({id:a.id});
+  assert.equal(result.normalized,true);
+  const markup = source.replace("sample.png",url).replaceAll("data:image/png;base64,"+image,url);
+  assert.equal(await read(a.path),markup);
+  assert.equal(ws.source({id:a.id}).html,markup);
+  assert.deepEqual((await api.get(a.id)).image_urls,[url]);
+  for (const group of ["images","videos"])
+    assert.equal((await fs.readdir(path.join(process.env.XUYE_DATA,"resources",group))).length,1);
 });
 
 test("XLSX roundtrips preserve default styles, dates, filters, merges and stable sheet IDs", async ()=>{

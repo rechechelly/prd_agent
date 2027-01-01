@@ -1,5 +1,5 @@
 import { hash, randomBytes } from "node:crypto";
-import { fault } from "../storage.mjs";
+import { fault, storageFault } from "../storage.mjs";
 import { openCaptureBrowser, isCaptureURL } from "./browser.mjs";
 import { trackCapture } from "./snapshot.mjs";
 import { pageDocument, recordPage } from "./recording.mjs";
@@ -121,9 +121,11 @@ export function createCaptureService(origin, openBrowser = openCaptureBrowser) {
     if (!page) loading();
     return page;
   }
-  async function frame(state) {
+  async function frame(state, moving) {
     const page = current(state);
-    const jpeg = await page.screenshot({ type: "jpeg", quality: 80, timeout: 6000 }).catch(loading);
+    // Reduce transfer size in motion. The next still frame restores full preview
+    // quality. Neither preview is used when saving the actual HTML and assets.
+    const jpeg = await page.screenshot({ type: "jpeg", quality: moving ? 65 : 80, timeout: 6000 }).catch(loading);
     if (current(state) !== page) loading();
     return { jpeg, url: page.url(), fingerprint: hash("sha256", jpeg) };
   }
@@ -136,7 +138,7 @@ export function createCaptureService(origin, openBrowser = openCaptureBrowser) {
     if (!state || state.owner !== owner) ended();
     if (name === "frame") {
       // Polling a forgotten tab must not keep a logged-in browser alive.
-      state.frame ??= frame(state).finally(() => { state.frame = null; });
+      state.frame ??= frame(state, input.moving === true).finally(() => { state.frame = null; });
       const { jpeg, url, fingerprint } = await state.frame;
       const image = input.previous === fingerprint ? null : "data:image/jpeg;base64," + jpeg.toString("base64");
       return { image, url, fingerprint };
@@ -185,7 +187,7 @@ export function createCaptureService(origin, openBrowser = openCaptureBrowser) {
         await dispose(state);
         return result;
       } catch (error) {
-        if (error.status) throw error;
+        if (error.status || storageFault(error)) throw error;
         fault("网页捕获失败，请重试", 422);
       }
     }).finally(() => { state.pending--; });

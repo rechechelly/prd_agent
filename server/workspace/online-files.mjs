@@ -55,9 +55,9 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
   changes = changes.filter(keepNetChange);
   function projectNode(node) {
     if (!images || !node.html) return node;
-    const imageIds = new Set();
-    const html = images.projectHtml(node.html, id => imageIds.add(id));
-    return imageIds.size ? { ...node, html, imageIds } : node;
+    const imageUrls = new Set();
+    const html = images.projectHtml(node.html, id => imageUrls.add(id));
+    return imageUrls.size || html !== node.html ? { ...node, html, imageUrls } : node;
   }
   // A single submission publishes its content and metadata together after validation.
   async function transaction(apply) {
@@ -199,8 +199,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     };
   }
 
-  function restore(body) {
-    const html = images ? images.restoreHtml(body) : body;
+  function checkedMarkup(html) {
     checkOnlineFileSize(html);
     return html;
   }
@@ -212,7 +211,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     const duplicate = all.find(n => sameFileSlot(n, item));
     if (duplicate)
       throw Error("同名文件已存在（ID " + duplicate.id + "）。请使用这个 ID 获取并编辑已有文件，或更换名称。");
-    if (type === "html" || type === "document") item.html = restore(content);
+    if (type === "html" || type === "document") item.html = checkedMarkup(content);
     if (type === "spreadsheet") item.workbook = createWorkbook();
     entries.push(item);
     return item;
@@ -267,7 +266,7 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
       throw Error("Expected a document or HTML prototype");
     if (baseVersion !== contentVersion(node.html || ""))
       throw Error("File changed while editing. Refresh the working file.");
-    const html = restore(content);
+    const html = checkedMarkup(content);
     if (id === currentId && current) await current.write(html);
     else recordUpdate(node, {html});
     return "已登记修改 " + id;
@@ -281,6 +280,6 @@ export function onlineWorkspace(nodes, currentId, current, { entries = [], chang
     get inheritedIds() { return [...(drafts?.keys() ?? [])]; },
     original: id => nodes.find(node => node.id === id),
     effective, target, source, readTarget, readImportFile, list, create, move, proposeDeletion, saveDrawing, saveWorkbook, saveDocumentHtml, transaction,
-    registerImage: images?.registerAttachment,
+    flushImages: images?.flush, projectHtml: images?.projectHtml,
   };
 }

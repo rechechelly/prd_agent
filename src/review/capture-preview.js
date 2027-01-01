@@ -1,4 +1,5 @@
-import { buildsPageAtRuntime, describeView } from "../../shared/html-preview.mjs";
+import { buildsPageAtRuntime, describeView, withCaptureMedia } from "../../shared/html-preview.mjs";
+import { resourceURL } from "../resource-link";
 import { contentDigest } from "../content-digest";
 
 const capturedPage = /<html\b[^>]*\bdata-papersail-capture\b/i;
@@ -15,6 +16,7 @@ export function capturePreview(content, editor = false) {
     'try{e.ports[0].postMessage(await (' + describeView + ')())}catch{}' +
     '})</script>';
   if (!captured) return content;
+  content = withCaptureMedia(content, resourceURL(""));
   const source = content.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
   return '<!doctype html><meta http-equiv="Content-Security-Policy" content="frame-src \'none\'">' +
     '<style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style>' +

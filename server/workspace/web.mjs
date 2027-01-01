@@ -12,7 +12,7 @@ export function filePage(base, kind, shareToken) {
   return page.replace(/<meta charset=/i, () => context + "<meta charset=");
 }
 export function serveAsset(name, req, res) {
-  if (!/^\/assets\/[a-f0-9]{16}\.(js|css)$/.test(name)) return false;
+  if (!/^\/assets\/(?:[a-f0-9]{16}\.(?:js|css)|chunk-[A-Z0-9]{8}\.js)$/.test(name)) return false;
   const compressed = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
   const file = new URL(name.slice(8) + (compressed ? ".gz" : ""), root);
   if (!existsSync(file)) return false;

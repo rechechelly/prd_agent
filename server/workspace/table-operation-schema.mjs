@@ -1,4 +1,4 @@
-import { arr, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 
 export const table = str({pattern:"^T[1-9]\\d*$", description:"Table ID in this document version, e.g. T1."});
 export const cell = str({pattern:"^[A-Z]{1,4}[1-9]\\d*$"});
@@ -21,7 +21,7 @@ export const formatDatesOperation = obj({
   example_year: opt(int({ minimum: 1000, maximum: 9999, description: "Four-digit year explicitly shown in a user example to resolve a two-digit year." })),
 });
 
-export function axisOperations(axes, insertFields = {}) {
+function axisOperations(axes, insertFields = {}) {
   return [
     obj({op:oneOf(axes.map(axis => "insert_" + axis)), table, cell, side, count, ...insertFields}),
     obj({op:oneOf(axes.map(axis => "delete_" + axis)), table, cell, count}),

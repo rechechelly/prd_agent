@@ -28,11 +28,10 @@ export function documentRange(editor, source, selection) {
       from: Math.max(selection.from, pos), to: Math.min(selection.to, pos + node.nodeSize), marks: node.marks,
     });
   });
-  const imageSources = new Set(images.map(image => image.src).filter(src => /^data:image\//i.test(src)));
   const first = pieces[0], last = pieces.at(-1);
   if (!first) {
     if (!images.length) throw Error(ui("请选择文字或图片"));
-    return imageRange(editor, source, selection, images, imageSources);
+    return imageRange(editor, source, selection, images);
   }
   const startMark = crypto.randomUUID(), endMark = crypto.randomUUID();
   const tx = editor.state.tr;
@@ -51,7 +50,7 @@ export function documentRange(editor, source, selection) {
         !parsed.slice(first.from, markedTo).eq(tx.doc.slice(first.from, markedTo)))
       throw Error(ui("暂时无法定位这段原文，请在编辑器中重新选择。"));
   }
-  return { start, end, text: doc.textBetween(first.from, last.to, "\n"), imageSources };
+  return { start, end, text: doc.textBetween(first.from, last.to, "\n") };
 }
 
 function sourceRange(source, marked, startMark, endMark) {
@@ -71,7 +70,7 @@ function sourceRange(source, marked, startMark, endMark) {
   return { start, end, remapped: true };
 }
 
-function imageRange(editor, source, selection, images, imageSources) {
+function imageRange(editor, source, selection, images) {
   const { doc, schema } = editor.state;
   let index = 0;
   doc.nodesBetween(0, selection.from, node => { if (node.type.name === "image") index++; });
@@ -85,12 +84,9 @@ function imageRange(editor, source, selection, images, imageSources) {
   const original = elementFromString(source.slice(start, end)).querySelectorAll("img");
   if (original.length !== images.length || images.some((image, i) => image.src !== original[i].getAttribute("src")))
     throw Error(ui("暂时无法定位这些图片，请在编辑器中重新选择。"));
-  return { start, end, text: images.map(image => image.alt || ui("图片")).join("、"), imageSources };
+  return { start, end, text: images.map(image => image.alt || ui("图片")).join("、") };
 }
 
 export async function rangeReference(file, range, source) {
-  const { imageSources, ...location } = range;
-  const imageIds = imageSources?.size ? await Promise.all([...imageSources].map(async src => "xuye-image:" + await contentDigest(src))) : [];
-  return { kind: "range", id: file.id, title: file.title, ...location,
-    ...(imageIds.length && { imageIds }), digest: await contentDigest(source) };
+  return { kind: "range", id: file.id, title: file.title, ...range, digest: await contentDigest(source) };
 }

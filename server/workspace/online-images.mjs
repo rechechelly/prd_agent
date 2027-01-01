@@ -1,62 +1,30 @@
-import { embeddedImageId } from "../attachments/image-source.mjs";
-import { attachmentForModel } from "../attachments/model-images.mjs";
+import { imageLinks } from "../attachments/document-images.mjs";
+import { imagePrefix, storeImage } from "../attachments/image-store.mjs";
+import { visionUrlPattern } from "../attachments/model-images.mjs";
 
-const embeddedImage = /data:image\/[\w.+-]+;base64,[a-z\d+/=]+/gi;
-const imageId = /xuye-image:[\w.-]+/g;
-
-// HTML attributes, CSS url(), Markdown image links and quoted values in embedded code.
-// A mention of an image ID in ordinary prose is just text.
-function imageValue(body, at) {
-  const before = body.slice(Math.max(0, at - 120), at);
-  if (/(?:\b(?:src|href|poster|srcset)\s*=|\burl\(|\]\()\s*["'`]?\s*$/i.test(before)) return true;
-  if (!/[=(,:\[]\s*["'`]\s*$/.test(before)) return false;
-  return body.lastIndexOf("<", at) > body.lastIndexOf(">", at) ||
-    body.lastIndexOf("<script", at) > body.lastIndexOf("</script", at);
+// Only actual image references become visual inputs. A URL in user prose,
+// a video src, a relative task path and an external tracking URL do not.
+const media = new RegExp(visionUrlPattern.source.slice(1,-1) + "(?=$|[\\s'\")>,])", "g");
+export function projectImages(html, visit, pending) {
+  const linked = imageLinks(html, pending);
+  if (visit) for (const {index, 0:url} of linked.matchAll(media)) {
+    const before = linked.slice(Math.max(index - 1024, 0), index);
+    if (/(?:<(?:img|image)\b[^<>]*?\b(?:src|href|srcset)\s*=|<source\b[^<>]*?\bsrcset\s*=|\bposter\s*=|\burl\(|!\[[^\]]*\]\()\s*["'`]?\s*$/i.test(before) ||
+        (url.startsWith(imagePrefix) && /[=(:,[]\s*["'`]$/.test(before) && before.lastIndexOf("<") <= before.lastIndexOf(">")))
+      visit(url);
+  }
+  return linked;
 }
 
-export function maskImages(html, record) {
-  return html.replace(embeddedImage, (url, at) => {
-    if (!imageValue(html, at)) return url;
-    const id = embeddedImageId(url);
-    record?.(id, url);
-    return id;
-  });
-}
-
-// Project only at the model boundary. Drafts and persisted HTML retain their original image data.
 export function onlineImages() {
-  const originals = new Map();
-  function original(id) {
-    const value = originals.get(id);
-    if (typeof value !== "function") return value;
-    const url = value();
-    originals.set(id, url);
-    return url;
-  }
-  function projectHtml(html, visit) {
-    return maskImages(html, (id, url) => {
-      originals.set(id, url);
-      visit?.(id, url);
-    });
-  }
-  const restoreHtml = html => html.replace(imageId, (id, at) => {
-    if (!imageValue(html, at)) return id;
-    const url = original(id);
-    if (!url) throw Error("图片 ID 尚未载入。请使用会话附件的 image_id，或用 get_online_file 读取来源文件后重试。");
-    return url;
-  });
-  function forModel(id, title, model) {
-    const url = original(id);
-    if (!url) throw Error("此文件或版本中没有指定图片，请按文件 ID 核对正文中的图片 ID。");
-    const comma = url.indexOf(",");
-    return attachmentForModel({ title, bytes: Buffer.from(url.slice(comma + 1), "base64"),
-      mime: url.slice(5, url.indexOf(";")) }, model);
-  }
-  return { projectHtml, restoreHtml, forModel,
-    registerAttachment(id, load) {
-      if (originals.has(id)) return;
-      originals.set(id, load);
-      return () => originals.delete(id);
+  const pending = new Map();
+  return {
+    projectHtml:(html, visit) => projectImages(html, visit, pending),
+    async flush() {
+      for (const [url, bytes] of pending) {
+        await storeImage(bytes, {allowIcon:true});
+        pending.delete(url);
+      }
     },
   };
 }

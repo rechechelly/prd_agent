@@ -1,7 +1,9 @@
+import { imageAddress } from "../resource-link";
+import { online } from "../service";
 import { english, ui } from "../i18n.js";
-import { demoScene, sceneImage } from "./board";
 
 export async function exampleWorkspace() {
+  const { demoScene, sceneImage } = await import("./board");
   const folders = [
     { id: "product", type: "文件夹", title: ui("产品设计"), parent: "" },
     { id: "research", type: "文件夹", title: ui("用户研究"), parent: "product" },
@@ -38,7 +40,8 @@ export async function exampleWorkspace() {
     },
   ];
   const scene = demoScene();
-  const img = await sceneImage(scene, {}, "#f0eef8");
+  const preview = await sceneImage(scene, {}, "#f0eef8");
+  const img = online ? await imageAddress(preview) : preview;
   docs[0].html = english ? `<h2>Problem</h2><p>Feedback is scattered across interview notes and reviews. Product managers need one place to search requests, filter by status and find the original conversation.</p>
     <h2>Page sketch</h2><img src="${img}" alt="Feedback list with interaction notes">
     <h2>Fields and interactions</h2><p>Search by title. Filter by one status or show all. Open a row for details. Each request retains the original source.</p>

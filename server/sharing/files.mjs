@@ -132,7 +132,13 @@ export function legacyShareToken(docs, doc, version, lookup) {
   return key;
 }
 export function updateFileShares(before, after, changed) {
+  const unchanged = new Set(before);
   for (const ref of db.prepare("SELECT * FROM file_shares").all()) {
+    // A shared folder's listing also depends on its children.
+    if (ref.version === 0 && ref.file === "document") {
+      const owner = after.find(f => f.id === ref.doc);
+      if (owner?.type !== "文件夹" && unchanged.has(owner)) continue;
+    }
     const next = content(after, ref);
     if (!next)
       db.prepare("DELETE FROM file_shares WHERE token=?").run(ref.token);

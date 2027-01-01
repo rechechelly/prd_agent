@@ -438,7 +438,7 @@ button.primary:hover,
   overflow-y: auto;
   padding-left: 1.4em;
 }
-#resolveSaveConflict {
+#resolveSaveConflict, #retryWorkspaceSave {
   position: fixed;
   right: 16px;
   bottom: 34px;
@@ -622,11 +622,17 @@ button.primary:hover,
 }
 .replyActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   color: #84828b;
   font-size: 11px;
 }
+.replyActions .taskDuration {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.replyActions time + .taskDuration::before { content: "·"; margin-right: 7px; }
 .composerDock {
   flex: none;
   padding: 0 11px 12px;

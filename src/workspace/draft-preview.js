@@ -3,7 +3,6 @@ import { storedDocumentType } from "../../shared/workspace-files.mjs";
 import { english, ui } from "../i18n.js";
 import { fileGlyph, icon } from "../icons";
 import { configurePreviewFrame, documentPage } from "../review/document-page";
-import { proposedScene, sceneImage } from "./board";
 import { mountSpreadsheet } from "./spreadsheet/index";
 import "./draft-preview.css";
 
@@ -44,12 +43,13 @@ function createPreview(file) {
 
 // The editor may already own an Excalidraw instance with unsaved pan, zoom and edits.
 async function previewCanvas(body, file) {
+  body.textContent = ui("加载中…");
+  const { proposedScene, sceneImage } = await import("./board");
   const scene = file.drawing ? proposedScene([], file.drawing) : file.scene;
   if (!scene?.length) {
     body.textContent = ui("空白画布");
     return;
   }
-  body.textContent = ui("加载中…");
   const image = new Image();
   image.alt = file.title;
   image.src = await sceneImage(scene, file.files, "#fbfafc", 4096);

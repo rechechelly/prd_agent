@@ -1,7 +1,7 @@
 import { cellAddress } from "../../shared/table-cells.mjs";
 import { coordinate } from "../../shared/workbook-formulas.mjs";
-import { intersectingMerges, workbookRange } from "../../shared/workbook-ranges.mjs";
-import { WORKBOOK_LIMITS, workbookSheet } from "../../shared/workbook.mjs";
+import { workbookRange } from "../../shared/workbook-ranges.mjs";
+import { WORKBOOK_LIMITS } from "../../shared/workbook.mjs";
 import { extract } from "../attachments/attachments.mjs";
 
 // Snapshot each input before changing the draft. Only ordinary cell edits, never
@@ -42,12 +42,4 @@ export function importedCells({ rows, box }, key) {
   return rows.flatMap((row, r) => row.map((value, c) => ({
     [key]: cellAddress(box.top + r, box.left + c), value,
   })));
-}
-
-export function importWorkbookCells(book, op, data, reports) {
-  const sheet = workbookSheet(book, op.sheet);
-  if (!data) throw Error("未找到本次导入数据，请检查文件。");
-  if (intersectingMerges(sheet, data.box).length) throw Error("导入区域包含合并格，请先 unmerge_cells。");
-  reports.push({ op: op.op, sheet: sheet.name, ...data.report });
-  return importedCells(data, "address");
 }

@@ -2,8 +2,8 @@ import { rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { VIDEO_TYPES } from "../../shared/document-video.mjs";
-import { embeddedImageId, imageDataUrl } from "../attachments/image-source.mjs";
-import { imageMime, isStoredVideo, resourceDirectory, storeVideo } from "../attachments/resources.mjs";
+import { storeImage } from "../attachments/image-store.mjs";
+import { isStoredVideo, videoDirectory, storeVideo } from "../attachments/resources.mjs";
 import { checkOnlineFileSize } from "./online-files.mjs";
 import { importedCells, loadImports } from "./table-import.mjs";
 
@@ -18,15 +18,11 @@ async function importMedia(workspace, path, video) {
   const bytes = await workspace.readImportFile(path, {video});
   if (video) {
     const {id} = await storeVideo(Readable.from([bytes]), type, bytes.length);
-    return {source:{video_id:id}, discard:() => rm(join(resourceDirectory, id), {force:true})};
+    return {source:{video_id:id}, discard:() => rm(join(videoDirectory, id), {force:true})};
   }
-  const mime = imageMime(bytes);
-  if (!mime || !workspace.registerImage) throw Error("请使用 PNG、JPEG、WebP 或 GIF 图片");
-  checkOnlineFileSize(4 * Math.ceil(bytes.length / 3));
-  const url = imageDataUrl({mime, bytes});
-  const image_id = embeddedImageId(url);
-  const discard = workspace.registerImage(image_id, () => url);
-  return {source:{image_id}, size:url.length, discard};
+  checkOnlineFileSize(bytes.length);
+  const image = await storeImage(bytes);
+  return {source:{image_url:image.url}, size:bytes.length};
 }
 
 export async function withDocumentOperations(workspace, operations, apply) {

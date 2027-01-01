@@ -75,7 +75,7 @@ export async function taskEnvironment(stage, files, skills, identity) {
   await fs.rm(inputs, { recursive: true, force: true });
   await fs.mkdir(path.join(inputs, "skills"), { recursive: true });
   for (const [name, data] of Object.entries(files)) {
-    await fs.writeFile(path.join(inputs, name), typeof data === "function" ? data() : data);
+    await fs.writeFile(path.join(inputs, name), typeof data === "function" ? await data() : data);
   }
   await fs.copyFile(new URL("./task-bash-init", import.meta.url), path.join(inputs, "task-bash-init"));
   if (process.platform === "linux") {

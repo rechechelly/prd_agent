@@ -1,7 +1,6 @@
 import { ui } from "../i18n.js";
 import { $, dialog, toast } from "../shared";
 import { api, flush, online } from "../service";
-import { mountBoard, unmountBoard } from "../workspace/board";
 
 export async function shareFile(doc) {
   if (!online) return toast(ui("请在登录版工作台分享文件"));
@@ -13,7 +12,7 @@ export async function shareFile(doc) {
     await flush();
     let state = await api("share", { ...ref, lookup: true });
     dialog(ui("分享「") + title + "」",
-      `<label class="shareSetting"><span>${ui("开启链接分享")}</span><input type="checkbox" role="switch" id="shareEnabled"></label><input aria-label="${ui("分享链接")}" id="fileShareUrl" readonly>${doc.type === "文档" ? "<small>" + ui("关闭分享后，已有的图片和视频直链仍可访问。") + "</small>" : ""}`,
+      `<label class="shareSetting"><span>${ui("开启链接分享")}</span><input type="checkbox" role="switch" id="shareEnabled"></label><input aria-label="${ui("分享链接")}" id="fileShareUrl" readonly>${["文档","交互 HTML"].includes(doc.type) ? "<small>" + ui("关闭分享后，已有的图片和视频直链仍可访问。") + "</small>" : ""}`,
       () => {
         navigator.clipboard.writeText(state.url).then(() => toast(ui("链接已复制")))
           .catch(() => { $("fileShareUrl").select(); toast(ui("请复制选中的链接")); });
@@ -44,6 +43,7 @@ export async function shareFile(doc) {
 }
 
 export async function publicBoard() {
+  const { mountBoard, unmountBoard } = await import("../workspace/board");
   const endpoint = "./api/public/" + document.querySelector("meta[name=public-token]").content;
   const title = document.createElement("h1"),
     mount = document.createElement("div");
