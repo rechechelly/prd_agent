@@ -294,6 +294,25 @@ test("references materialize independently, listing alone never checks out all f
   assert.deepEqual(r.submitted,[b.id]);
 });
 
+test("a referenced online file has a usable path before any tool call and can be refreshed by ID", async t=>{
+  const a = example(), b = {...example(),type:"文档",parent:a.id,title:"发布规则",html:"<p>"+"示例".repeat(9000)+"</p>"};
+  const session = sessionFor(a), question = "参考发布规则检查课程列表";
+  const file = "files/"+b.id+".doc.html";
+  const {config,requests} = await provider(t,(_,i)=>[
+    call("find",{pattern:"*.doc.html"}), call("get_online_file",{id:b.id}), "Checked.",
+  ][i]);
+  const result = await send(config,a,session,question,[a,b],[{kind:"file",id:b.id,title:"旧名称"}]);
+  const prompt = plain(requests[0].messages.at(-1).content);
+  assert.match(prompt,/get_online_file\(\{id\}\).*returned path/);
+  const refs = JSON.parse(prompt.match(/\nReferences: (.*)\nUser: /)[1]);
+  assert.deepEqual(refs,[{kind:"file",title:b.title,type:"document",id:b.id,path:file}]);
+  assert.ok(toolResults(requests[1].messages).at(-1).includes(file));
+  assert.deepEqual(JSON.parse(toolResults(requests[2].messages).at(-1)),
+    {id:b.id,title:b.title,type:"document",parent_id:a.id,path:file});
+  assert.equal(agentHistory(a.id,session.id).turns[0].q,question);
+  assert.deepEqual(result.submitted,[]);
+});
+
 test("quoted formulas include the value and refer to a real XLSX file", {timeout:30000}, async t=>{
   const workbook = {sheets:[{id:"usage",name:"Usage",cells:{A1:{value:2},B1:{value:3},C1:{formula:"=A1+B1"}}}]};
   const a = {...example(),type:"表格",workbook};
@@ -302,6 +321,7 @@ test("quoted formulas include the value and refer to a real XLSX file", {timeout
   const {config,requests} = await provider(t,(_,i)=>[call("find",{pattern:"*.xlsx"}),"5"][i]);
   const r = await send(config,a,sessionFor(a),"C1 的结果是多少？",[a],[ref]);
   const prompt = plain(requests[0].messages.at(-1).content);
+  assert.doesNotMatch(prompt,/get_online_file/);
   assert.match(prompt,/=A1\+B1/);
   assert.match(prompt,/"value":5/);
   assert.ok(toolResults(requests[1].messages).at(-1).includes("files/"+a.id+".xlsx"));

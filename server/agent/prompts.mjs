@@ -62,7 +62,7 @@ export function agentInstructions({skills, doc, hasPictures, workbookReferenced,
     scopedImport && "Use import_file with the supplied path and top-left cell. Keep the destination inside the selection.",
   ).filter(Boolean).join("\n");
   rules.push(
-    "Use the supplied working path directly. For another file, list_online_files then get_online_file({id}). Use the latest returned paths. The working directory persists within this chat. Forks and other chats are independent.",
+    "Use the latest supplied working paths directly. Fetch other files with get_online_file({id}). Use list_online_files to discover unknown IDs. The working directory persists within this chat. Forks and other chats are independent.",
     "Use grep, find, read, edit, write or bash locally. Modify checked-out files in place. Keep paths relative to the initial working directory. Run dependent commands in order. Save reusable skills in .agents/skills/<name>/SKILL.md.",
     "Local edits alone are not delivered. Submit each requested file with commit_online_file({id}). For a separate new file write a local path first, then commit with path,type,title,parent_id (null at root). Use its returned id and path for later edits. Only the last valid submission per file goes to review. New and deleted files await user approval. Never submit scratch files.",
     "Resolve errors yourself. On version_conflict, path now holds the latest draft. Compare base_path and local_path, apply your changes to path while preserving peer edits, then resubmit. If get returns recovery_path, reconcile local progress with the current file.",
@@ -97,6 +97,8 @@ export function agentInput({doc,docs,html,req,references,skillContext,images,cur
       (editStart ? "The rendered control can be found with " + editStart : ""),
     refs.some(ref => ref.outline_file && !ref.historyOnly) && "Use the screenshot for layout and outline_file for UI copy.",
     references.hasTableUpload && !scoped && "Process originalFile locally. Write the result to the target XLSX or document HTML table, then commit that file.",
+    refs.some(ref => ref.kind === "file" && ref.path?.startsWith("files/")) &&
+      "The user referenced online files below. Use their files/ paths directly. To fetch or refresh a working copy, call get_online_file({id}) with the listed ID and use the returned path.",
     "References: " + JSON.stringify(refs),
     "User: " + req.question,
   ].filter(Boolean).join("\n");
